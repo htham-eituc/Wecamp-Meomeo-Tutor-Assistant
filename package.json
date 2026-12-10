@@ -1,0 +1,16 @@
+{
+  "name": "wecamp-meomeo-tutor-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Wecamp Meomeo Tutor Assistant project",
+  "scripts": {
+    "lint": "eslint \"**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}\" --no-error-on-unmatched-pattern"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}
