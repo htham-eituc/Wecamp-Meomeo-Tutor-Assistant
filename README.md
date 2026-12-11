@@ -20,8 +20,26 @@ Use Node.js 26 and npm.
 
 ```sh
 npm ci
+npm run dev
+```
+
+`npm run dev` starts both applications:
+
+- React client: `http://localhost:5173`
+- Express server: `http://localhost:4000`
+
+The client calls `GET /health` through the Vite development proxy. The endpoint currently confirms that the server is running; Task 2 will connect it to Supabase.
+
+Useful commands:
+
+```sh
+npm run dev:frontend
+npm run dev:backend
+npm run build
 npm run lint
 ```
+
+See [docs/architecture.md](docs/architecture.md) for the client-server architecture and local request flow.
 
 ## Contributing
 
