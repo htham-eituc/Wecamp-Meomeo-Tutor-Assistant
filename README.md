@@ -16,19 +16,35 @@ Recording attendance once updates tuition, balances, and the dashboard. This red
 
 ## Development setup
 
-Use Node.js 26 and npm.
+Use Node.js 26 and npm. Confirm the version before installing packages:
 
-```sh
-npm ci
-npm run dev
+```powershell
+node --version
 ```
+
+For a first-time setup on Windows PowerShell:
+
+```powershell
+npm.cmd ci
+Copy-Item frontend/.env.example frontend/.env
+Copy-Item backend/.env.example backend/.env
+npm.cmd run prisma:generate -w backend
+npm.cmd run build
+npm.cmd run dev
+```
+
+If PowerShell permits `npm`, `npm` and `npm.cmd` are equivalent. This repository uses `npm.cmd` in the examples because some Windows PowerShell setups block the `npm.ps1` script.
 
 `npm run dev` starts both applications:
 
 - React client: `http://localhost:5173`
 - Express server: `http://localhost:4000`
 
-The client calls `GET /health` through the Vite development proxy. The endpoint currently confirms that the server is running; Task 2 will connect it to Supabase.
+Set `DATABASE_URL` in `backend/.env` to the Session pooler connection string from the shared Supabase project. Do not commit this file or expose its password.
+
+The client calls `GET /health` through the Vite development proxy. The endpoint verifies that Express can connect to Supabase PostgreSQL through Prisma.
+
+Application tables will be defined in `backend/prisma/schema.prisma`. Once the team agrees on a table design, create and apply a migration with `npm run db:migrate -w backend`. Commit the generated `backend/prisma/migrations/` files; do not create application tables manually in the Supabase dashboard.
 
 Useful commands:
 
@@ -37,6 +53,8 @@ npm run dev:frontend
 npm run dev:backend
 npm run build
 npm run lint
+npm run prisma:generate -w backend
+npm run db:migrate -w backend
 ```
 
 See [docs/architecture.md](docs/architecture.md) for the client-server architecture and local request flow.

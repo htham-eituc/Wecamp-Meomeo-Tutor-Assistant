@@ -1,28 +1,22 @@
 import { useEffect, useState } from "react";
+
+import {
+  ConnectionStatus,
+  type ConnectionState,
+} from "./components/connection-status";
 import "./index.css";
-
-type ConnectionState = "loading" | "connected" | "error";
-
-type HealthResponse = {
-  status: string;
-};
+import { checkBackendHealth } from "./services/health-service";
 
 function App() {
   const [connectionState, setConnectionState] =
     useState<ConnectionState>("loading");
 
   useEffect(() => {
-    async function checkBackendHealth() {
+    async function verifyBackendHealth() {
       try {
-        const response = await fetch("/health");
+        const health = await checkBackendHealth();
 
-        if (!response.ok) {
-          throw new Error("Backend health check failed.");
-        }
-
-        const data = (await response.json()) as HealthResponse;
-
-        if (data.status !== "ok") {
+        if (health.status !== "ok" || health.database !== "connected") {
           throw new Error("Backend returned an unhealthy status.");
         }
 
@@ -32,14 +26,8 @@ function App() {
       }
     }
 
-    void checkBackendHealth();
+    void verifyBackendHealth();
   }, []);
-
-  const statusMessage = {
-    loading: "Checking backend connection...",
-    connected: "Backend is connected.",
-    error: "Unable to connect to the backend.",
-  }[connectionState];
 
   return (
     <main className="app">
@@ -49,7 +37,7 @@ function App() {
         React and TypeScript are ready. The application can now communicate
         with the Express server.
       </p>
-      <p className={`status status--${connectionState}`}>{statusMessage}</p>
+      <ConnectionStatus state={connectionState} />
     </main>
   );
 }
