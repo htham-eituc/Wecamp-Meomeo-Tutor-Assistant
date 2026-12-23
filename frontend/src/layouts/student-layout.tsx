@@ -5,6 +5,7 @@ import { Footer } from "../components/layout/footer";
 import { Header } from "../components/layout/header";
 import { studentNavItems } from "../components/layout/nav-items";
 import { Sidebar } from "../components/layout/sidebar";
+import { LinkPrompt } from "../features/student-portal/link-prompt";
 import "./layouts.css";
 
 export function StudentLayout() {
@@ -22,6 +23,7 @@ export function StudentLayout() {
       <div className="app-layout__main">
         <Header userName="Student" onMenuClick={() => setIsSidebarOpen(true)} />
         <main className="app-layout__content">
+          <LinkPrompt />
           <Outlet />
         </main>
         <Footer />

@@ -7,6 +7,7 @@ import { profileRouter } from "./routes/profile-routes.js";
 import { rosterRouter } from "./routes/roster-routes.js";
 import { classRouter } from "./routes/class-routes.js";
 import { studentClassRouter } from "./routes/student-class-routes.js";
+import { studentPortalRouter } from "./routes/student-portal-routes.js";
 
 import { schedulingRouter } from "./routes/scheduling-routes.js";
 
@@ -19,5 +20,6 @@ app.use(profileRouter);
 app.use(rosterRouter);
 app.use(classRouter);
 app.use(studentClassRouter);
+app.use(studentPortalRouter);
 
 app.use(schedulingRouter);
