@@ -24,6 +24,7 @@ import { StudentsPage } from "../pages/tutor/students";
 import { TuitionPage } from "../pages/tutor/tuition";
 import { StudentBalancePage } from "../pages/student/balance";
 import { StudentClassesPage } from "../pages/student/classes";
+import { StudentMessagesPage } from "../pages/student/messages";
 import { StudentSchedulePage } from "../pages/student/schedule";
 
 export function AppRoutes() {
@@ -67,6 +68,7 @@ export function AppRoutes() {
         <Route path="schedule" element={<StudentSchedulePage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="balance" element={<StudentBalancePage />} />
+        <Route path="messages" element={<StudentMessagesPage />} />
       </Route>
 
       </Route>

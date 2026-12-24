@@ -1,16 +1,13 @@
-import { EmptyState } from "../../components/common/empty-state";
+import { useAuth } from "../../auth/auth-context";
 import { PageHeader } from "../../components/common/page-header";
+import { MessagesScreen } from "../../features/messaging/messages-screen";
 
 export function MessagesPage() {
+  const { profile } = useAuth();
   return (
     <>
-      <PageHeader title="Messages" description="Messages with students and parents." />
-      <div className="page-placeholder">
-        <EmptyState
-          title="Coming soon"
-          body="This page is a placeholder. The feature owner implements it here."
-        />
-      </div>
+      <PageHeader title="Messages" description="Class groups and direct conversations." />
+      {profile && <MessagesScreen currentUser={{ id: profile.id, name: profile.fullName, role: "TUTOR" }} />}
     </>
   );
 }

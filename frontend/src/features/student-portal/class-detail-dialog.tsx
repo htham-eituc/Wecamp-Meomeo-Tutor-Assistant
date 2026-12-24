@@ -2,6 +2,7 @@ import { useState, type SyntheticEvent } from "react";
 
 import defaultCover from "../../assets/class-cover-default.webp";
 import { Avatar, Badge, Banner, Button, Dialog } from "../../components/ui";
+import { ClassChatLink } from "../messaging/class-chat-link";
 import { formatDMY, parseISO } from "../../lib/date";
 import { formatVND } from "../../lib/format";
 import { CLASS_TYPE_LABELS, TUITION_POLICY_LABELS } from "../../services/class-service";
@@ -64,6 +65,7 @@ export function ClassDetailDialog({
           <Button variant="secondary" onClick={onClose}>
             Close
           </Button>
+          {item.enrollment && <ClassChatLink classId={item.id} />}
           {item.enrollment ? (
             <Button icon="calendar" onClick={onOpenSchedule}>
               View schedule
