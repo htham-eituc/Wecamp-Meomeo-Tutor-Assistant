@@ -1,0 +1,159 @@
+.dash-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+.dash-metric {
+  display: block;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-lg);
+}
+
+.dash-metric:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.dash-metric .pw-card {
+  height: 100%;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out;
+}
+
+.dash-metric:hover .pw-card {
+  background: var(--accent-soft);
+  border-color: var(--line-strong);
+}
+
+/* Unpaid bills is the figure that needs action, so its border is a little stronger. */
+.dash-metric--strong .pw-card {
+  border-color: var(--ink-muted);
+}
+
+.dash-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.dash-section {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.dash-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.dash-section__title {
+  font: var(--text-heading);
+}
+
+.dash-subtitle {
+  font: var(--text-label);
+  color: var(--ink-muted);
+}
+
+.dash-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dash-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+}
+
+.dash-row:first-child {
+  border-top: 0;
+}
+
+.dash-row__main {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.dash-row__title {
+  font: var(--text-subheading);
+}
+
+.dash-row__meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font: var(--text-body-sm);
+  color: var(--ink-muted);
+}
+
+.dash-row__side {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-1);
+  font: var(--text-body-sm);
+  color: var(--ink-muted);
+}
+
+.dash-row__amount {
+  font: var(--text-subheading);
+  color: var(--ink);
+}
+
+.dash-link {
+  font: var(--text-label);
+  color: var(--accent-strong);
+  border-radius: var(--radius-sm);
+}
+
+.dash-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.dash-date {
+  font: var(--text-body);
+  color: var(--ink-muted);
+}
+
+@media (max-width: 900px) {
+  .dash-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .dash-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .dash-metric .pw-card {
+    padding: var(--space-4);
+  }
+
+  .dash-metric .pw-stat__value {
+    font: 700 20px/28px var(--font-sans);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dash-metric .pw-stat__icon {
+    display: none;
+  }
+}
