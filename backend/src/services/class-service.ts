@@ -1,6 +1,15 @@
-import { ClassStatus, ClassType, TuitionPolicy } from "../generated/prisma/client.js";
+import { ClassStatus, ClassType, TuitionPolicy, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
 import { ALLOWED_POLICIES } from "../constants/class-rules.js";
+import { createPublicCode } from "./public-code.js";
+import { nextPriceDay, pricingDay, resolvePrice } from "./pricing-service.js";
+import { fromDbDate } from "./enrollment-rules.js";
+
+const defaultPriceTerms = (day: Date) => ({
+  where: { enrollmentId: null, OR: [{ effectiveTo: null }, { effectiveTo: { gte: day } }] },
+  orderBy: { effectiveFrom: "asc" as const },
+  select: { id: true, enrollmentId: true, amount: true, effectiveFrom: true, effectiveTo: true },
+});
 
 export class ClassError extends Error {
   constructor(public status: number, public code: string, message: string, public fields?: Record<string, string>) {
@@ -27,6 +36,7 @@ export interface UpdateClassInput {
   description?: string | null;
   coverImagePath?: string | null;
   tuitionAmount?: number;
+  replacePendingPriceId?: string;
   capacity?: number | null;
   selfEnrollmentEnabled?: boolean;
   status?: ClassStatus;
@@ -64,7 +74,7 @@ function validateCreateInput(input: CreateClassInput): void {
   if (!input.name || !input.name.trim()) fields.name = "Name is required.";
   if (!Object.values(ClassType).includes(input.classType)) fields.classType = "Invalid class type.";
   if (!Object.values(TuitionPolicy).includes(input.tuitionPolicy)) fields.tuitionPolicy = "Invalid tuition policy.";
-  if (typeof input.tuitionAmount !== "number" || input.tuitionAmount <= 0) fields.tuitionAmount = "Tuition amount must be greater than 0.";
+  if (!Number.isSafeInteger(input.tuitionAmount) || input.tuitionAmount <= 0) fields.tuitionAmount = "Enter a positive whole VND amount.";
 
   if (input.classType === ClassType.COURSE) {
     if (!input.totalSessions || input.totalSessions <= 0) fields.totalSessions = "Total sessions is required and must be greater than 0 for a Fixed Course.";
@@ -90,11 +100,13 @@ export function resolveCapacity(classType: ClassType, capacity: number | null | 
   return capacity ?? null;
 }
 
-export async function createClass(tutorId: string, input: CreateClassInput) {
+export async function createClass(tutorId: string, input: CreateClassInput, db: Pick<typeof prisma, "class"> = prisma) {
   validateCreateInput(input);
   const coverImagePath = validateCoverImagePath(input.coverImagePath);
 
-  return prisma.class.create({
+  const day = pricingDay();
+  return db.class.create({
+    include: { pricingTerms: defaultPriceTerms(day) },
     data: {
       tutorId,
       name: input.name.trim(),
@@ -103,7 +115,7 @@ export async function createClass(tutorId: string, input: CreateClassInput) {
       coverImagePath,
       classType: input.classType,
       tuitionPolicy: input.tuitionPolicy,
-      tuitionAmount: BigInt(Math.round(input.tuitionAmount)),
+      pricingTerms: { create: { amount: BigInt(input.tuitionAmount), effectiveFrom: day, createdByUserId: tutorId } },
       capacity: resolveCapacity(input.classType, input.capacity),
       plannedSessionCount: input.classType === ClassType.COURSE ? input.totalSessions! : null,
       selfEnrollmentEnabled: input.selfEnrollmentEnabled ?? false,
@@ -120,8 +132,17 @@ async function hasHistory(classId: string): Promise<boolean> {
   return enrollmentCount > 0 || lessonCount > 0;
 }
 
-export async function updateClass(tutorId: string, classId: string, input: UpdateClassInput) {
-  const existing = await prisma.class.findFirst({ where: { id: classId, tutorId } });
+export async function updateClass(tutorId: string, classId: string, input: UpdateClassInput, db: Pick<typeof prisma, "$transaction"> = prisma) {
+  return db.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${classId}, 1))`;
+    return updateOwnedClass(tx, tutorId, classId, input);
+  });
+}
+
+async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, classId: string, input: UpdateClassInput) {
+  const day = pricingDay();
+  const include = { pricingTerms: defaultPriceTerms(day) };
+  const existing = await tx.class.findFirst({ where: { id: classId, tutorId }, include });
   if (!existing) throw new ClassError(404, "NOT_FOUND", "Class not found.");
   if (existing.status === ClassStatus.ARCHIVED) throw new ClassError(409, "INVALID_STATE", "Archived classes cannot be edited.");
 
@@ -149,12 +170,8 @@ export async function updateClass(tutorId: string, classId: string, input: Updat
     data.selfEnrollmentEnabled = input.selfEnrollmentEnabled;
   }
 
-  if (input.tuitionAmount !== undefined) {
-    if (typeof input.tuitionAmount !== "number" || input.tuitionAmount <= 0) {
-      fields.tuitionAmount = "Tuition amount must be greater than 0.";
-    } else {
-      data.tuitionAmount = BigInt(Math.round(input.tuitionAmount));
-    }
+  if (input.tuitionAmount !== undefined && (!Number.isSafeInteger(input.tuitionAmount) || input.tuitionAmount <= 0)) {
+    fields.tuitionAmount = "Enter a positive whole VND amount.";
   }
 
   if (input.capacity !== undefined) {
@@ -165,7 +182,7 @@ export async function updateClass(tutorId: string, classId: string, input: Updat
         data.capacity = 1;
       }
     } else if (input.capacity != null) {
-      const activeEnrollments = await prisma.enrollment.count({
+      const activeEnrollments = await tx.enrollment.count({
         where: { classId, endsOn: null },
       });
       if (input.capacity < activeEnrollments) {
@@ -186,11 +203,41 @@ export async function updateClass(tutorId: string, classId: string, input: Updat
     throw new ClassError(400, "VALIDATION_ERROR", "Invalid input.", fields);
   }
 
-  if (Object.keys(data).length === 0) {
+  if (input.tuitionAmount !== undefined) {
+    const amount = BigInt(input.tuitionAmount);
+    const current = resolvePrice(existing.pricingTerms, day);
+    const pending = existing.pricingTerms.find(term => term.effectiveFrom > day);
+    if (input.replacePendingPriceId !== undefined && pending?.id !== input.replacePendingPriceId) {
+      throw new ClassError(409, "PRICE_CHANGED", "The scheduled price changed. Reopen the class and try again.");
+    }
+    if (amount !== pending?.amount && (amount !== current || input.replacePendingPriceId)) {
+      if (pending && pending.id !== input.replacePendingPriceId) {
+        throw new ClassError(409, "PRICE_ALREADY_SCHEDULED", "Confirm replacement of the scheduled price.");
+      }
+      const effectiveFrom = pending?.effectiveFrom ?? nextPriceDay(existing.tuitionPolicy, day);
+      if (pending) {
+        await tx.pricingTerm.delete({ where: { id: pending.id } });
+      } else {
+        const previous = existing.pricingTerms.find(term => term.effectiveFrom <= day && (!term.effectiveTo || term.effectiveTo >= effectiveFrom));
+        if (previous) {
+          const effectiveTo = new Date(effectiveFrom);
+          effectiveTo.setUTCDate(effectiveTo.getUTCDate() - 1);
+          await tx.pricingTerm.update({ where: { id: previous.id }, data: { effectiveTo } });
+        }
+      }
+      await tx.pricingTerm.create({ data: {
+        classId, amount, effectiveFrom, effectiveTo: pending?.effectiveTo ?? null, createdByUserId: tutorId,
+      } });
+      data.updatedAt = new Date();
+    }
+  }
+
+  if (Object.keys(data).length === 0 && input.tuitionAmount === undefined) {
     throw new ClassError(400, "VALIDATION_ERROR", "No changes provided.");
   }
 
-  return prisma.class.update({ where: { id: classId }, data });
+  if (Object.keys(data).length === 0) return existing;
+  return tx.class.update({ where: { id: classId }, data, include });
 }
 
 function validateStatusTransition(current: ClassStatus, target: ClassStatus, data: Record<string, unknown>): void {
@@ -211,7 +258,8 @@ function validateStatusTransition(current: ClassStatus, target: ClassStatus, dat
 }
 
 export async function archiveClass(tutorId: string, classId: string) {
-  const existing = await prisma.class.findFirst({ where: { id: classId, tutorId } });
+  const include = { pricingTerms: defaultPriceTerms(pricingDay()) };
+  const existing = await prisma.class.findFirst({ where: { id: classId, tutorId }, include });
   if (!existing) throw new ClassError(404, "NOT_FOUND", "Class not found.");
   if (existing.status === ClassStatus.ARCHIVED) return existing;
 
@@ -222,11 +270,34 @@ export async function archiveClass(tutorId: string, classId: string) {
   return prisma.class.update({
     where: { id: classId },
     data: { status: ClassStatus.ARCHIVED, archivedAt: new Date() },
+    include,
   });
 }
 
+/** Gives the class a new share code. A previous code stops working. */
+export async function generatePublicCode(tutorId: string, classId: string) {
+  const existing = await prisma.class.findFirst({ where: { id: classId, tutorId } });
+  if (!existing) throw new ClassError(404, "NOT_FOUND", "Class not found.");
+  if (existing.status !== ClassStatus.DRAFT && existing.status !== ClassStatus.PUBLISHED) {
+    throw new ClassError(409, "INVALID_STATE", "Only a draft or published class can have a class code.");
+  }
+
+  // The column is unique. A clash is very unlikely, so a few tries are enough.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await prisma.class.update({
+        where: { id: classId },
+        data: { publicCode: createPublicCode() },
+        include: { pricingTerms: defaultPriceTerms(pricingDay()) },
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code !== "P2002" || attempt >= 3) throw error;
+    }
+  }
+}
+
 export async function getClass(tutorId: string, classId: string) {
-  const cls = await prisma.class.findFirst({ where: { id: classId, tutorId } });
+  const cls = await prisma.class.findFirst({ where: { id: classId, tutorId }, include: { pricingTerms: defaultPriceTerms(pricingDay()) } });
   if (!cls) throw new ClassError(404, "NOT_FOUND", "Class not found.");
   return cls;
 }
@@ -235,7 +306,7 @@ export async function listClasses(tutorId: string, status?: ClassStatus) {
   return prisma.class.findMany({
     where: { tutorId, ...(status ? { status } : {}) },
     orderBy: [{ updatedAt: "desc" }],
-    include: { _count: { select: { enrollments: true } } },
+    include: { _count: { select: { enrollments: true } }, pricingTerms: defaultPriceTerms(pricingDay()) },
   });
 }
 
@@ -253,13 +324,17 @@ export async function canEditField(tutorId: string, classId: string, field: stri
 export function serializeClass(cls: {
   id: string; tutorId: string; name: string; subject: string | null;
   description: string | null; classType: ClassType; tuitionPolicy: TuitionPolicy;
-  tuitionAmount: bigint; capacity: number | null; plannedSessionCount: number | null;
+  pricingTerms: { id: string; enrollmentId: string | null; amount: bigint; effectiveFrom: Date; effectiveTo: Date | null }[];
+  capacity: number | null; plannedSessionCount: number | null;
   selfEnrollmentEnabled: boolean; publicCode: string | null;
   coverImagePath: string | null;
   status: ClassStatus; publishedAt: Date | null; archivedAt: Date | null;
   createdAt: Date; updatedAt: Date;
   _count?: { enrollments: number };
 }) {
+  const day = pricingDay();
+  const amount = resolvePrice(cls.pricingTerms, day);
+  const pending = cls.pricingTerms.find(term => term.effectiveFrom > day);
   return {
     id: cls.id,
     tutorId: cls.tutorId,
@@ -269,7 +344,8 @@ export function serializeClass(cls: {
     coverImagePath: cls.coverImagePath,
     classType: cls.classType,
     tuitionPolicy: cls.tuitionPolicy,
-    tuitionAmount: Number(cls.tuitionAmount),
+    tuitionAmount: amount === null ? null : Number(amount),
+    pendingPrice: pending ? { id: pending.id, amount: Number(pending.amount), effectiveFrom: fromDbDate(pending.effectiveFrom) } : null,
     capacity: cls.capacity,
     totalSessions: cls.plannedSessionCount,
     selfEnrollmentEnabled: cls.selfEnrollmentEnabled,

@@ -25,7 +25,10 @@ try {
       const service = createSchedulingService(db);
       const tutorId = ownerClass.tutorId;
       async function fixture(policy: 'FIXED_MONTHLY' | 'HOURLY') {
-        const cls = await tx.class.create({ data: { name: `Scheduling smoke ${randomUUID()}`, tutorId, classType: 'FIXED_PRIVATE', tuitionPolicy: policy, tuitionAmount: 100000n, capacity: 1 } });
+        const cls = await tx.class.create({ data: {
+          name: `Scheduling smoke ${randomUUID()}`, tutorId, classType: 'FIXED_PRIVATE', tuitionPolicy: policy, capacity: 1,
+          pricingTerms: { create: { amount: 100000n, effectiveFrom: new Date('2020-01-01T00:00Z'), createdByUserId: tutorId } },
+        } });
         classIds.push(cls.id);
         const student = await tx.student.create({ data: { tutorId, fullName: 'Scheduling rollback fixture' } });
         const enrollment = await tx.enrollment.create({ data: { classId: cls.id, studentId: student.id, startsOn: new Date('2020-01-01T00:00:00Z') } });

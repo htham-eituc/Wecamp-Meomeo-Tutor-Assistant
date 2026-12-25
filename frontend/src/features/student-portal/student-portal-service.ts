@@ -27,7 +27,7 @@ export type StudentClassItem = {
   coverImagePath: string | null;
   classType: ClassType;
   tuitionPolicy: TuitionPolicy;
-  tuitionAmount: number;
+  tuitionAmount: number | null;
   capacity: number | null;
   totalSessions: number | null;
   enrollmentCount: number;

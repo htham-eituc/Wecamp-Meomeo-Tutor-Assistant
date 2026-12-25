@@ -17,6 +17,8 @@ export type Student = StudentInput & {
   status: StudentStatus;
   /** The student has connected an account to this profile. */
   linked: boolean;
+  /** What the student asked to fix on their invitation, until the tutor sends a new link. */
+  correctionNote: string | null;
 };
 
 export async function listStudents(): Promise<Student[]> {

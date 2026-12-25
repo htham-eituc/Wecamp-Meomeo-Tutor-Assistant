@@ -23,6 +23,15 @@ const COUNTS: Record<string, Record<string, [string, string]>> = {
   class: { enrollments: ["enrollment", "classId"] },
 };
 
+/** List relations: child table and the child's key pointing back at this row. */
+const LISTS: Record<string, Record<string, [string, string]>> = {
+  student: { invitations: ["invitation", "studentId"] },
+  class: {
+    recurringSchedules: ["recurringSchedule", "classId"],
+    pricingTerms: ["pricingTerm", "classId"],
+  },
+};
+
 const DEFAULTS: Record<string, () => Row> = {
   student: () => ({ status: "ACTIVE", phone: null, email: null, parentName: null, parentPhone: null, parentEmail: null, notes: null }),
   invitation: () => ({ status: "PENDING", acceptedAt: null, correctionNote: null }),
@@ -47,7 +56,12 @@ export function createFakePrisma(tables: Tables) {
     if (expected === null) return actual === null || actual === undefined;
     if (expected instanceof Date) return comparable(actual) === expected.getTime();
     if (typeof expected === "object") {
-      const ops = expected as Record<string, unknown>;
+      const { mode, ...ops } = expected as Record<string, unknown>;
+      // Like PostgreSQL: a case-insensitive "equals" is an ILIKE, wildcards included.
+      if (mode === "insensitive") {
+        const pattern = String(ops.equals).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*").replace(/_/g, ".");
+        return typeof actual === "string" && new RegExp(`^${pattern}$`, "i").test(actual);
+      }
       return Object.entries(ops).every(([op, value]) => {
         if (op === "in") return (value as unknown[]).includes(actual);
         if (op === "not") return !matchValue(actual, value);
@@ -89,6 +103,11 @@ export function createFakePrisma(tables: Tables) {
           counts[name] = table(child).filter((r) => r[fk] === row.id).length;
         }
         out._count = counts;
+      } else if (LISTS[model]?.[key]) {
+        const [child, fk] = LISTS[model][key];
+        const query = value as { where?: Where; orderBy?: Record<string, "asc" | "desc">; take?: number; select?: Row };
+        const rows = table(child).filter((r) => r[fk] === row.id && matches(child, r, query.where));
+        out[key] = order(rows, query.orderBy).slice(0, query.take).map((r) => shape(child, r, { select: query.select }));
       } else if (RELATIONS[model]?.[key]) {
         const other = related(model, row, key);
         const target = RELATIONS[model][key][0];

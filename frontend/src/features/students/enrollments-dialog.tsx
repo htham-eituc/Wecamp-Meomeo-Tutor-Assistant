@@ -60,6 +60,7 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
   const [inviting, setInviting] = useState(false);
   const [linked, setLinked] = useState(false);
   const [inviteState, setInviteState] = useState<InviteState>("none");
+  const [correctionNote, setCorrectionNote] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([listClassOptions(), listEnrollments(student.id)])
@@ -78,6 +79,7 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
       .then((summary) => {
         setLinked(summary.linked);
         setInviteState(summary.state);
+        setCorrectionNote(summary.correctionNote);
       })
       .catch(() => undefined);
   }, [student.id, inviting]);
@@ -217,6 +219,11 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
 
         {status === "ready" && view.kind === "list" && (
           <>
+            {!linked && correctionNote && (
+              <Banner tone="warning" title={`${student.fullName} asked for a correction`}>
+                “{correctionNote}” Fix the details, then resend the invite.
+              </Banner>
+            )}
             {enrollments.length === 0 && <p>Not enrolled in any class yet.</p>}
             {enrollments.length > 0 && (linked || inviteBadge || inviteClassNames.length > 0) && (
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-2)" }}>

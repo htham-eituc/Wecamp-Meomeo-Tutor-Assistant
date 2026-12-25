@@ -1,26 +1,37 @@
 import { ClassStatus, ClassType, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
 import { ClassError } from "./class-service.js";
+import { activePriceOn, fixedFeeAtEnrollment, pricingDay, resolvePrice } from "./pricing-service.js";
+import { isPublicCode } from "./public-code.js";
 
 type Db = Prisma.TransactionClient;
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-type ClassRow = Prisma.ClassGetPayload<{
-  include: { tutor: { select: { fullName: true } }; recurringSchedules: true };
-}>;
 
 const classInclude = {
   tutor: { select: { fullName: true } },
   recurringSchedules: { where: { isActive: true }, orderBy: { weekday: "asc" } },
 } satisfies Prisma.ClassInclude;
 
-function isoDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
+function withStudentPricing(userId: string, day: Date) {
+  return {
+    ...classInclude,
+    pricingTerms: {
+      where: {
+        AND: [
+          activePriceOn(day),
+          { OR: [{ enrollmentId: null }, { enrollment: { student: { access: { some: { userId } } } } }] },
+        ],
+      },
+      select: { enrollmentId: true, effectiveFrom: true, effectiveTo: true, amount: true },
+    },
+  } satisfies Prisma.ClassInclude;
 }
 
-function today(): Date {
-  return new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+type ClassRow = Prisma.ClassGetPayload<{ include: ReturnType<typeof withStudentPricing> }>;
+
+function isoDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
 }
 
 function clock(time: Date): string {
@@ -50,7 +61,9 @@ function activeEnrollmentWhere(day: Date): Prisma.EnrollmentWhereInput {
 
 type MyEnrollment = { id: string; startsOn: Date; endsOn: Date | null } | null;
 
-export function serializeStudentClass(cls: ClassRow, enrollmentCount: number, mine: MyEnrollment) {
+export function serializeStudentClass(cls: ClassRow, enrollmentCount: number, mine: MyEnrollment, day: Date) {
+  const activeEnrollment = mine && mine.startsOn <= day && (!mine.endsOn || mine.endsOn >= day) ? mine : null;
+  const amount = resolvePrice(cls.pricingTerms, day, activeEnrollment?.id);
   return {
     id: cls.id,
     name: cls.name,
@@ -59,7 +72,7 @@ export function serializeStudentClass(cls: ClassRow, enrollmentCount: number, mi
     coverImagePath: cls.coverImagePath,
     classType: cls.classType,
     tuitionPolicy: cls.tuitionPolicy,
-    tuitionAmount: Number(cls.tuitionAmount),
+    tuitionAmount: amount === null ? null : Number(amount),
     capacity: cls.capacity,
     totalSessions: cls.plannedSessionCount,
     enrollmentCount,
@@ -75,7 +88,7 @@ export function serializeStudentClass(cls: ClassRow, enrollmentCount: number, mi
 }
 
 async function countActive(db: Db, classId: string): Promise<number> {
-  return db.enrollment.count({ where: { classId, ...activeEnrollmentWhere(today()) } });
+  return db.enrollment.count({ where: { classId, ...activeEnrollmentWhere(pricingDay()) } });
 }
 
 /**
@@ -83,6 +96,7 @@ async function countActive(db: Db, classId: string): Promise<number> {
  * Everyone else reaches a class through its public code.
  */
 export async function listStudentClasses(userId: string) {
+  const day = pricingDay();
   const classes = await prisma.class.findMany({
     where: {
       OR: [
@@ -95,32 +109,37 @@ export async function listStudentClasses(userId: string) {
       ],
     },
     include: {
-      ...classInclude,
+      ...withStudentPricing(userId, day),
       enrollments: {
         where: { student: { access: { some: { userId } } } },
         orderBy: [{ endsOn: { sort: "desc", nulls: "first" } }, { startsOn: "desc" }],
         select: { id: true, startsOn: true, endsOn: true },
       },
-      _count: { select: { enrollments: { where: activeEnrollmentWhere(today()) } } },
+      _count: { select: { enrollments: { where: activeEnrollmentWhere(day) } } },
     },
     orderBy: { updatedAt: "desc" },
   });
-  return classes.map((c) => serializeStudentClass(c, c._count.enrollments, c.enrollments[0] ?? null));
+  return classes.map(c => {
+    const mine = c.enrollments.find(e => e.startsOn <= day && (!e.endsOn || e.endsOn >= day)) ?? c.enrollments[0];
+    return serializeStudentClass(c, c._count.enrollments, mine ?? null, day);
+  });
 }
 
 export async function findClassByPublicCode(userId: string, rawCode: string) {
   const code = rawCode.trim();
-  if (!code || code.length > 64) return null;
+  if (!isPublicCode(code)) return null;
+  const day = pricingDay();
   const cls = await prisma.class.findFirst({
     where: { publicCode: { equals: code, mode: "insensitive" }, status: ClassStatus.PUBLISHED, selfEnrollmentEnabled: true },
-    include: classInclude,
+    include: withStudentPricing(userId, day),
   });
   if (!cls) return null;
-  const mine = await prisma.enrollment.findFirst({
+  const enrollments = await prisma.enrollment.findMany({
     where: { classId: cls.id, student: { access: { some: { userId } } } },
     orderBy: { startsOn: "desc" },
   });
-  return serializeStudentClass(cls, await countActive(prisma, cls.id), mine);
+  const mine = enrollments.find(e => e.startsOn <= day && (!e.endsOn || e.endsOn >= day)) ?? enrollments[0];
+  return serializeStudentClass(cls, await countActive(prisma, cls.id), mine ?? null, day);
 }
 
 /**
@@ -135,7 +154,8 @@ export async function enrollInClass(userId: string, fullName: string, classId: s
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${target.tutorId}:${userId}`}, 0))`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${classId}, 1))`;
 
-    const cls = await tx.class.findUnique({ where: { id: classId }, include: classInclude });
+    const priceDay = pricingDay();
+    const cls = await tx.class.findUnique({ where: { id: classId }, include: withStudentPricing(userId, priceDay) });
     if (!cls || cls.status !== ClassStatus.PUBLISHED) {
       throw new ClassError(404, "NOT_FOUND", "Class not found.");
     }
@@ -143,7 +163,7 @@ export async function enrollInClass(userId: string, fullName: string, classId: s
       throw new ClassError(403, "SELF_ENROLLMENT_CLOSED", "Self-enrollment is not open for this class.");
     }
 
-    const day = today();
+    const day = priceDay;
     const access = await tx.studentAccess.findFirst({
       where: { userId, student: { tutorId: cls.tutorId } },
       select: { studentId: true },
@@ -168,7 +188,8 @@ export async function enrollInClass(userId: string, fullName: string, classId: s
       studentId = student.id;
     }
 
-    const enrollment = await tx.enrollment.create({ data: { classId, studentId, startsOn: day } });
-    return serializeStudentClass(cls, taken + 1, enrollment);
+    const fixedFeeSnapshot = await fixedFeeAtEnrollment(tx, classId, cls.tuitionPolicy, day);
+    const enrollment = await tx.enrollment.create({ data: { classId, studentId, startsOn: day, fixedFeeSnapshot } });
+    return serializeStudentClass(cls, taken + 1, enrollment, day);
   });
 }

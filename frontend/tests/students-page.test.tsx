@@ -13,7 +13,7 @@ vi.mock("../src/features/students/student-service");
 function student(id: string, fullName: string, phone: string | null = "0901234567"): Student {
   return {
     id, fullName, phone, email: null, parentName: null, parentPhone: null, parentEmail: null,
-    notes: null, status: "ACTIVE", linked: false,
+    notes: null, status: "ACTIVE", linked: false, correctionNote: null,
   };
 }
 

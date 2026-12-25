@@ -65,9 +65,11 @@ export async function sendInvitationEmail(invitation: CreatedInvitation): Promis
 }
 
 /** For the enrollment list: whether the student is linked, and the state of the latest invite. */
-export async function getInviteSummary(studentId: string): Promise<{ linked: boolean; state: InviteState }> {
-  const { linked, state } = await getInviteStatus(studentId);
-  return { linked, state };
+export async function getInviteSummary(
+  studentId: string,
+): Promise<{ linked: boolean; state: InviteState; correctionNote: string | null }> {
+  const { linked, state, invitation } = await getInviteStatus(studentId);
+  return { linked, state, correctionNote: invitation?.correctionNote ?? null };
 }
 
 export async function openInvitation(

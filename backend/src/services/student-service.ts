@@ -1,11 +1,23 @@
-import { StudentStatus, type Prisma } from "../generated/prisma/client.js";
+import { InvitationStatus, StudentStatus, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
 import { ServiceError } from "./service-error.js";
 import { hasContactPhone, parseStudentInput, PHONE_REQUIRED, type StudentFields } from "./student-validation.js";
 
-type StudentRow = Prisma.StudentGetPayload<{ include: { _count: { select: { access: true } } } }>;
+const withLinks = {
+  _count: { select: { access: true } },
+  // Sending a new link revokes this row, so one that is left still waits for the tutor.
+  invitations: {
+    where: { status: InvitationStatus.CORRECTION_REQUESTED },
+    orderBy: { createdAt: "desc" },
+    take: 1,
+    select: { correctionNote: true },
+  },
+} satisfies Prisma.StudentInclude;
+
+type StudentRow = Prisma.StudentGetPayload<{ include: typeof withLinks }>;
 
 export function serializeStudent(student: StudentRow) {
+  const linked = student._count.access > 0;
   return {
     id: student.id,
     fullName: student.fullName,
@@ -16,11 +28,10 @@ export function serializeStudent(student: StudentRow) {
     parentEmail: student.parentEmail,
     notes: student.notes,
     status: student.status,
-    linked: student._count.access > 0,
+    linked,
+    correctionNote: linked ? null : (student.invitations[0]?.correctionNote ?? null),
   };
 }
-
-const withLinks = { _count: { select: { access: true } } } as const;
 
 export async function listStudents(tutorId: string, status?: StudentStatus) {
   const rows = await prisma.student.findMany({

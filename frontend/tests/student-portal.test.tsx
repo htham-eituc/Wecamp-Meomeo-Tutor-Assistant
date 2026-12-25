@@ -183,6 +183,26 @@ describe("StudentClassesPage", () => {
     expect(await screen.findByRole("heading", { name: "IELTS Speaking Group A" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Enroll" })).toBeTruthy();
   });
+
+  it("adds a class joined by code to My classes even when it was not listed before", async () => {
+    const all = classes;
+    classes = [];
+    render(
+      <MemoryRouter>
+        <StudentClassesPage />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await screen.findByText("No classes yet");
+    classes = all;
+
+    await user.click(screen.getAllByRole("button", { name: "Join by code" })[0]);
+    await user.type(screen.getByLabelText("Class code *"), "IELTS-2026");
+    await user.click(screen.getByRole("button", { name: "Find class" }));
+    await user.click(await screen.findByRole("button", { name: "Enroll" }));
+
+    await waitFor(() => expect(screen.getByRole("tab", { name: /My classes/ }).textContent).toContain("1"));
+  });
 });
 
 describe("StudentSchedulePage", () => {

@@ -1,0 +1,62 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { ClassesPage } from "../src/pages/tutor/classes";
+import * as classService from "../src/services/class-service";
+import type { ClassItem } from "../src/services/class-service";
+
+vi.mock("../src/services/class-service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/services/class-service")>()),
+  fetchClasses: vi.fn(),
+  updateClass: vi.fn(),
+  generateClassCode: vi.fn(),
+}));
+
+const CLASS: ClassItem = {
+  id: "cls-1", tutorId: "t-1", name: "Toán 9", subject: null, description: null, coverImagePath: null,
+  classType: "FIXED_GROUP", tuitionPolicy: "FIXED_MONTHLY", tuitionAmount: 500000, capacity: 8,
+  totalSessions: null, selfEnrollmentEnabled: true, publicCode: null, enrollmentCount: 2,
+  status: "PUBLISHED", publishedAt: null, archivedAt: null, createdAt: "", updatedAt: "",
+};
+
+beforeEach(() => vi.clearAllMocks());
+afterEach(cleanup);
+
+it("generates a code, shows it on the card, and asks before replacing it", async () => {
+  vi.mocked(classService.fetchClasses).mockResolvedValue([CLASS]);
+  vi.mocked(classService.generateClassCode)
+    .mockResolvedValueOnce({ ...CLASS, publicCode: "K7MPX2QA", enrollmentCount: 0 })
+    .mockResolvedValueOnce({ ...CLASS, publicCode: "B3NRT8WY", enrollmentCount: 0 });
+  const user = userEvent.setup();
+  render(<ClassesPage />);
+
+  await user.click(await screen.findByRole("button", { name: "Class code for Toán 9" }));
+  await user.click(screen.getByRole("button", { name: "Generate code" }));
+  await waitFor(() => expect(screen.getByRole("status", { name: "Class code" }).textContent).toBe("K7MPX2QA"));
+  expect(screen.getByText("2 / 8")).toBeTruthy();
+
+  await user.click(screen.getByRole("button", { name: "Replace with a new code" }));
+  expect(classService.generateClassCode).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: "Replace code" }));
+  await waitFor(() => expect(screen.getByRole("status", { name: "Class code" }).textContent).toBe("B3NRT8WY"));
+
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  expect(screen.getByRole("button", { name: "Class code for Toán 9: B3NRT8WY" })).toBeTruthy();
+});
+
+it("explains why a code does not work yet and fixes it in place", async () => {
+  const closed = { ...CLASS, publicCode: "K7MPX2QA", selfEnrollmentEnabled: false };
+  vi.mocked(classService.fetchClasses).mockResolvedValue([closed]);
+  vi.mocked(classService.updateClass).mockResolvedValue({ ...closed, selfEnrollmentEnabled: true });
+  const user = userEvent.setup();
+  render(<ClassesPage />);
+
+  await user.click(await screen.findByRole("button", { name: "Actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Class code" }));
+  expect(screen.getByText("Self-enrollment is off")).toBeTruthy();
+
+  await user.click(screen.getByRole("button", { name: "Turn on" }));
+  expect(classService.updateClass).toHaveBeenCalledWith("cls-1", { selfEnrollmentEnabled: true });
+  await waitFor(() => expect(screen.queryByText("Self-enrollment is off")).toBeNull());
+});

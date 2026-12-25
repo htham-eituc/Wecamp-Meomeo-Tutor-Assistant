@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { ClassStatus } from "../generated/prisma/client.js";
 import {
-  createClass, updateClass, archiveClass, getClass, listClasses,
+  createClass, updateClass, archiveClass, generatePublicCode, getClass, listClasses,
   serializeClass, ClassError,
   type CreateClassInput, type UpdateClassInput,
 } from "../services/class-service.js";
@@ -42,6 +42,16 @@ export async function handleArchiveClass(req: Request, res: Response) {
   try {
     const tutorId = res.locals.profile!.id;
     const cls = await archiveClass(tutorId, req.params.id as string);
+    return res.status(200).json(serializeClass(cls));
+  } catch (error) {
+    return handleError(res, error);
+  }
+}
+
+export async function handleGeneratePublicCode(req: Request, res: Response) {
+  try {
+    const tutorId = res.locals.profile!.id;
+    const cls = await generatePublicCode(tutorId, req.params.id as string);
     return res.status(200).json(serializeClass(cls));
   } catch (error) {
     return handleError(res, error);

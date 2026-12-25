@@ -27,6 +27,8 @@ Schedule/preview body:
 
 Times and dates are in Asia/Ho_Chi_Minh. Weekdays are Monday=1 through Sunday=7. Omit weekdays/count for one lesson. For recurrence, provide exactly one of `count` (1–104 total occurrences across all weekdays) or `until` (inclusive YYYY-MM-DD, within 731 days of start). Preview does not require requestId. A course must generate exactly its configured total session count; a workshop has one event. New fixed rosters use inclusive enrollment start/end dates. Per-lesson policies freeze the configured class rate for each new participant; moving a retained participant preserves their existing snapshot.
 
+For per-lesson policies, the price comes from `pricing_terms` on the local date of the lesson. An active enrollment override takes precedence over the class default. A missing price for a new participant returns `409 NO_PRICING`. Existing participants retain their snapshots when rescheduled.
+
 Reschedule body:
 
 ```json

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { prisma } from '../config/prisma.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { resolvePrice } from './pricing-service.js';
 import { buildSchedule, invalid, localDay, overlaps, parseDate, parseInterval, SchedulingError, type Interval, type ScheduleInput } from './scheduling-plan.js';
 export { SchedulingError } from './scheduling-plan.js';
 type Tx = Prisma.TransactionClient;
@@ -17,9 +18,28 @@ function uuid(value: unknown) {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) invalid('A valid UUID is required.');
 }
 const RATE_POLICIES = ['PER_SCHEDULED_SESSION', 'PER_ATTENDED_SESSION', 'HOURLY', 'PER_BOOKED_SESSION'];
-function snapshot(policy: string, amount: bigint) {
+function checkSnapshotPolicy(policy: string) {
   if (policy === 'PER_SESSION') throw new SchedulingError(409, 'DATABASE_RULE_CONFLICT', 'The existing database participant trigger does not support PER_SESSION rate snapshots. A reviewed database change is required.');
-  return RATE_POLICIES.includes(policy) ? amount : null;
+}
+async function loadSchedulePrices(tx: Tx, policy: string, classId: string, enrollmentIds: string[], firstDay: Date, lastDay: Date) {
+  if (!RATE_POLICIES.includes(policy) || !enrollmentIds.length) return [];
+  return tx.pricingTerm.findMany({
+    where: {
+      classId, effectiveFrom: { lte: lastDay },
+      AND: [
+        { OR: [{ enrollmentId: null }, { enrollmentId: { in: enrollmentIds } }] },
+        { OR: [{ effectiveTo: null }, { effectiveTo: { gte: firstDay } }] },
+      ],
+    },
+    select: { enrollmentId: true, amount: true, effectiveFrom: true, effectiveTo: true },
+  });
+}
+function snapshot(policy: string, prices: Awaited<ReturnType<typeof loadSchedulePrices>>, day: Date, enrollmentId: string) {
+  checkSnapshotPolicy(policy);
+  if (!RATE_POLICIES.includes(policy)) return null;
+  const amount = resolvePrice(prices, day, enrollmentId);
+  if (amount === null) throw new SchedulingError(409, 'NO_PRICING', `No tuition price is configured for ${day.toISOString().slice(0, 10)}.`);
+  return amount;
 }
 function writable(status: string) { if (status === 'ARCHIVED' || status === 'COMPLETED') throw new SchedulingError(409, 'INVALID_STATE', 'This class is read-only.'); }
 async function owned(tx: Tx, tutorId: string, classId: string) {
@@ -122,7 +142,7 @@ export function createSchedulingService(db = prisma) {
       const cls = await owned(db, tutorId, classId);
       const items = buildSchedule(input); items.forEach(future);
       if (cls.classType !== 'FLEXIBLE_PRIVATE') {
-        snapshot(cls.tuitionPolicy, cls.tuitionAmount);
+        checkSnapshotPolicy(cls.tuitionPolicy);
         const count = await db.lessonSession.count({ where: { classId, rosterMode: 'CLASS_ROSTER' } });
         if (cls.classType === 'WORKSHOP' && (items.length !== 1 || count)) invalid('Workshop must have exactly one event.');
         if (cls.classType === 'COURSE' && count + items.length !== cls.plannedSessionCount) invalid('Course must contain exactly its configured session count.');
@@ -139,7 +159,7 @@ export function createSchedulingService(db = prisma) {
           items.sort((a, b) => +a.startsAt - +b.startsAt);
           return { result: { items, kind: 'availability' }, enrollmentIds: [] };
         }
-        snapshot(cls.tuitionPolicy, cls.tuitionAmount);
+        checkSnapshotPolicy(cls.tuitionPolicy);
         const existingCount = await tx.lessonSession.count({ where: { classId, rosterMode: 'CLASS_ROSTER' } });
         if (cls.classType === 'WORKSHOP' && (intervals.length !== 1 || existingCount)) invalid('Workshop must have exactly one event.');
         if (cls.classType === 'COURSE' && existingCount + intervals.length !== cls.plannedSessionCount) invalid('Course must contain exactly its configured session count.');
@@ -161,12 +181,13 @@ export function createSchedulingService(db = prisma) {
           select: { id: true, startsOn: true, endsOn: true },
         });
         const participants: Prisma.LessonParticipantCreateManyInput[] = [];
+        const prices = await loadSchedulePrices(tx, cls.tuitionPolicy, classId, enrollments.map(row => row.id), firstDay, lastDay);
         const sessions = intervals.map(interval => {
           const id = randomUUID();
           const day = parseDate(localDay(interval.startsAt));
           for (const enrollment of enrollments) {
             if (enrollment.startsOn <= day && (!enrollment.endsOn || enrollment.endsOn >= day)) {
-              participants.push({ lessonSessionId: id, enrollmentId: enrollment.id, unitRateSnapshot: snapshot(cls.tuitionPolicy, cls.tuitionAmount) });
+              participants.push({ lessonSessionId: id, enrollmentId: enrollment.id, unitRateSnapshot: snapshot(cls.tuitionPolicy, prices, day, enrollment.id) });
             }
           }
           const recurringScheduleId = series.get(interval.weekday);
@@ -224,7 +245,7 @@ export function createSchedulingService(db = prisma) {
             select: { id: true, startsOn: true, endsOn: true },
           });
           const removedIds: string[] = [];
-          const additions: Prisma.LessonParticipantCreateManyInput[] = [];
+          const newParticipants: { lessonSessionId: string; enrollmentId: string; day: Date }[] = [];
           for (const item of fixed) {
             const day = parseDate(localDay(item.startsAt));
             const eligible = enrollments.filter(enrollment => enrollment.startsOn <= day && (!enrollment.endsOn || enrollment.endsOn >= day));
@@ -232,8 +253,15 @@ export function createSchedulingService(db = prisma) {
             const existingIds = new Set(item.participants.map(participant => participant.enrollmentId));
             enrollmentIds.push(...eligibleIds);
             removedIds.push(...item.participants.filter(participant => !eligibleIds.has(participant.enrollmentId)).map(participant => participant.id));
-            for (const enrollment of eligible) if (!existingIds.has(enrollment.id)) additions.push({ lessonSessionId: item.id, enrollmentId: enrollment.id, unitRateSnapshot: snapshot(lesson.class.tuitionPolicy, lesson.class.tuitionAmount) });
+            for (const enrollment of eligible) {
+              if (!existingIds.has(enrollment.id)) newParticipants.push({ lessonSessionId: item.id, enrollmentId: enrollment.id, day });
+            }
           }
+          const prices = await loadSchedulePrices(tx, lesson.class.tuitionPolicy, lesson.classId,
+            [...new Set(newParticipants.map(row => row.enrollmentId))], parseDate(days[0]), parseDate(days[days.length - 1]));
+          const additions = newParticipants.map(({ lessonSessionId, enrollmentId, day }) => ({
+            lessonSessionId, enrollmentId, unitRateSnapshot: snapshot(lesson.class.tuitionPolicy, prices, day, enrollmentId),
+          }));
           if (removedIds.length) {
             if (await tx.lessonParticipant.count({ where: { id: { in: removedIds }, OR: [{ billItems: { some: {} } }, { ledgerEntries: { some: {} } }, { makeUps: { some: {} } }] } })) throw new SchedulingError(409, 'RECORD_IN_USE', 'A roster change would remove participants with saved history. Correct those records first.');
             await tx.lessonParticipant.deleteMany({ where: { id: { in: removedIds } } });

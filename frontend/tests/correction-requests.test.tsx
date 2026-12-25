@@ -1,0 +1,61 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import * as enrollmentService from "../src/features/students/enrollment-service";
+import * as invitationService from "../src/features/students/invitation-service";
+import * as studentService from "../src/features/students/student-service";
+import type { Student } from "../src/features/students/student-service";
+import { StudentsPage } from "../src/pages/tutor/students";
+
+vi.mock("../src/features/students/student-service");
+vi.mock("../src/features/students/enrollment-service");
+vi.mock("../src/features/students/invitation-service");
+
+const NOTE = "Em học lớp Toán 8, không phải Toán 9.";
+
+function student(
+  id: string,
+  fullName: string,
+  correctionNote: string | null,
+  status: Student["status"] = "ACTIVE",
+): Student {
+  return {
+    id, fullName, phone: "0901234567", email: null, parentName: null, parentPhone: null, parentEmail: null,
+    notes: null, status, linked: false, correctionNote,
+  };
+}
+
+afterEach(cleanup);
+
+it("shows the student's message on the Students page until a new invite settles it", async () => {
+  vi.mocked(studentService.listStudents)
+    .mockResolvedValueOnce([
+      student("1", "Minh Anh", NOTE),
+      student("2", "Lan", null),
+      student("3", "Bình", "Old request", "ARCHIVED"),
+    ])
+    .mockResolvedValue([student("1", "Minh Anh", null), student("2", "Lan", null)]);
+  vi.mocked(enrollmentService.listClassOptions).mockResolvedValue([]);
+  vi.mocked(enrollmentService.listEnrollments).mockResolvedValue([]);
+  vi.mocked(invitationService.getInviteSummary).mockResolvedValue({
+    linked: false,
+    state: "correction-requested",
+    correctionNote: NOTE,
+  });
+  window.matchMedia = vi.fn().mockReturnValue({
+    matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  }) as never;
+  const user = userEvent.setup();
+  render(<StudentsPage />);
+
+  expect(await screen.findByText("1 student asked for a correction")).toBeTruthy();
+  expect(screen.getByText(new RegExp(NOTE))).toBeTruthy();
+  expect(screen.getAllByText("Correction requested")).toHaveLength(1);
+
+  await user.click(screen.getByRole("button", { name: "Review Minh Anh's request" }));
+  expect(await screen.findByText("Minh Anh asked for a correction")).toBeTruthy();
+
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByText("1 student asked for a correction")).toBeNull());
+});

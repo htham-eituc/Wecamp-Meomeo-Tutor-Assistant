@@ -21,6 +21,7 @@ const student: Student = {
   notes: null,
   status: "ACTIVE",
   linked: false,
+  correctionNote: null,
 };
 
 const iso = (offsetDays: number) => {

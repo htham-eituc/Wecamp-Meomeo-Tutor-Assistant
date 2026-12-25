@@ -205,7 +205,7 @@ export function InviteDialog({ student, classNames, onBack, onClose }: InviteDia
             {copy === "failed" && (
               <Banner tone="warning">Couldn't copy automatically. Select the link and copy it.</Banner>
             )}
-            <div>
+            <div style={{ display: "flex", justifyContent: "center" }}>
               <Button
                 variant="secondary"
                 size="sm"

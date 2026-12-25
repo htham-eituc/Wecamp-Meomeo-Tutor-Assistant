@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { forgetInvite, rememberInvite } from "../../auth/pending-invite";
@@ -43,6 +43,13 @@ const PROBLEMS: Record<
 };
 
 const MAX_NOTE = 500;
+
+const ACTIONS: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "center",
+  gap: "var(--space-2)",
+};
 
 export function AcceptInvitationPage() {
   const { token = "" } = useParams();
@@ -118,7 +125,7 @@ export function AcceptInvitationPage() {
           Sign in with the student account that uses the email your tutor invited. You will come back
           here to review the classes before you accept.
         </Banner>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
+        <div style={ACTIONS}>
           <Link to="/sign-in">
             <Button>Sign in</Button>
           </Link>
@@ -154,7 +161,7 @@ export function AcceptInvitationPage() {
         <Banner tone="success" title="You're in">
           This invitation has been accepted. You are linked to {invitation?.classNames.join(", ")}.
         </Banner>
-        <div>
+        <div style={ACTIONS}>
           <Link to="/student/schedule">
             <Button>Open my portal</Button>
           </Link>
@@ -213,7 +220,7 @@ export function AcceptInvitationPage() {
               setNoteError(undefined);
             }}
           />
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
+          <div style={ACTIONS}>
             <Button loading={saving} onClick={sendCorrection}>
               Send to tutor
             </Button>
@@ -223,7 +230,7 @@ export function AcceptInvitationPage() {
           </div>
         </>
       ) : (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
+        <div style={ACTIONS}>
           <Button loading={saving} onClick={accept}>
             Accept invitation
           </Button>

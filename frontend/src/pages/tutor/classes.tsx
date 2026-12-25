@@ -12,6 +12,7 @@ import { Menu } from "../../components/ui/menu";
 import { Select } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
 import { TextField } from "../../components/ui/text-field";
+import { ClassCodeDialog } from "../../features/classes/class-code-dialog";
 import { formatVND } from "../../lib/format";
 import { getPublicUrl, uploadFile, getAcceptString, getMaxSizeMB } from "../../services/storage-service";
 import {
@@ -91,6 +92,7 @@ export function ClassesPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [editingClass, setEditingClass] = useState<ClassItem | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<ClassItem | null>(null);
+  const [codeClassId, setCodeClassId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -151,7 +153,7 @@ export function ClassesPage() {
       description: cls.description ?? "",
       classType: cls.classType,
       tuitionPolicy: cls.tuitionPolicy,
-      tuitionAmount: String(cls.tuitionAmount),
+      tuitionAmount: String(cls.pendingPrice?.amount ?? cls.tuitionAmount ?? ""),
       capacity: cls.capacity != null ? String(cls.capacity) : "",
       totalSessions: cls.totalSessions != null ? String(cls.totalSessions) : "",
       selfEnrollmentEnabled: cls.selfEnrollmentEnabled,
@@ -185,7 +187,9 @@ export function ClassesPage() {
     const errors: Record<string, string> = {};
     if (!form.name.trim()) errors.name = "Name is required.";
     const amount = Number(form.tuitionAmount);
-    if (!amount || amount <= 0) errors.tuitionAmount = "Enter a valid amount.";
+    const originalAmount = String(editingClass?.pendingPrice?.amount ?? editingClass?.tuitionAmount ?? "");
+    const priceChanged = !editingClass || form.tuitionAmount !== originalAmount;
+    if (priceChanged && (!Number.isSafeInteger(amount) || amount <= 0)) errors.tuitionAmount = "Enter a positive whole VND amount.";
     if (form.classType === "COURSE" && (!form.totalSessions || Number(form.totalSessions) <= 0)) {
       errors.totalSessions = "Required for a course.";
     }
@@ -193,6 +197,8 @@ export function ClassesPage() {
       setFormErrors(errors);
       return;
     }
+    const pending = editingClass?.pendingPrice;
+    if (priceChanged && pending && !window.confirm(`Replace the price scheduled for ${pending.effectiveFrom}?`)) return;
 
     setSaving(true);
     setFormErrors({});
@@ -204,7 +210,7 @@ export function ClassesPage() {
           subject: form.subject.trim() || null,
           description: form.description.trim() || null,
           coverImagePath: form.coverImagePath,
-          tuitionAmount: amount,
+          ...(priceChanged ? { tuitionAmount: amount, ...(pending ? { replacePendingPriceId: pending.id } : {}) } : {}),
           ...(isPrivateEdit ? {} : { capacity: form.capacity ? Number(form.capacity) : null }),
           selfEnrollmentEnabled: form.selfEnrollmentEnabled,
         });
@@ -298,9 +304,15 @@ export function ClassesPage() {
   const showCapacity = form.classType !== "FIXED_PRIVATE" && form.classType !== "FLEXIBLE_PRIVATE";
   const showTotalSessions = form.classType === "COURSE";
 
+  const codeClass = classes.find((c) => c.id === codeClassId);
+  const canHaveCode = (cls: ClassItem) => cls.status === "DRAFT" || cls.status === "PUBLISHED";
+
   function cardMenu(cls: ClassItem) {
     const items = [
       { label: "Edit", icon: "edit" as const, onSelect: () => openEdit(cls), disabled: cls.status === "ARCHIVED" },
+      ...(canHaveCode(cls)
+        ? [{ label: "Class code", icon: "link" as const, onSelect: () => setCodeClassId(cls.id) }]
+        : []),
       ...(cls.status === "DRAFT"
         ? [{ label: "Publish", icon: "check-circle" as const, onSelect: () => handlePublish(cls) }]
         : []),
@@ -410,7 +422,7 @@ export function ClassesPage() {
                   <div className="class-card__meta">
                     <span className="class-card__stat">
                       <Icon name="wallet" size={14} />
-                      {formatVND(cls.tuitionAmount)}
+                      {cls.tuitionAmount === null ? "Price not set" : formatVND(cls.tuitionAmount)}
                       <span className="class-card__policy">{TUITION_POLICY_SHORT[cls.tuitionPolicy]}</span>
                     </span>
                     <span className="class-card__stat">
@@ -418,12 +430,24 @@ export function ClassesPage() {
                       {cls.enrollmentCount} / {capacity}
                     </span>
                   </div>
-                  {cls.selfEnrollmentEnabled && (
-                    <span className="class-card__enroll-tag">
-                      <Icon name="link" size={12} />
-                      Open
-                    </span>
-                  )}
+                  {cls.selfEnrollmentEnabled &&
+                    (canHaveCode(cls) ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon="link"
+                        className="class-card__code"
+                        aria-label={`Class code for ${cls.name}${cls.publicCode ? `: ${cls.publicCode}` : ""}`}
+                        onClick={() => setCodeClassId(cls.id)}
+                      >
+                        {cls.publicCode ? `Code: ${cls.publicCode}` : "Get code"}
+                      </Button>
+                    ) : (
+                      <span className="class-card__enroll-tag">
+                        <Icon name="link" size={12} />
+                        Open
+                      </span>
+                    ))}
                 </div>
               </Card>
             );
@@ -524,6 +548,9 @@ export function ClassesPage() {
             error={formErrors.tuitionAmount}
             onChange={(e) => setForm((p) => ({ ...p, tuitionAmount: e.target.value }))}
             placeholder="e.g. 500000"
+            hint={editingClass?.pendingPrice
+              ? `Scheduled price effective ${editingClass.pendingPrice.effectiveFrom}.`
+              : editingClass ? (form.tuitionPolicy === "FIXED_MONTHLY" ? "A new price starts on the first day of next month." : "A new price starts tomorrow.") : undefined}
           />
           {showCapacity && (
             <TextField
@@ -548,13 +575,26 @@ export function ClassesPage() {
           <div style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--space-4)" }}>
             <Switch
               label="Allow self-enrollment"
-              hint="Students can join this class using a shared link."
+              hint="Students can join this class using its class code."
               checked={form.selfEnrollmentEnabled}
               onChange={(e) => setForm((p) => ({ ...p, selfEnrollmentEnabled: e.target.checked }))}
             />
           </div>
         </div>
       </Dialog>
+
+      {codeClass && (
+        <ClassCodeDialog
+          cls={codeClass}
+          onChange={(updated) =>
+            setClasses((current) =>
+              // These responses carry no enrollment count, so the known one is kept.
+              current.map((c) => (c.id === updated.id ? { ...updated, enrollmentCount: c.enrollmentCount } : c)),
+            )
+          }
+          onClose={() => setCodeClassId(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={!!archiveTarget}

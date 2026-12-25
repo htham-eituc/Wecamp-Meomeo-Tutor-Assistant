@@ -73,6 +73,23 @@ before(async () => {
     } },
     error: null,
   });
+  // The class routes check the token's claims, then look the session up in the database.
+  (supabase.auth as unknown as { getClaims: unknown }).getClaims = async (token: string) => ({
+    data: USERS[token]
+      ? {
+          claims: {
+            sub: USERS[token].id, session_id: USERS[token].id, role: "authenticated", aud: "authenticated",
+            iss: "http://127.0.0.1:1/auth/v1", exp: Math.floor(Date.now() / 1000) + 3600,
+          },
+        }
+      : null,
+    error: null,
+  });
+  Object.defineProperty(prisma, "$queryRaw", {
+    value: async (_sql: unknown, _sessionId: string, userId: string) =>
+      Object.values(USERS).filter((u) => u.id === userId),
+    configurable: true,
+  });
 
   // Loaded only now, so the routes pick up the fake database and auth.
   const { app } = await import("../../app.js");
@@ -200,12 +217,53 @@ describe("student requests a correction, tutor resends", () => {
     assert.equal(status.body.invitation.correctionNote, "Em học lớp Toán 8, không phải Toán 9.");
     assert.equal((await call("stranger", "POST", `/api/invitations/${first.body.token}/accept`)).status, 409);
 
+    // The note is on the student list too, so the tutor sees it without opening the student.
+    const noteInList = async () => (await call("tutor", "GET", "/api/students")).body.items
+      .find((s: { id: string }) => s.id === student.id).correctionNote;
+    assert.equal(await noteInList(), "Em học lớp Toán 8, không phải Toán 9.");
+
     const second = await call("tutor", "POST", `/api/students/${student.id}/invitations`, {
       recipientEmail: "someone-else@example.com",
     });
     assert.equal(second.status, 201);
+    assert.equal(await noteInList(), null);
     assert.equal((await call("stranger", "GET", `/api/invitations/${first.body.token}`)).body.state, "revoked");
     const accepted = await call("stranger", "POST", `/api/invitations/${second.body.token}/accept`);
     assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+  });
+});
+
+describe("tutor shares a class code, student finds the class", () => {
+  const find = (code: string) => call("student", "GET", `/api/student/classes/by-code?code=${encodeURIComponent(code)}`);
+
+  test("only the owner can create a code, and a replaced code stops working", async () => {
+    assert.equal((await call("student", "POST", `/api/classes/${MATH}/public-code`)).status, 403);
+    assert.equal((await call("tutor", "POST", "/api/classes/aaaaaaaa-0000-4000-8000-000000000009/public-code")).status, 404);
+
+    const first = await call("tutor", "POST", `/api/classes/${MATH}/public-code`);
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.match(first.body.publicCode, /^[A-HJKMNP-Z2-9]{8}$/);
+
+    // The code works only while the class accepts self-enrollment.
+    assert.equal((await find(first.body.publicCode)).status, 404);
+    await call("tutor", "PATCH", `/api/classes/${MATH}`, { selfEnrollmentEnabled: true });
+    const found = await find(first.body.publicCode.toLowerCase());
+    assert.equal(found.status, 200, JSON.stringify(found.body));
+    assert.equal(found.body.id, MATH);
+
+    const second = await call("tutor", "POST", `/api/classes/${MATH}/public-code`);
+    assert.notEqual(second.body.publicCode, first.body.publicCode);
+    assert.equal((await find(first.body.publicCode)).status, 404);
+    assert.equal((await find(second.body.publicCode)).status, 200);
+  });
+
+  test("wildcards do not match a class the student has no code for", async () => {
+    assert.equal((await find("%")).status, 404);
+    assert.equal((await find("________")).status, 404);
+  });
+
+  test("an archived class cannot get a code", async () => {
+    await call("tutor", "POST", `/api/classes/${ENGLISH}/archive`);
+    assert.equal((await call("tutor", "POST", `/api/classes/${ENGLISH}/public-code`)).status, 409);
   });
 });

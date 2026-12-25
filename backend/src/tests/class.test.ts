@@ -2,7 +2,78 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ALLOWED_POLICIES, CLASS_TYPES, TUITION_POLICIES } from "../constants/class-rules.js";
 import { ClassStatus, ClassType, TuitionPolicy } from "../generated/prisma/client.js";
-import { ClassError, resolveCapacity, serializeClass, validateCoverImagePath } from "../services/class-service.js";
+import { ClassError, createClass, resolveCapacity, serializeClass, updateClass, validateCoverImagePath } from "../services/class-service.js";
+import type { prisma } from "../config/prisma.js";
+import { nextPriceDay, pricingDay, resolvePrice } from "../services/pricing-service.js";
+
+test("creating a class seeds its first default price in the class write", async t => {
+  const create = t.mock.fn(async ({ data }: { data: { tuitionAmount?: bigint; pricingTerms: { create: unknown } } }) => data);
+  const db = { class: { create } } as unknown as Pick<typeof prisma, "class">;
+  await createClass("tutor", {
+    name: "Math", classType: ClassType.FIXED_GROUP, tuitionPolicy: TuitionPolicy.FIXED_MONTHLY, tuitionAmount: 200000,
+  }, db);
+  const [args] = create.mock.calls[0].arguments;
+  assert.ok(args);
+  const { data } = args;
+  assert.equal(data.tuitionAmount, undefined);
+  assert.deepEqual(data.pricingTerms.create, {
+    amount: 200000n, effectiveFrom: pricingDay(), createdByUserId: "tutor",
+  });
+});
+
+test("class edits preserve the current price and require confirmation to replace a pending price", async () => {
+  const day = pricingDay();
+  const effectiveFrom = nextPriceDay(TuitionPolicy.FIXED_MONTHLY, day);
+  const current = { id: "current", enrollmentId: null, amount: 200000n, effectiveFrom: day, effectiveTo: null };
+  const pending = { id: "pending", enrollmentId: null, amount: 250000n, effectiveFrom, effectiveTo: null };
+  const saved = { status: ClassStatus.DRAFT, tuitionPolicy: TuitionPolicy.FIXED_MONTHLY, pricingTerms: [current] };
+  const writes: unknown[] = [];
+  const tx = {
+    $executeRaw: async () => {},
+    class: { findFirst: async () => saved, update: async () => saved },
+    pricingTerm: {
+      create: async (args: unknown) => { writes.push(args); },
+      update: async (args: unknown) => { writes.push(args); },
+      delete: async (args: unknown) => { writes.push(args); },
+    },
+  };
+  const db = { $transaction: async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx) } as unknown as Pick<typeof prisma, "$transaction">;
+  await updateClass("tutor", "class", { name: "New name", tuitionAmount: 200000 }, db);
+  assert.deepEqual(writes, []);
+
+  await updateClass("tutor", "class", { tuitionAmount: 250000 }, db);
+  const previousDay = new Date(effectiveFrom);
+  previousDay.setUTCDate(previousDay.getUTCDate() - 1);
+  assert.deepEqual(writes, [
+    { where: { id: "current" }, data: { effectiveTo: previousDay } },
+    { data: { classId: "class", amount: 250000n, effectiveFrom, effectiveTo: null, createdByUserId: "tutor" } },
+  ]);
+
+  writes.length = 0;
+  saved.pricingTerms.push(pending);
+  await assert.rejects(updateClass("tutor", "class", { tuitionAmount: 230000 }, db), { code: "PRICE_ALREADY_SCHEDULED" });
+  assert.deepEqual(writes, []);
+  await updateClass("tutor", "class", { tuitionAmount: 230000, replacePendingPriceId: "pending" }, db);
+  assert.deepEqual(writes, [
+    { where: { id: "pending" } },
+    { data: { classId: "class", amount: 230000n, effectiveFrom, effectiveTo: null, createdByUserId: "tutor" } },
+  ]);
+});
+
+test("price selection uses Vietnam dates, inclusive boundaries and only the matching enrollment override", () => {
+  const day = pricingDay(new Date("2090-12-31T17:00:00Z"));
+  assert.equal(day.toISOString(), "2091-01-01T00:00:00.000Z");
+  assert.equal(nextPriceDay(TuitionPolicy.FIXED_MONTHLY, day).toISOString().slice(0, 10), "2091-02-01");
+  assert.equal(nextPriceDay(TuitionPolicy.HOURLY, day).toISOString().slice(0, 10), "2091-01-02");
+  const terms = [
+    { enrollmentId: null, amount: 200000n, effectiveFrom: day, effectiveTo: null },
+    { enrollmentId: "an", amount: 0n, effectiveFrom: day, effectiveTo: day },
+  ];
+  assert.equal(resolvePrice(terms, day, "an"), 0n);
+  assert.equal(resolvePrice(terms, day, "binh"), 200000n);
+  assert.equal(resolvePrice(terms, nextPriceDay(TuitionPolicy.HOURLY, day), "an"), 200000n);
+  assert.equal(resolvePrice(terms, new Date("2090-12-31"), "an"), null);
+});
 
 test("every class type has an entry in ALLOWED_POLICIES", () => {
   for (const ct of CLASS_TYPES) {
@@ -102,7 +173,7 @@ test("serializeClass includes coverImagePath", () => {
     coverImagePath: "tutor-1/1710000000-xyz.webp",
     classType: ClassType.FIXED_GROUP,
     tuitionPolicy: TuitionPolicy.FIXED_MONTHLY,
-    tuitionAmount: BigInt(1500000),
+    pricingTerms: [{ id: "default-price", enrollmentId: null, amount: 1500000n, effectiveFrom: new Date("2020-01-01"), effectiveTo: null }],
     capacity: 8,
     plannedSessionCount: null,
     selfEnrollmentEnabled: true,

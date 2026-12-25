@@ -96,8 +96,10 @@ Implemented. Student role only.
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/student/classes` | Classes the student is enrolled in, plus published, self-enrollable classes of tutors they already study with. `publicCode` is returned only for enrolled classes. |
-| `GET /api/student/classes/by-code?code=` | Looks up a published, self-enrollable class by public code (case-insensitive). `404 NOT_FOUND` if none matches. |
+| `GET /api/student/classes/by-code?code=` | Looks up a published, self-enrollable class by public code (case-insensitive; letters, digits and hyphens only). `404 NOT_FOUND` if none matches. |
 | `POST /api/student/classes/:id/enroll` | Immediate enrollment starting today. Returns `201` with the class. |
+
+Tutor role: `POST /api/classes/:id/public-code` creates the class code, or replaces it so the old one stops working. It returns the class with `publicCode` (8 characters, without look-alikes such as `0`/`O`). `409 INVALID_STATE` for a completed or archived class. Students can use the code only while the class is published and allows self-enrollment.
 
 Enrollment errors: `404 NOT_FOUND` (missing or not published), `403 SELF_ENROLLMENT_CLOSED`, `409 ALREADY_ENROLLED`, `409 CLASS_FULL`. The write is serialised per tutor and account, then per class. It reuses the Student profile the account is linked to under that tutor, or creates one with SELF access; it never matches by name.
 ### Implemented: student profiles, enrollments and invitations
@@ -108,7 +110,7 @@ These endpoints replace the planned `/students` shapes above where they differ (
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/students?status=` | List students. Each has `linked` (an account is connected). |
+| `GET /api/students?status=` | List students. Each has `linked` (an account is connected) and `correctionNote` (what the student asked to fix on their invitation; `null` once a new link is sent). |
 | `POST /api/students` | Create. `fullName` required (2-100, with a letter); `phone`, `parentPhone` up to 30 and a Vietnamese number (`0` + 9 digits or `+84` + 9 digits; spaces, `.` and `-` allowed), **at least one of the two is required**; `email`, `parentEmail` valid, up to 254; `parentName` up to 100; `notes`. A `PATCH` that changes the phones must leave at least one. Errors come back per field. |
 | `GET /api/students/:id`, `PATCH /api/students/:id` | Read; edit fields or set `status` to archive or restore. |
 | `DELETE /api/students/:id` | `204`. `409 RECORD_IN_USE` if the student has any enrollment, invitation or linked account: archive instead. |

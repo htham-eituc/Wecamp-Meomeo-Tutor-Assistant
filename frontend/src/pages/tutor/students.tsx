@@ -54,6 +54,14 @@ function compareStudents(a: Student, b: Student, key: SortKey, dir: "asc" | "des
   return sign * left.localeCompare(right, "vi") || compareByGivenName(a, b);
 }
 
+/** An archived student cannot be invited, so their request needs no action. */
+const needsCorrection = (student: Student) => student.status === "ACTIVE" && Boolean(student.correctionNote);
+
+function StudentBadges({ student }: { student: Student }) {
+  if (student.status === "ARCHIVED") return <Badge tone="neutral">Archived</Badge>;
+  return needsCorrection(student) ? <Badge tone="warning">Correction requested</Badge> : null;
+}
+
 const columns: TableColumn<Student>[] = [
   {
     key: "fullName",
@@ -64,7 +72,7 @@ const columns: TableColumn<Student>[] = [
       <span style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
         <Avatar name={student.fullName} size="sm" />
         {student.fullName}
-        {student.status === "ARCHIVED" && <Badge tone="neutral">Archived</Badge>}
+        <StudentBadges student={student} />
       </span>
     ),
   },
@@ -82,10 +90,10 @@ const narrowColumns: TableColumn<Student>[] = [
     strong: true,
     render: (student) => (
       <span style={{ display: "grid", gap: "var(--space-1)" }}>
-        <span style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+        <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-2)" }}>
           <Avatar name={student.fullName} size="sm" />
           {student.fullName}
-          {student.status === "ARCHIVED" && <Badge tone="neutral">Archived</Badge>}
+          <StudentBadges student={student} />
         </span>
         {student.phone && <span>Student: {student.phone}</span>}
         {student.parentPhone && (
@@ -127,6 +135,12 @@ export function StudentsPage() {
       })
       .catch(() => setStatus("error"));
   }, []);
+
+  // The tutor may have sent a new invite there, which settles a correction request.
+  function closeEnrollments() {
+    setEnrolling(null);
+    listStudents().then(setStudents).catch(() => undefined);
+  }
 
   async function handleSave(input: StudentInput) {
     if (editing === "new") {
@@ -174,6 +188,8 @@ export function StudentsPage() {
     .filter((student) => showArchived || student.status === "ACTIVE")
     .filter((student) => matches(student, query))
     .sort((a, b) => compareStudents(a, b, sortKey, sortDir));
+
+  const corrections = students.filter(needsCorrection).sort(compareByGivenName);
 
   // Clicking the sorted column flips the order; another column starts ascending.
   function handleSort(key: string) {
@@ -223,6 +239,34 @@ export function StudentsPage() {
 
       {status === "ready" && students.length > 0 && (
         <div style={{ display: "grid", gap: "var(--space-4)" }}>
+          {corrections.length > 0 && (
+            <Banner
+              tone="warning"
+              title={
+                corrections.length === 1
+                  ? "1 student asked for a correction"
+                  : `${corrections.length} students asked for a correction`
+              }
+            >
+              <ul className="correction-list">
+                {corrections.map((student) => (
+                  <li key={student.id} className="correction-list__item">
+                    <span className="correction-list__note">
+                      <strong>{student.fullName}</strong>: “{student.correctionNote}”
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      aria-label={`Review ${student.fullName}'s request`}
+                      onClick={() => setEnrolling(student)}
+                    >
+                      Review
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </Banner>
+          )}
           <TextField
             type="search"
             icon="search"
@@ -331,7 +375,7 @@ export function StudentsPage() {
       )}
 
       {enrolling && (
-        <EnrollmentsDialog student={enrolling} onClose={() => setEnrolling(null)} />
+        <EnrollmentsDialog student={enrolling} onClose={closeEnrollments} />
       )}
 
       <ToastRegion

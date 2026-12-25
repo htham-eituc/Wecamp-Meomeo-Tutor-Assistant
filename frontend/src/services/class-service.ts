@@ -14,7 +14,8 @@ export type ClassItem = {
   coverImagePath: string | null;
   classType: ClassType;
   tuitionPolicy: TuitionPolicy;
-  tuitionAmount: number;
+  tuitionAmount: number | null;
+  pendingPrice?: { id: string; amount: number; effectiveFrom: string } | null;
   capacity: number | null;
   totalSessions: number | null;
   selfEnrollmentEnabled: boolean;
@@ -46,6 +47,7 @@ export type UpdateClassPayload = {
   description?: string | null;
   coverImagePath?: string | null;
   tuitionAmount?: number;
+  replacePendingPriceId?: string;
   capacity?: number | null;
   selfEnrollmentEnabled?: boolean;
   status?: ClassStatus;
@@ -117,6 +119,12 @@ export async function createClass(payload: CreateClassPayload): Promise<ClassIte
 export async function updateClass(id: string, payload: UpdateClassPayload): Promise<ClassItem> {
   const headers = await authHeaders();
   return apiRequest<ClassItem>(`/api/classes/${id}`, { method: "PATCH", headers, body: JSON.stringify(payload) });
+}
+
+/** Creates a class code, or replaces the current one (the old code stops working). */
+export async function generateClassCode(id: string): Promise<ClassItem> {
+  const headers = await authHeaders();
+  return apiRequest<ClassItem>(`/api/classes/${id}/public-code`, { method: "POST", headers });
 }
 
 export async function archiveClass(id: string): Promise<ClassItem> {

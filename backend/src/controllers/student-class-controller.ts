@@ -1,9 +1,10 @@
 import type { Request, Response } from "express";
 import { ClassError } from "../services/class-service.js";
+import { ServiceError } from "../services/service-error.js";
 import { enrollInClass, findClassByPublicCode, listStudentClasses } from "../services/student-class-service.js";
 
 function handleError(res: Response, error: unknown) {
-  if (error instanceof ClassError) {
+  if (error instanceof ClassError || error instanceof ServiceError) {
     return res.status(error.status).json({ error: { code: error.code, message: error.message } });
   }
   console.error("Unexpected student class error:", error);

@@ -33,6 +33,7 @@ function fixture() {
     recurringSchedule: { create: async () => ({ id: 'series' }), createMany: async ({data}: {data: Record<string, unknown>[]}) => { batches.push({kind: 'series', data}); return {count: data.length}; } },
     tutorAvailabilitySlot: { createManyAndReturn: async ({data}: {data: Record<string, unknown>[]}) => { batches.push({kind: 'slots', data}); for (const row of data) writes.push({kind:'slot', data:row}); return data; }, findMany: async () => [], create: async ({ data }: { data: unknown }) => { writes.push({ kind: 'slot', data }); return { id: 'slot', ...data as object }; } },
     enrollment: { findMany: async () => [{ id: 'enrolled', startsOn: new Date('2089-01-01T00:00Z'), endsOn: null as Date | null }] },
+    pricingTerm: { findMany: async () => [{ enrollmentId: null as string | null, amount: 100000n, effectiveFrom: new Date('2089-01-01'), effectiveTo: null as Date | null }] },
     lessonParticipant: { count: async () => 0, createMany: async ({data}: {data: Record<string, unknown>[]}) => { batches.push({kind:'participants', data}); return {count:data.length}; } },
     studentAccess: { findMany: async () => [{ userId: 'affected' }, { userId: 'affected' }] },
     notificationOutbox: {
@@ -185,6 +186,33 @@ test('AC-07.01 roster lookup uses inclusive enrollment dates in local lesson dat
   assert.equal(calls.length, 1);
   assert.equal(f.batches.find(batch => batch.kind === 'participants')!.data[0].enrollmentId, 'enrolled');
   assert.equal(f.batches.find(batch => batch.kind === 'participants')!.data[0].unitRateSnapshot, 100000n);
+});
+
+test('recurring lessons freeze each enrollment price for the local lesson day', async () => {
+  const f = fixture();
+  f.tx.enrollment.findMany = async () => ['an', 'binh'].map(id => ({
+    id, startsOn: new Date('2089-01-01'), endsOn: null,
+  }));
+  let priceReads = 0;
+  f.tx.pricingTerm.findMany = async () => {
+    priceReads++;
+    return [
+      { enrollmentId: null, amount: 200000n, effectiveFrom: new Date('2089-01-01'), effectiveTo: new Date('2090-01-10') },
+      { enrollmentId: null, amount: 250000n, effectiveFrom: new Date('2090-01-11'), effectiveTo: null },
+      { enrollmentId: 'an', amount: 150000n, effectiveFrom: new Date('2090-01-04'), effectiveTo: new Date('2090-01-04') },
+    ];
+  };
+  await f.service.create(tutor, classId, { date: '2090-01-04', start: '00:10', end: '01:00', weekdays: [3], count: 2, requestId });
+  assert.equal(priceReads, 1);
+  const participants = f.batches.find(batch => batch.kind === 'participants')!.data;
+  assert.deepEqual(participants.map(row => row.unitRateSnapshot), [150000n, 200000n, 250000n, 250000n]);
+});
+
+test('a missing session price fails before writing lessons or attendance rows', async () => {
+  const f = fixture();
+  f.tx.pricingTerm.findMany = async () => [];
+  await assert.rejects(f.service.create(tutor, classId, { date: '2090-01-04', start: '09:00', end: '10:00', requestId }), { code: 'NO_PRICING' });
+  assert.deepEqual(f.writes, []);
 });
 
 test('concurrent serialization failure retries before committing once', async () => {

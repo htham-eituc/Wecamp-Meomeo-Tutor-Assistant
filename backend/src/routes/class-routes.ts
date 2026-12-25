@@ -3,7 +3,7 @@ import { prisma } from "../config/prisma.js";
 import { verifySessionUser } from "../config/auth.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import {
-  handleCreateClass, handleUpdateClass, handleArchiveClass,
+  handleCreateClass, handleUpdateClass, handleArchiveClass, handleGeneratePublicCode,
   handleGetClass, handleListClasses,
 } from "../controllers/class-controller.js";
 
@@ -17,3 +17,4 @@ classRouter.get("/api/classes/:id", auth, tutorOnly, handleGetClass);
 classRouter.post("/api/classes", auth, tutorOnly, handleCreateClass);
 classRouter.patch("/api/classes/:id", auth, tutorOnly, handleUpdateClass);
 classRouter.post("/api/classes/:id/archive", auth, tutorOnly, handleArchiveClass);
+classRouter.post("/api/classes/:id/public-code", auth, tutorOnly, handleGeneratePublicCode);

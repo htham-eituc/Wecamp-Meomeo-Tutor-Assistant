@@ -123,7 +123,7 @@ export function ClassDetailDialog({
           <dd>{item.scheduleSummary}</dd>
           <dt>Tuition</dt>
           <dd className="pw-num">
-            {formatVND(item.tuitionAmount)} ({TUITION_POLICY_LABELS[item.tuitionPolicy]})
+            {item.tuitionAmount === null ? "Price not set" : `${formatVND(item.tuitionAmount)} (${TUITION_POLICY_LABELS[item.tuitionPolicy]})`}
           </dd>
           <dt>Places</dt>
           <dd className="pw-num">

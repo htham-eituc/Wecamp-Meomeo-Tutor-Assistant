@@ -60,8 +60,8 @@ export function JoinCodeDialog({ onFound, onClose }: JoinCodeDialogProps) {
       <form id="join-code-form" noValidate onSubmit={handleSubmit} className="student-join-form">
         <TextField
           label="Class code *"
-          placeholder="e.g. IELTS-2026"
-          hint="Try IELTS-2026 or UI-WORKSHOP in this preview."
+          placeholder="e.g. K7MPX2QA"
+          hint="Capital or small letters both work."
           value={code}
           error={error}
           onChange={(event) => {
@@ -72,7 +72,7 @@ export function JoinCodeDialog({ onFound, onClose }: JoinCodeDialogProps) {
         />
         {notFound && (
           <Banner tone="warning" title="Class not found">
-            Check the code and try again, or ask your tutor to confirm the class is published.
+            Check the code and try again, or ask your tutor to confirm the class is open for enrollment.
           </Banner>
         )}
       </form>

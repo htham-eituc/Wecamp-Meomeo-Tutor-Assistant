@@ -1,7 +1,6 @@
 import { ClassStatus, ClassType, StudentStatus, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
 import {
-  FIXED_FEE_POLICIES,
   fromDbDate,
   rangesOverlap,
   toDbDate,
@@ -10,6 +9,7 @@ import {
 } from "./enrollment-rules.js";
 import { ServiceError, translateDbError } from "./service-error.js";
 import { findOwnedStudent } from "./student-service.js";
+import { fixedFeeAtEnrollment } from "./pricing-service.js";
 
 type EnrollmentRow = Prisma.EnrollmentGetPayload<{ include: { class: { select: { name: true } } } }>;
 
@@ -96,23 +96,7 @@ export async function createEnrollment(tutorId: string, studentId: string, body:
       }
 
       // Course and workshop fees are frozen at enrollment, from the class price in force on the start date.
-      let fixedFeeSnapshot: bigint | null = null;
-      if (FIXED_FEE_POLICIES.includes(cls.tuitionPolicy)) {
-        const start = toDbDate(dates.startsOn);
-        const price = await tx.pricingTerm.findFirst({
-          where: {
-            classId,
-            enrollmentId: null,
-            effectiveFrom: { lte: start },
-            OR: [{ effectiveTo: null }, { effectiveTo: { gte: start } }],
-          },
-          orderBy: { effectiveFrom: "desc" },
-        });
-        if (!price) {
-          throw new ServiceError(409, "NO_PRICING", "Set this class's price before enrolling students.");
-        }
-        fixedFeeSnapshot = price.amount;
-      }
+      const fixedFeeSnapshot = await fixedFeeAtEnrollment(tx, classId, cls.tuitionPolicy, toDbDate(dates.startsOn));
 
       const created = await tx.enrollment.create({
         data: {
