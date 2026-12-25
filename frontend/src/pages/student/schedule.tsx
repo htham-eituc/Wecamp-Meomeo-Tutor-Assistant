@@ -28,7 +28,7 @@ import {
   type BookableSlotDay,
   type StudentLessonItem,
 } from "../../features/student-portal/student-portal-service";
-import { addDays, formatDMY, mondayOf, monthLabel, parseISO, toISO } from "../../lib/date";
+import { addDays, formatDMY, mondayOf, monthLabel, parseISO, toISO, toMinutes } from "../../lib/date";
 
 type CalendarView = "week" | "month";
 
@@ -91,6 +91,10 @@ export function StudentSchedulePage() {
   const anchor = parseISO(anchorDate);
   const weekStart = mondayOf(anchor);
   const weekEnd = addDays(weekStart, 6);
+  // The grid covers 8:00-22:00 and grows to fit any earlier or later lesson this week.
+  const weekSessions = filteredSessions.filter((s) => s.date >= toISO(weekStart) && s.date <= toISO(weekEnd));
+  const startHour = Math.min(8, ...weekSessions.map((s) => Math.floor(toMinutes(s.start) / 60)));
+  const endHour = Math.max(22, ...weekSessions.map((s) => Math.ceil(toMinutes(s.end ?? s.start) / 60)));
   const periodLabel =
     view === "week"
       ? `${formatDMY(weekStart)} – ${formatDMY(weekEnd)}`
@@ -230,8 +234,8 @@ export function StudentSchedulePage() {
             <WeekGrid
               weekStart={anchorDate}
               today={todayIso}
-              startHour={8}
-              endHour={22}
+              startHour={startHour}
+              endHour={endHour}
               sessions={filteredSessions}
               selectedId={selectedSession?.id}
               onSelect={(session) => {

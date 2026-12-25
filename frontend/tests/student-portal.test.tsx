@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { useAuth } from "../src/auth/auth-context";
+import { Header } from "../src/components/layout/header";
 import { LinkPrompt } from "../src/features/student-portal/link-prompt";
 import type {
   StudentBillDto,
@@ -230,6 +231,37 @@ describe("StudentSchedulePage", () => {
     expect(within(dialog).getByRole("button", { name: "Open class" })).toBeTruthy();
   });
 
+  it("grows the week grid to fit lessons before 8:00 and after 22:00", async () => {
+    api.lessons = [
+      lesson({ id: "early", start: "06:30", end: "07:30" }),
+      lesson({ id: "late", start: "21:00", end: "22:30" }),
+    ];
+    render(
+      <MemoryRouter>
+        <StudentSchedulePage />
+      </MemoryRouter>,
+    );
+
+    const grid = await screen.findByRole("group", { name: "Week schedule" });
+    const hours = within(grid).getAllByText(/^\d{2}:00$/).map((label) => label.textContent);
+    expect(hours[0]).toBe("06:00");
+    expect(hours.at(-1)).toBe("22:00");
+  });
+
+  it("keeps the usual 8:00-22:00 grid when only another week has an early lesson", async () => {
+    api.lessons = [lesson({ id: "now" }), lesson({ id: "far", date: "2099-01-06", start: "06:30", end: "07:30" })];
+    render(
+      <MemoryRouter>
+        <StudentSchedulePage />
+      </MemoryRouter>,
+    );
+
+    const grid = await screen.findByRole("group", { name: "Week schedule" });
+    const hours = within(grid).getAllByText(/^\d{2}:00$/).map((label) => label.textContent);
+    expect(hours[0]).toBe("08:00");
+    expect(hours.at(-1)).toBe("21:00");
+  });
+
   it("says so when there are no lessons", async () => {
     render(
       <MemoryRouter>
@@ -286,6 +318,17 @@ describe("StudentClassDetailPage", () => {
     renderClass("cls-ielts-open");
     expect(await screen.findByText("Class not found")).toBeTruthy();
     expect(api.requests).toEqual([]);
+  });
+});
+
+describe("Header breadcrumb", () => {
+  it("leaves the class id out of the class page path", () => {
+    render(
+      <MemoryRouter initialEntries={["/student/classes/6f1c2a90-3b7d-4e21-9a54-0c8d7e6f5a4b"]}>
+        <Header />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Student / Classes")).toBeTruthy();
   });
 });
 
