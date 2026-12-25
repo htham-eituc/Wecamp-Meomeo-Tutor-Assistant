@@ -1,3 +1,4 @@
+import { fuzzySearch } from "@wecamp/search";
 import { useEffect, useRef, useState } from "react";
 import { EmptyState } from "../../components/common/empty-state";
 import { PageHeader } from "../../components/common/page-header";
@@ -29,7 +30,7 @@ function rememberCalendar(key: "calendarDate" | "calendarView", value: string) {
   window.history.replaceState(window.history.state, "", url);
 }
 type Editor = { mode: Mode; original?: Lesson; date: string; time?: string };
-export function CalendarPage() {
+export function CalendarPage({ initialLessonId }: { initialLessonId?: string } = {}) {
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [classes, setClasses] = useState<SchedulingClass[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,7 +47,7 @@ export function CalendarPage() {
   const [status, setStatus] = useState("all");
   const [agendaDates, setAgendaDates] = useState<{ start: string; end: string } | null>(null);
   const [agendaPage, setAgendaPage] = useState(1);
-  const [selectedId, setSelectedId] = useState<string>();
+  const [selectedId, setSelectedId] = useState<string | undefined>(initialLessonId);
   const [editor, setEditor] = useState<Editor>();
   const [cancelling, setCancelling] = useState(false);
   const [cancelScope, setCancelScope] = useState("one");
@@ -92,14 +93,12 @@ export function CalendarPage() {
   const visible = calendarLessons.filter((lesson) => lesson.date >= toISO(periodStart) && lesson.date <= toISO(periodEnd))
     .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
   const query = search.trim().toLocaleLowerCase();
-  const agenda = lessons.filter((lesson) => {
-    const lessonClass = classes.find((item) => item.id === lesson.classId);
-    const students = lessonStudents(lesson);
-    const searchable = [lesson.student, lesson.subject, lessonClass?.name, ...students].join(" ").toLocaleLowerCase();
+  const agenda = fuzzySearch(lessons.filter((lesson) => {
     return (classId === "all" || lesson.classId === classId) &&
-      (status === "all" || lesson.status === status) && (!query || searchable.includes(query)) &&
+      (status === "all" || lesson.status === status) &&
       (!startDate || lesson.date >= startDate) && (!endDate || lesson.date <= endDate);
-  }).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  }), query, lesson => [lesson.student, lesson.subject, classes.find(item => item.id === lesson.classId)?.name,
+    ...lessonStudents(lesson)]).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
   const agendaPageCount = Math.max(1, Math.ceil(agenda.length / AGENDA_PAGE_SIZE));
   const currentAgendaPage = Math.min(agendaPage, agendaPageCount);
   const agendaOffset = (currentAgendaPage - 1) * AGENDA_PAGE_SIZE;
@@ -125,11 +124,14 @@ export function CalendarPage() {
   function select(session: CalendarSession) {
     setSelectedId(session.id);
     setCancelling(false); setCancelScope("one"); setReason(""); setCancelError("");
-    if (!session.id || lessons.find(lesson => lesson.id === session.id)?.availability) return;
-    void fetchLessonHistory(session.id).then(history => {
-      setLessons(current => current.map(lesson => lesson.id === session.id ? { ...lesson, history: [...history, ...lesson.history.filter(entry => !history.includes(entry))] } : lesson));
-    }).catch(() => setToasts([{ id: "history-error", tone: "danger", title: "Unable to load change history. Reopen the lesson to retry." }]));
   }
+  const historyId = selected?.availability ? undefined : selected?.id;
+  useEffect(() => {
+    if (!historyId) return;
+    void fetchLessonHistory(historyId).then(history => {
+      setLessons(current => current.map(lesson => lesson.id === historyId ? { ...lesson, history: [...history, ...lesson.history.filter(entry => !history.includes(entry))] } : lesson));
+    }).catch(() => setToasts([{ id: "history-error", tone: "danger", title: "Unable to load change history. Reopen the lesson to retry." }]));
+  }, [historyId]);
   async function save(proposed: Lesson[], mode: Mode, draft: Draft, requestId: string) {
     await saveCalendarLesson(mode, draft, editor?.original, requestId);
     setEditor(undefined);

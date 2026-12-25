@@ -1,3 +1,4 @@
+import { fuzzySearch } from "@wecamp/search";
 import { useEffect, useMemo, useState, type SyntheticEvent } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -23,7 +24,6 @@ import {
   enrollInClass,
   enrollmentStatusOf,
   listStudentClasses,
-  normalizeSearchText,
   type StudentClassItem,
 } from "../../features/student-portal/student-portal-service";
 import { formatVND } from "../../lib/format";
@@ -43,14 +43,6 @@ function cardBadge(item: StudentClassItem): { label: string; tone: BadgeTone } {
   if (status === "ENDED") return { label: "Ended", tone: "neutral" };
   const isFull = item.capacity != null && item.enrollmentCount >= item.capacity;
   return isFull ? { label: "Full", tone: "warning" } : { label: "Open", tone: "accent" };
-}
-
-function matchesQuery(item: StudentClassItem, query: string): boolean {
-  const needle = normalizeSearchText(query.trim());
-  if (!needle) return true;
-  return [item.name, item.subject, item.tutorName].some(
-    (field) => field && normalizeSearchText(field).includes(needle),
-  );
 }
 
 export function StudentClassesPage() {
@@ -87,7 +79,7 @@ export function StudentClassesPage() {
 
   const activeList = tab === "enrolled" ? enrolledClasses : openClasses;
   const visible = useMemo(
-    () => activeList.filter((item) => matchesQuery(item, query)),
+    () => fuzzySearch(activeList, query, item => [item.name, item.subject, item.tutorName]),
     [activeList, query],
   );
 

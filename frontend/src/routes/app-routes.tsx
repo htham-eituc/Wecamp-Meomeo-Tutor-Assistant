@@ -4,7 +4,7 @@ import { ResetPasswordPage } from "../pages/auth/reset-password";
 import { OAuthCallbackPage } from "../pages/auth/oauth-callback";
 import { OnboardingPage } from "../pages/auth/onboarding";
 import { ProtectedRoute } from "../auth/protected-route";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { AuthLayout } from "../layouts/auth-layout";
 import { StudentLayout } from "../layouts/student-layout";
@@ -27,6 +27,7 @@ import { StudentClassesPage } from "../pages/student/classes";
 import { StudentSchedulePage } from "../pages/student/schedule";
 
 export function AppRoutes() {
+  const location = useLocation();
   return (
     <Routes>
 
@@ -48,9 +49,9 @@ export function AppRoutes() {
       <Route path="tutor" element={<TutorLayout />}>
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
-        <Route path="classes" element={<ClassesPage />} />
-        <Route path="students" element={<StudentsPage />} />
-        <Route path="calendar" element={<CalendarPage />} />
+        <Route path="classes" element={<ClassesPage key={location.key} initialClassId={location.state?.classId} />} />
+        <Route path="students" element={<StudentsPage key={location.key} initialStudentId={location.state?.studentId} />} />
+        <Route path="calendar" element={<CalendarPage key={location.key} initialLessonId={location.state?.lessonId} />} />
         <Route path="attendance" element={<AttendancePage />} />
         <Route path="tuition" element={<TuitionPage />} />
         <Route path="messages" element={<MessagesPage />} />

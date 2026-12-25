@@ -27,7 +27,7 @@ async function headers() {
   if (error || !data.session) throw new Error("Please sign in to manage your schedule.");
   return { "Content-Type": "application/json", Authorization: `Bearer ${data.session.access_token}` };
 }
-function localParts(value: string) {
+export function localParts(value: string) {
   // Scheduling uses the tutor workflow's Vietnam timezone, independent of device timezone.
   const local = new Date(new Date(value).getTime() + 7 * 3600000).toISOString();
   return { date: local.slice(0, 10), time: local.slice(11, 16) };
