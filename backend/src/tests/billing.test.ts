@@ -24,7 +24,7 @@ const enrollmentId = "33333333-3333-4333-8333-333333333333";
 const studentId = "44444444-4444-4444-8444-444444444444";
 const billId = "55555555-5555-4555-8555-555555555555";
 
-test("five session policies apply the attendance matrix and exclude Pending provisionally", () => {
+test("five session policies apply the attendance matrix and exclude Pending from the preview", () => {
   const matrix: [TuitionPolicy, bigint[]][] = [
     ["PER_SCHEDULED_SESSION", [175000n, 175000n, 175000n]],
     ["PER_ATTENDED_SESSION", [175000n, 0n, 0n]],
@@ -52,7 +52,10 @@ test("monthly boundaries include leap day", () => {
   assert.equal(end.toISOString().slice(0, 10), "2024-02-29");
 });
 
-function billingFixture(policy: TuitionPolicy) {
+const otherEnrollmentId = "66666666-6666-4666-8666-666666666666";
+const otherStudentId = "77777777-7777-4777-8777-777777777777";
+
+function billingFixture(policy: TuitionPolicy, { includeClassmate = false } = {}) {
   const enrolled = {
     id: enrollmentId, startsOn: new Date("2026-12-20Z"), endsOn: null, fixedFeeSnapshot: 350000n,
     student: { id: studentId, fullName: "An" }, billItems: [] as { itemType: string; billingMonth: Date | null }[], participants: [],
@@ -62,13 +65,19 @@ function billingFixture(policy: TuitionPolicy) {
     enrollment: { studentId, classId }, payment: null as null | Record<string, unknown>,
   };
   const locks: string[] = [];
+  const pendingEnrollments = new Set<string>();
+  const enrollments = includeClassmate
+    ? [enrolled, { ...enrolled, id: otherEnrollmentId, student: { id: otherStudentId, fullName: "Binh" } }]
+    : [enrolled];
   let writes = 0;
   const db = {
     class: { findFirst: async ({ where }: { where: { tutorId: string } }) => where.tutorId === tutorId ? { id: classId, name: "Math", tuitionPolicy: policy } : null },
-    enrollment: { findMany: async () => [enrolled] },
-    lessonParticipant: { findMany: async () => [{
-      enrollmentId, lessonSession: { startsAt: new Date("2026-12-22T08:00:00Z") },
-    }] },
+    enrollment: { findMany: async ({ where }: { where: { studentId?: string; id?: string } }) => enrollments.filter((row) =>
+      (!where.studentId || row.student.id === where.studentId) && (!where.id || row.id === where.id)) },
+    lessonParticipant: { findMany: async ({ where }: { where: { enrollmentId: { in: string[] } } }) =>
+      where.enrollmentId.in.filter((id) => pendingEnrollments.has(id)).map((id) => ({
+        enrollmentId: id, lessonSession: { startsAt: new Date("2026-12-22T08:00:00Z") },
+      })) },
     pricingTerm: { findMany: async () => [
       { enrollmentId: null, amount: 800000n, effectiveFrom: new Date("2026-12-01Z"), effectiveTo: null },
       { enrollmentId, amount: 850000n, effectiveFrom: new Date("2026-12-20Z"), effectiveTo: null },
@@ -95,7 +104,8 @@ function billingFixture(policy: TuitionPolicy) {
     $queryRaw: async (strings: TemplateStringsArray) => { locks.push(strings.join("")); },
     $transaction: async (run: (tx: unknown) => unknown) => run(db),
   };
-  return { service: createBillingService(db as unknown as Parameters<typeof createBillingService>[0], () => now), locks, writes: () => writes };
+  return { service: createBillingService(db as unknown as Parameters<typeof createBillingService>[0], () => now),
+    locks, pendingEnrollments, writes: () => writes };
 }
 
 test("monthly anchor, enrollment override, adjustment and stale retry", async () => {
@@ -103,7 +113,7 @@ test("monthly anchor, enrollment override, adjustment and stale retry", async ()
   const selection = { classId, month: "2026-12" };
   const draft = await service.preview(tutorId, selection);
   assert.equal(draft.rows[0].subtotal, 850000n);
-  assert.equal(draft.rows[0].attendancePending, true);
+  assert.equal(draft.attendancePending, false);
   assert.equal(draft.rows[0].periodStartsOn.toISOString().slice(0, 10), "2026-12-01");
   const input = { ...selection, revision: draft.revision, adjustments: [{ enrollmentId, amountDelta: -100000, description: "Discount" }] };
   assert.equal((await service.issue(tutorId, input)).bills[0].totalAmount, 750000n);
@@ -111,12 +121,33 @@ test("monthly anchor, enrollment override, adjustment and stale retry", async ()
   assert.equal(writes(), 1);
 });
 
+test("classmate pending blocks a class-wide bill but does not block billing the selected student", async () => {
+  const { service, pendingEnrollments, writes } = billingFixture("FIXED_MONTHLY", { includeClassmate: true });
+  const selection = { classId, month: "2026-12" };
+  const previousClassPreview = await service.preview(tutorId, selection);
+  pendingEnrollments.add(otherEnrollmentId);
+
+  assert.equal((await service.preview(tutorId, selection)).attendancePending, true);
+  await assert.rejects(service.issue(tutorId, { ...selection, revision: previousClassPreview.revision }),
+    { status: 409, code: "ATTENDANCE_PENDING" });
+  assert.equal(writes(), 0);
+
+  const onlyAn = { ...selection, studentId };
+  const individual = await service.preview(tutorId, onlyAn);
+  assert.equal(individual.attendancePending, false);
+  assert.equal((await service.issue(tutorId, { ...onlyAn, revision: individual.revision })).bills.length, 1);
+});
+
 for (const policy of ["FIXED_COURSE_FEE", "ONE_TIME_WORKSHOP_FEE"] as const) {
-  test(`${policy} uses one frozen enrollment fee and does not rely on attendance`, async () => {
-    const { service } = billingFixture(policy);
+  test(`${policy} previews the frozen fee while pending attendance blocks issuance`, async () => {
+    const { service, pendingEnrollments, writes } = billingFixture(policy);
+    pendingEnrollments.add(enrollmentId);
     const draft = await service.preview(tutorId, { classId, enrollmentId });
     assert.equal(draft.rows[0].subtotal, 350000n);
     assert.equal(draft.rows[0].items[0].quantity, 1);
+    await assert.rejects(service.issue(tutorId, { classId, enrollmentId, revision: draft.revision }),
+      { status: 409, code: "ATTENDANCE_PENDING" });
+    assert.equal(writes(), 0);
   });
 }
 

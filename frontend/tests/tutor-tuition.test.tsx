@@ -44,7 +44,7 @@ beforeEach(() => {
     if (resource === "/preview") {
       if (previewFails) throw new Error("Unable to calculate tuition.");
       const sessions = (body as { classId: string }).classId === "private";
-      return { revision: "server-revision", rows: [{ enrollmentId: enrollment.id, student, ...period,
+      return { revision: "server-revision", attendancePending: sessions, rows: [{ enrollmentId: enrollment.id, student, ...period,
         subtotal: "800000", items: [item], lessons: sessions ? [{
           id: "lesson", participantId: "participant", startsAt: "2024-02-10T18:00:00.000Z", topic: "Past lesson",
           attendance: "PENDING", rate: "200000", amount: "0", minutes: 60, exclusion: "ATTENDANCE_PENDING", pending: true,
@@ -153,7 +153,7 @@ it("requires a void reason and shows the saved reason", async () => {
   expect((await openBill()).getByText("Wrong period")).toBeTruthy();
 });
 
-it("shows pending attendance without blocking eligible charges and surfaces a failed preview", async () => {
+it("blocks issuing a preview with pending attendance and links to Attendance", async () => {
   renderTuition();
   const dialog = await openGenerate();
   fireEvent.change(dialog.getByLabelText("Class"), { target: { value: "private" } });
@@ -164,8 +164,9 @@ it("shows pending attendance without blocking eligible charges and surfaces a fa
   previewFails = false;
   fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
   expect(await dialog.findByText("Attendance has not been recorded")).toBeTruthy();
+  expect(dialog.getByText("Complete attendance before issuing bills")).toBeTruthy();
   expect(dialog.getByRole("link", { name: "Open Attendance" }).getAttribute("href")).toBe("/tutor/attendance");
-  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Issue bill" }).disabled).toBe(false);
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Issue bill" }).disabled).toBe(true);
 });
 
 it("records the opening prepaid balance for the selected enrollment", async () => {

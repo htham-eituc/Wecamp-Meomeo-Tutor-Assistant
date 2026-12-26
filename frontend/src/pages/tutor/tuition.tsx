@@ -4,6 +4,7 @@ import { EmptyState } from "../../components/common/empty-state";
 import { PageHeader } from "../../components/common/page-header";
 import { Badge, Banner, Button, Card, DatePicker, Dialog, Pagination, Select, StatCard, StatusBadge, Table, Tabs, TextField } from "../../components/ui";
 import { formatDMY, parseISO } from "../../lib/date";
+import { ApiError } from "../../services/api";
 import { TUITION_POLICY_LABELS } from "../../services/class-service";
 import { PrepaidSessions } from "../../features/tuition/prepaid-sessions";
 import {
@@ -140,7 +141,7 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
   }
 
   async function issue() {
-    if (busy || !drafts || invalid || !eligible.length) return;
+    if (busy || !drafts || drafts.attendancePending || invalid || !eligible.length) return;
     setBusy(true);
     setError("");
     try {
@@ -148,7 +149,13 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
         .map((bill) => ({ enrollmentId: bill.id, amountDelta: bill.amount.toString(), description: bill.description }));
       const result = await issueBills(drafts.selection, drafts.revision, changes);
       onIssue(result.bills.length);
-    } catch (error) { setError(billingError(error)); }
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "ATTENDANCE_PENDING") {
+        setDrafts({ ...drafts, attendancePending: true });
+      } else {
+        setError(billingError(error));
+      }
+    }
     finally { setBusy(false); }
   }
 
@@ -176,9 +183,9 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
       {busy && <p role="status">{drafts ? "Issuing bills…" : "Calculating tuition…"}</p>}
       {drafts && <div className="tuition-review">
         <div className="tuition-stack">
-          {reviewed.some((bill) => bill.pending) && (
-            <Banner tone="warning" title="Attendance needs review">
-              {sessions ? "Lessons with unrecorded attendance are excluded from this calculation." : "Some past lessons have unrecorded attendance. This fee does not depend on attendance."} You can still issue bills for eligible charges. <Link to="/tutor/attendance">Open Attendance</Link>
+          {drafts.attendancePending && (
+            <Banner tone="danger" title="Complete attendance before issuing bills">
+              Record pending attendance for the selected students, then preview charges again. <Link to="/tutor/attendance">Open Attendance</Link>
             </Banner>
           )}
           {reviewed.length === 0 && <EmptyState title="No eligible charges" body="Try another student, class or period." />}
@@ -211,7 +218,7 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
             <div><dt>Adjustments</dt><dd>{formatMoney(adjustmentTotal)}</dd></div>
             <div className="tuition-summary-total"><dt>Amount due</dt><dd>{formatMoney(subtotal + adjustmentTotal)}</dd></div>
           </dl>
-          <Button disabled={busy || invalid || eligible.length === 0} onClick={() => void issue()}>Issue {eligible.length === 1 ? "bill" : "bills"}</Button>
+          <Button disabled={busy || drafts.attendancePending || invalid || eligible.length === 0} onClick={() => void issue()}>Issue {eligible.length === 1 ? "bill" : "bills"}</Button>
         </Card>
       </div>}
     </Dialog>

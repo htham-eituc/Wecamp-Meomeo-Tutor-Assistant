@@ -13,8 +13,8 @@ type Item = { id?: string; description: string; quantity: number | string; amoun
   billingMonth: string | null; lessonParticipantId: string | null; lessonStartsAt?: string };
 type Lesson = { id: string; startsAt: string; attendance: string; participantId: string; topic: string | null;
   rate: string | null; amount: string; minutes: number; quantity: number; exclusion: string | null; pending: boolean };
-type Preview = { revision: string; rows: { enrollmentId: string; student: Student; periodStartsOn: string; periodEndsOn: string;
-  subtotal: string; items: Item[]; lessons: Lesson[]; attendancePending?: boolean }[] };
+type Preview = { revision: string; attendancePending: boolean; rows: { enrollmentId: string; student: Student; periodStartsOn: string; periodEndsOn: string;
+  subtotal: string; items: Item[]; lessons: Lesson[] }[] };
 type BillPayload = { id: string; issuedAt: string; periodStartsOn: string; periodEndsOn: string; totalAmount: string; balanceDue: string;
   voidReason: string | null; paymentStatus: "PAID" | "UNPAID" | "VOID"; enrollment: { student: Student; class: { name: string } };
   items?: Item[]; adjustments?: { id: string; amountDelta: string; description: string }[];
@@ -92,9 +92,9 @@ export async function previewBills(selection: Selection) {
       eligible: true, reason: "Charged at the applicable rate",
     }));
     return { id: row.enrollmentId, student: row.student.fullName, ...period(row), items, lines,
-      subtotal: BigInt(row.subtotal), pending: row.attendancePending || row.lessons.some((lesson) => lesson.pending) };
+      subtotal: BigInt(row.subtotal) };
   });
-  return { selection, revision: data.revision, rows };
+  return { selection, revision: data.revision, attendancePending: data.attendancePending, rows };
 }
 export type BillPreview = Awaited<ReturnType<typeof previewBills>>["rows"][number];
 export type ReviewLine = BillPreview["lines"][number];

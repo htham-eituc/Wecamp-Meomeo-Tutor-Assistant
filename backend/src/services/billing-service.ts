@@ -158,7 +158,7 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
       subtotal: items.reduce((sum, item) => sum + item.amount, 0n),
     };
   });
-  const result = { classId, policy, rows };
+  const result = { classId, policy, rows, attendancePending: rows.some((row) => row.attendancePending) };
   return { ...result, revision: createHash("sha256").update(billingJson(result)).digest("hex") };
 }
 
@@ -241,6 +241,9 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
         const initial = await preview(tx, tutorId, input, now);
         for (const row of initial.rows) await lockEnrollment(tx, row.enrollmentId);
         const current = await preview(tx, tutorId, input, now);
+        if (current.attendancePending) {
+          throw new ServiceError(409, "ATTENDANCE_PENDING", "Complete pending attendance for the selected students before issuing bills.");
+        }
         if (current.revision !== input.revision) throw conflict("Charges changed. Preview them again before issuing.");
         if ([...adjustments.keys()].some((id) => !current.rows.some((row) => row.enrollmentId === id && row.items.length))) {
           billingInputError("Adjustments require an eligible tuition charge.");
