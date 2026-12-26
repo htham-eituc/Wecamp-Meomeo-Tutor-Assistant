@@ -390,17 +390,19 @@ The tutor reviews the calculated tuition, may adjust the amount with a descripti
   1. Select a class and choose one student or all students in the class. Choose the month or lesson period; for a course or workshop, choose the enrollment or all eligible enrollments.
   2. The system calculates tuition for the selected student or each eligible student using the class's configured policy and amount, and shows the itemized basis.
   3. Review each calculation. Optionally adjust an individual amount and enter a description explaining the adjustment.
-  4. Confirm and save the reviewed tuition record or records with Unpaid status.
+  4. Confirm. The system checks attendance again before issuing the reviewed tuition records with Unpaid status.
   5. Notify each affected student with a linked account through UC24.
 - **Alternative flows:**
   - Missing class policy, amount, or required period is highlighted and cannot be calculated.
   - If no student has an eligible charge in the selected period, show an empty result and save nothing.
   - An adjustment without a description cannot be saved.
+  - If a selected student has Pending attendance for a past, non-canceled lesson within the billing scope, show an error and a link to Attendance (UC09). Issue no bills for this request. The tutor records the missing attendance, then previews charges again.
   - The tutor can review and correct an unpaid record for an individual student.
   - A failed save permits retry without creating duplicate records for any student.
 - **Postconditions:** The confirmed action is saved and visible to authorized users. A rejected or canceled action preserves the existing records.
 - **Business rules:**
   - Calculate monetary tuition from the configured class policy and amount; prepaid session balances are managed separately in UC12.
+  - Apply the attendance check to every tuition policy. Check only the selected student or enrollment in the selected class. When the tutor selects all students, check all enrollments in that class within the billing scope. Use the selected month or date range, or the applicable enrollment dates for course and workshop fees. Future and canceled lessons do not block issuance. The check does not change the amount of a fixed fee.
   - Keep any tutor adjustment and its description with the tuition record.
   - Class-wide generation creates a separate tuition record for each eligible enrolled student, using that student's lessons, attendance, bookings, and enrollment as applicable.
   - Do not create a second tuition record for the same student, class, and period when the tutor retries generation.
@@ -414,6 +416,7 @@ The tutor reviews the calculated tuition, may adjust the amount with a descripti
 - **AC-10.03** - Retry a save and verify no duplicate tuition record is created and no payment is initiated.
 - **AC-10.04** - Generate tuition for all eligible students in a class and verify each receives a separate correctly calculated record; linked students receive notifications.
 - **AC-10.05** - Generate class-wide tuition when some students have no eligible charge and verify only eligible students receive records.
+- **AC-10.06** - Verify Pending attendance blocks a bill for the affected student and blocks a batch that includes that student. Verify it does not block billing an unaffected student individually or billing an unrelated class or period.
 
 ## UC11 - Record a tuition payment
 

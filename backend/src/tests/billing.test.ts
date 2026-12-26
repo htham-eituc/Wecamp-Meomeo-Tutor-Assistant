@@ -1,0 +1,197 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import express from "express";
+import { billingMonth, sessionCharge } from "../services/billing-rules.js";
+import type { AttendanceStatus, TuitionPolicy } from "../generated/prisma/client.js";
+
+process.env.DATABASE_URL = "postgresql://test:test@127.0.0.1:1/test";
+process.env.SUPABASE_URL = "http://127.0.0.1:1";
+process.env.SUPABASE_PUBLISHABLE_KEY = "test-key";
+process.env.CLIENT_ORIGIN = "http://localhost:5173";
+process.env.PORT = "4000";
+const { createBillingService } = await import("../services/billing-service.js");
+const { createBillingRouter } = await import("../routes/billing-routes.js");
+
+const now = new Date("2026-12-25T08:00:00Z");
+const lesson = {
+  status: "COMPLETED" as const, attendance: "PRESENT" as AttendanceStatus,
+  startsAt: new Date("2026-12-05T01:00:00Z"), endsAt: new Date("2026-12-05T02:15:00Z"),
+  now, billabilityOverride: null, prepaid: false, claimed: false, rate: 175000n,
+};
+const tutorId = "11111111-1111-4111-8111-111111111111";
+const classId = "22222222-2222-4222-8222-222222222222";
+const enrollmentId = "33333333-3333-4333-8333-333333333333";
+const studentId = "44444444-4444-4444-8444-444444444444";
+const billId = "55555555-5555-4555-8555-555555555555";
+
+test("five session policies apply the attendance matrix and exclude Pending from the preview", () => {
+  const matrix: [TuitionPolicy, bigint[]][] = [
+    ["PER_SCHEDULED_SESSION", [175000n, 175000n, 175000n]],
+    ["PER_ATTENDED_SESSION", [175000n, 0n, 0n]],
+    ["PER_SESSION", [175000n, 0n, 175000n]],
+    ["PER_BOOKED_SESSION", [175000n, 175000n, 175000n]],
+    ["HOURLY", [219000n, 219000n, 219000n]],
+  ];
+  const statuses: AttendanceStatus[] = ["PRESENT", "ABSENT", "NO_SHOW"];
+  for (const [policy, amounts] of matrix) {
+    assert.deepEqual(statuses.map((attendance) => sessionCharge(policy, { ...lesson, attendance }).amount), amounts);
+    const pending = sessionCharge(policy, { ...lesson, attendance: "PENDING" });
+    assert.equal(pending.amount, 0n);
+    assert.equal(pending.pending, true);
+  }
+  assert.equal(sessionCharge("HOURLY", { ...lesson, rate: 97200n }).amount, 122000n);
+  assert.equal(sessionCharge("PER_SESSION", { ...lesson, attendance: "ABSENT", billabilityOverride: true }).amount, 175000n);
+  for (const excluded of [{ claimed: true }, { prepaid: true }, { billabilityOverride: false }, { status: "CANCELLED" as const }]) {
+    assert.equal(sessionCharge("PER_SCHEDULED_SESSION", { ...lesson, ...excluded }).amount, 0n);
+  }
+});
+
+test("monthly boundaries include leap day", () => {
+  const { start, end } = billingMonth("2024-02");
+  assert.equal(start.toISOString().slice(0, 10), "2024-02-01");
+  assert.equal(end.toISOString().slice(0, 10), "2024-02-29");
+});
+
+const otherEnrollmentId = "66666666-6666-4666-8666-666666666666";
+const otherStudentId = "77777777-7777-4777-8777-777777777777";
+
+function billingFixture(policy: TuitionPolicy, { includeClassmate = false } = {}) {
+  const enrolled = {
+    id: enrollmentId, startsOn: new Date("2026-12-20Z"), endsOn: null, fixedFeeSnapshot: 350000n,
+    student: { id: studentId, fullName: "An" }, billItems: [] as { itemType: string; billingMonth: Date | null }[], participants: [],
+  };
+  const bill = {
+    id: billId, enrollmentId, status: "ISSUED", totalAmount: 750000n,
+    enrollment: { studentId, classId }, payment: null as null | Record<string, unknown>,
+  };
+  const locks: string[] = [];
+  const pendingEnrollments = new Set<string>();
+  const enrollments = includeClassmate
+    ? [enrolled, { ...enrolled, id: otherEnrollmentId, student: { id: otherStudentId, fullName: "Binh" } }]
+    : [enrolled];
+  let writes = 0;
+  const db = {
+    class: { findFirst: async ({ where }: { where: { tutorId: string } }) => where.tutorId === tutorId ? { id: classId, name: "Math", tuitionPolicy: policy } : null },
+    enrollment: { findMany: async ({ where }: { where: { studentId?: string; id?: string } }) => enrollments.filter((row) =>
+      (!where.studentId || row.student.id === where.studentId) && (!where.id || row.id === where.id)) },
+    lessonParticipant: { findMany: async ({ where }: { where: { enrollmentId: { in: string[] } } }) =>
+      where.enrollmentId.in.filter((id) => pendingEnrollments.has(id)).map((id) => ({
+        enrollmentId: id, lessonSession: { startsAt: new Date("2026-12-22T08:00:00Z") },
+      })) },
+    pricingTerm: { findMany: async () => [
+      { enrollmentId: null, amount: 800000n, effectiveFrom: new Date("2026-12-01Z"), effectiveTo: null },
+      { enrollmentId, amount: 850000n, effectiveFrom: new Date("2026-12-20Z"), effectiveTo: null },
+    ] },
+    bill: {
+      findFirst: async ({ where }: { where: { enrollment: { class: { tutorId: string } } } }) => where.enrollment.class.tutorId === tutorId ? bill : null,
+      create: async ({ data }: { data: { totalAmount: bigint; items: { create: typeof enrolled.billItems } } }) => {
+        writes += 1;
+        enrolled.billItems.push(...data.items.create);
+        return { ...bill, totalAmount: data.totalAmount };
+      },
+      update: async ({ data }: { data: { status: string } }) => Object.assign(bill, data),
+    },
+    billItem: {
+      findMany: async () => enrolled.billItems.map((item) => ({ ...item, enrollmentId })),
+      updateMany: async () => { enrolled.billItems.length = 0; },
+    },
+    payment: { create: async ({ data }: { data: Record<string, unknown> }) => {
+      writes += 1;
+      bill.payment = data;
+      return data;
+    } },
+    studentAccess: { findMany: async () => [] },
+    $queryRaw: async (strings: TemplateStringsArray) => { locks.push(strings.join("")); },
+    $transaction: async (run: (tx: unknown) => unknown) => run(db),
+  };
+  return { service: createBillingService(db as unknown as Parameters<typeof createBillingService>[0], () => now),
+    locks, pendingEnrollments, writes: () => writes };
+}
+
+test("monthly anchor, enrollment override, adjustment and stale retry", async () => {
+  const { service, writes } = billingFixture("FIXED_MONTHLY");
+  const selection = { classId, month: "2026-12" };
+  const draft = await service.preview(tutorId, selection);
+  assert.equal(draft.rows[0].subtotal, 850000n);
+  assert.equal(draft.attendancePending, false);
+  assert.equal(draft.rows[0].periodStartsOn.toISOString().slice(0, 10), "2026-12-01");
+  const input = { ...selection, revision: draft.revision, adjustments: [{ enrollmentId, amountDelta: -100000, description: "Discount" }] };
+  assert.equal((await service.issue(tutorId, input)).bills[0].totalAmount, 750000n);
+  await assert.rejects(service.issue(tutorId, input), /Preview them again/);
+  assert.equal(writes(), 1);
+});
+
+test("classmate pending blocks a class-wide bill but does not block billing the selected student", async () => {
+  const { service, pendingEnrollments, writes } = billingFixture("FIXED_MONTHLY", { includeClassmate: true });
+  const selection = { classId, month: "2026-12" };
+  const previousClassPreview = await service.preview(tutorId, selection);
+  pendingEnrollments.add(otherEnrollmentId);
+
+  assert.equal((await service.preview(tutorId, selection)).attendancePending, true);
+  await assert.rejects(service.issue(tutorId, { ...selection, revision: previousClassPreview.revision }),
+    { status: 409, code: "ATTENDANCE_PENDING" });
+  assert.equal(writes(), 0);
+
+  const onlyAn = { ...selection, studentId };
+  const individual = await service.preview(tutorId, onlyAn);
+  assert.equal(individual.attendancePending, false);
+  assert.equal((await service.issue(tutorId, { ...onlyAn, revision: individual.revision })).bills.length, 1);
+});
+
+for (const policy of ["FIXED_COURSE_FEE", "ONE_TIME_WORKSHOP_FEE"] as const) {
+  test(`${policy} previews the frozen fee while pending attendance blocks issuance`, async () => {
+    const { service, pendingEnrollments, writes } = billingFixture(policy);
+    pendingEnrollments.add(enrollmentId);
+    const draft = await service.preview(tutorId, { classId, enrollmentId });
+    assert.equal(draft.rows[0].subtotal, 350000n);
+    assert.equal(draft.rows[0].items[0].quantity, 1);
+    await assert.rejects(service.issue(tutorId, { classId, enrollmentId, revision: draft.revision }),
+      { status: 409, code: "ATTENDANCE_PENDING" });
+    assert.equal(writes(), 0);
+  });
+}
+
+test("payment requires tutor ownership, full amount and a nonfuture date; paid bills cannot change", async () => {
+  const { service, locks, writes } = billingFixture("FIXED_MONTHLY");
+  const input = { method: "BANK_TRANSFER", paidAt: "2026-12-25", amount: "750000" };
+  await assert.rejects(service.recordPayment(studentId, billId, input), /not found/);
+  await assert.rejects(service.recordPayment(tutorId, billId, { ...input, paidAt: "2026-12-26" }), /not in the future/);
+  await assert.rejects(service.recordPayment(tutorId, billId, { ...input, amount: "1" }), /full outstanding/);
+  const result = await service.recordPayment(tutorId, billId, input);
+  assert.equal(result.paymentStatus, "PAID");
+  assert.equal(result.balanceDue, 0n);
+  await assert.rejects(service.recordPayment(tutorId, billId, input), /unpaid/);
+  await assert.rejects(service.void(tutorId, billId, { reason: "Correction" }), /unpaid/);
+  assert(locks.some((query) => query.includes("public.bills") && query.includes("FOR UPDATE")));
+  assert.equal(writes(), 1);
+});
+
+test("HTTP billing uses the verified tutor and returns whole VND strings", async () => {
+  const { service } = billingFixture("FIXED_MONTHLY");
+  const app = express();
+  app.use(express.json());
+  app.use(createBillingRouter(service, (req, res, next) => {
+    res.locals.profile = { id: tutorId, fullName: "Test tutor", role: req.get("x-test-role") === "STUDENT" ? "STUDENT" : "TUTOR" };
+    next();
+  }));
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve) => { server.once("listening", resolve); });
+    const address = server.address();
+    assert(address && typeof address !== "string");
+    const url = `http://127.0.0.1:${address.port}/api/billing/preview`;
+    const request = (role: string) => fetch(url, {
+      method: "POST", headers: { "content-type": "application/json", "x-test-role": role },
+      body: JSON.stringify({ classId, month: "2026-12", tutorId: studentId }),
+    });
+    assert.equal((await request("STUDENT")).status, 403);
+    const response = await request("TUTOR");
+    assert.equal(response.status, 200);
+    const payload = await response.json() as { rows: { subtotal: string }[] };
+    assert.equal(payload.rows[0].subtotal, "850000");
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    });
+  }
+});
