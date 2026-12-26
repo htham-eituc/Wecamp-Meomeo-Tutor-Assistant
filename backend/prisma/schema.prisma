@@ -594,6 +594,7 @@ model Notification {
   body            String
   resourcePath    String?   @map("resource_path")
   readAt          DateTime? @map("read_at") @db.Timestamptz(6)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   outbox    NotificationOutbox @relation(fields: [outboxId], references: [id], onDelete: Restrict, onUpdate: Restrict)

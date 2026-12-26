@@ -50,8 +50,8 @@ export function AppRoutes() {
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="classes" element={<ClassesPage key={location.key} initialClassId={location.state?.classId} />} />
-        <Route path="students" element={<StudentsPage key={location.key} initialStudentId={location.state?.studentId} />} />
-        <Route path="calendar" element={<CalendarPage key={location.key} initialLessonId={location.state?.lessonId} />} />
+        <Route path="students" element={<StudentsPage key={location.key} initialStudentId={location.state?.studentId ?? new URLSearchParams(location.search).get("studentId") ?? undefined} />} />
+        <Route path="calendar" element={<CalendarPage key={location.key} initialLessonId={location.state?.lessonId ?? new URLSearchParams(location.search).get("lessonId") ?? undefined} />} />
         <Route path="attendance" element={<AttendancePage />} />
         <Route path="tuition" element={<TuitionPage />} />
         <Route path="messages" element={<MessagesPage />} />
@@ -64,7 +64,7 @@ export function AppRoutes() {
       <Route element={<ProtectedRoute role="STUDENT" />}>
       <Route path="student" element={<StudentLayout />}>
         <Route index element={<Navigate to="schedule" replace />} />
-        <Route path="classes" element={<StudentClassesPage />} />
+        <Route path="classes" element={<StudentClassesPage key={location.key} />} />
         <Route path="schedule" element={<StudentSchedulePage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="balance" element={<StudentBalancePage />} />
