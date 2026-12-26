@@ -13,7 +13,7 @@ This document specifies the intended tutor workflows; `GET /health` and `GET /ap
 - Time ranges use inclusive `from` and exclusive `to`. Date-range calendar requests must supply both, with `from < to`.
 - Monetary values are integer VND. Rates may be zero; payments must be positive. Do not send numbers as strings.
 - Lists are unpaginated for the demo dataset. Student lists sort by name then ID; chronological lists sort by timestamp then ID unless stated otherwise.
-- Search trims the query and matches case-insensitive substrings. Missing/blank search returns the unfiltered list; global search requires a nonblank query.
+- Student and global search accept up to 120 characters after trimming and ignore case and Vietnamese accents. Literal substring matches come first. Queries of 1-4 normalized characters use literal matching only. Fuse.js uses a threshold of 0.25 for 5-7 characters and 0.34 for 8 or more. Phone searches ignore formatting and require literal digits. A missing or blank student search keeps the full list. Global search requires a nonblank query.
 
 The implemented `GET /health` is outside `/api`. It checks the Prisma/Supabase database connection and returns `200` with `{ "status": "ok", "database": "connected" }`, or `503` with `{ "status": "degraded", "database": "unavailable" }`. Its existing response is separate from the proposed business error format below.
 
@@ -316,58 +316,29 @@ After the shared service lands, acquire locks on affected Enrollment rows in sta
 
 PostgreSQL rollback and concurrency remain unverified. The opt-in test first checks uncommitted lesson, participant and ledger writes, forces a failure, then compares a fresh database read with the original rows and balance before running the committing races. The separate integration/attendance-concurrency.ts script requires an already prepared disposable local attendance_test database, two past scheduled Flexible Private hourly/booked lessons with one pending participant each on the same enrollment and exactly one credit. Set ATTENDANCE_TEST_MODE=disposable-local, ATTENDANCE_TEST_URL (127.0.0.1 only), ATTENDANCE_TEST_TUTOR, ATTENDANCE_TEST_FIRST and ATTENDANCE_TEST_SECOND, then run `../node_modules/.bin/tsx src/tests/integration/attendance-concurrency.ts` from backend. It commits fixture changes. Never target shared data.
 
-## 7. Monthly tuition and manual payments
+## 7. Tuition bills and offline payments (WM-33, WM-34)
+
+All routes in this section require a Tutor session and scope records to that tutor. Money is returned as whole-VND decimal strings. Amount inputs accept whole-VND strings or safe JSON integers.
 
 | Method | Path | Input | Response |
 | --- | --- | --- | --- |
-| GET | /students/:id/fees | Required `month` | 200 MonthlyFees |
-| GET | /payments | Required `month`; optional `studentId`, `search` | 200 list of Payment |
-| POST | /payments | PaymentInput | 201 Payment |
-| PATCH | /payments/:id | `{ note: string \| null }` | 200 Payment |
-| POST | /payments/:id/void | `{ reason: string }` | 200 Payment |
+| GET | /api/billing/options | None | 200 with tutor's classes and student profiles |
+| GET | /api/billing/classes/:id/enrollments | Class ID | 200 with enrollment options and dates |
+| POST | /api/billing/preview | Billing selection | 200 with revision and one breakdown per enrollment |
+| POST | /api/billing/bills | Billing selection, revision, optional adjustments | 201 with issued bills |
+| GET | /api/billing/bills | Optional classId, studentId, month, status, view, search, sort, direction, page, pageSize | 200 with bill summaries, matching count, pagination and tutor totals |
+| GET | /api/billing/bills/:id | Bill ID | 200 bill with items, adjustments and payment |
+| POST | /api/billing/bills/:id/void | reason (required) | 200 voided bill |
+| POST | /api/billing/bills/:id/payment | amount, paidAt, method, optional note | 201 paid bill |
+| GET | /api/billing/enrollments/:id/prepaid | Enrollment ID | 200 ledger with credited, used and remaining sessions |
+| POST | /api/billing/enrollments/:id/prepaid | reason, deltaSessions, optional description | 201 updated ledger |
 
-```ts
-type PaymentInput = {
-  studentId: string;
-  amount: number;                // Positive integer VND
-  paidAt: string;                // Not in the future
-  note?: string | null;          // Up to 500 characters
-};
-type Payment = {
-  id: string;
-  studentId: string;
-  amount: number;
-  paidAt: string;
-  note: string | null;
-  status: "recorded" | "voided";
-  voidReason: string | null;
-};
-type FeeLine = {
-  sessionId: string;
-  startsAt: string;
-  attendance: "present" | "absent" | "no_show" | "unmarked";
-  unitPrice: number;
-  charge: number;
-};
-type MonthlyFees = {
-  studentId: string;
-  month: string;
-  openingBalance: number;
-  sessions: FeeLine[];
-  charges: number;
-  paid: number;
-  closingBalance: number;
-  paymentStatus: "unpaid" | "partial" | "paid" | "credit";
-};
-```
-
-Each noncancelled session in the billing month appears in the breakdown. Charge per line depends on the class tuition policy: for per-scheduled-session, all completed sessions are charged at their frozen unitPrice regardless of attendance; for per-attended-session, only present attendance is charged; for per-session, present and no-show are charged while absent (excused) is zero; for hourly, delivered sessions are charged by duration. Absent/unmarked attendance contributes zero unless the policy bills regardless. Charges are the sum of line charges, so joining mid-month needs no prorating.
-
-Opening balance is all earlier charges minus nonvoided payments dated before the month. Paid is nonvoided payments dated in the month. Closing balance = opening balance + charges - paid. Payments reduce the student's running balance, rather than being assigned to an enrollment or a particular session.
-
-For paymentStatus, let due = openingBalance + charges. A negative closing balance is credit; zero is paid; a positive balance with paid > 0 is partial, otherwise unpaid. Payments may exceed the amount due. This is operational payment tracking, not a payment gateway or tax calculation.
-
-Payment search covers student name and note; results sort by paidAt then ID descending. Financial amounts are not edited or deleted: void an incorrect payment with a nonblank reason (1-500 characters), retain the audit history, then create a replacement. Repeating a void returns the existing voided payment. Note changes are audited too.
+- Billing selection includes classId and optional studentId. Use month (YYYY-MM) for monthly tuition, startsOn/endsOn (inclusive YYYY-MM-DD in Vietnam time) for lesson/hourly tuition, or optional enrollmentId for fixed course or workshop fees.
+- An adjustment contains enrollmentId, signed amountDelta and a nonblank description. Submit the latest revision when issuing. A changed preview returns 409 and must be refreshed.
+- The preview returns `attendancePending` for the selected class, students or enrollments, and billing period. This flag is true when a past, non-canceled lesson in that scope has Pending attendance. When issuing, the server rechecks attendance and returns `409 ATTENDANCE_PENDING` before creating any bills. This applies to all policies. Preview totals for fixed fees are independent of attendance.
+- Bill list status is UNPAID, PAID or VOID. view=payments lists recorded payments and filters month by payment date. The default bill view filters month by bill period and preserves unpaid bills for ended or archived students.
+- A payment requires the full bill total, a nonfuture paidAt and a method of CASH or BANK_TRANSFER. Use YYYY-MM-DD in Vietnam time or an ISO timestamp with an offset. An already paid or void bill returns 409. Paid bills and payments are immutable in P0.
+- Manual prepaid reasons are OPENING_BALANCE, MANUAL_CREDIT and MANUAL_ADJUSTMENT. A manual adjustment requires a description. Attendance-driven consumption and reversals are handled by the prepaid service and still need to be wired into the attendance transaction.
 
 ## 8. Dashboard, search, reports, and portal
 
@@ -389,9 +360,10 @@ type Report = {
   fees: MonthlyFees;
 };
 type SearchResults = {
-  students: Student[];
-  sessions: Session[];
-  notes: { sessionId: string; studentId: string; notes: string }[];
+  students: { id: string; fullName: string; status: "ACTIVE" | "ARCHIVED" }[];
+  classes: { id: string; name: string; subject: string | null; status: string }[];
+  sessions: { id: string; className: string; topic: string | null; startsAt: string }[];
+  notes: { sessionId: string; studentId: string; fullName: string; startsAt: string; notes: string }[];
 };
 type Dashboard = {
   todaySessions: Session[];
@@ -410,7 +382,7 @@ type Portal = {
 
 Dashboard todaySessions uses the requested local day, excluding cancelled sessions. Pending fees include each student's positive closing balance for that date's month. Recent activity returns the latest 10 changes, newest first. Urgent items include scheduled sessions ending before the requested day's end without attendance, and pending bookings at request time. These are read-only summaries, not stored duplicate totals.
 
-Global search matches student names, session feedback, or the linked student's name for session results. It respects the same ownership checks as individual endpoints and returns empty arrays when no matches exist.
+The tutor-only endpoint `GET /api/search?q=...` returns up to 10 matches per group, with empty arrays for unmatched groups. Students match student or parent names and phone numbers. Classes match name or subject, including classes without sessions. Sessions match class name, topic, participant name or participant note. Notes match the note text. Optional `studentId` (UUID) restricts all four groups to that student and their enrolled classes within the signed-in tutor's records.
 
 Reports use the shared attendance and fee calculations; progress notes are visible session feedback, not AI-generated content. The type selects the report displayed in the web interface; the JSON response contains the same month-specific source data. Reports are generated on request, so publishing is immediate; there is no separate draft workflow.
 

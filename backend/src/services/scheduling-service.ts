@@ -17,10 +17,7 @@ function future(interval: Interval) { if (interval.startsAt <= new Date()) inval
 function uuid(value: unknown) {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) invalid('A valid UUID is required.');
 }
-const RATE_POLICIES = ['PER_SCHEDULED_SESSION', 'PER_ATTENDED_SESSION', 'HOURLY', 'PER_BOOKED_SESSION'];
-function checkSnapshotPolicy(policy: string) {
-  if (policy === 'PER_SESSION') throw new SchedulingError(409, 'DATABASE_RULE_CONFLICT', 'The existing database participant trigger does not support PER_SESSION rate snapshots. A reviewed database change is required.');
-}
+const RATE_POLICIES = ['PER_SCHEDULED_SESSION', 'PER_ATTENDED_SESSION', 'PER_SESSION', 'HOURLY', 'PER_BOOKED_SESSION'];
 async function loadSchedulePrices(tx: Tx, policy: string, classId: string, enrollmentIds: string[], firstDay: Date, lastDay: Date) {
   if (!RATE_POLICIES.includes(policy) || !enrollmentIds.length) return [];
   return tx.pricingTerm.findMany({
@@ -35,7 +32,6 @@ async function loadSchedulePrices(tx: Tx, policy: string, classId: string, enrol
   });
 }
 function snapshot(policy: string, prices: Awaited<ReturnType<typeof loadSchedulePrices>>, day: Date, enrollmentId: string) {
-  checkSnapshotPolicy(policy);
   if (!RATE_POLICIES.includes(policy)) return null;
   const amount = resolvePrice(prices, day, enrollmentId);
   if (amount === null) throw new SchedulingError(409, 'NO_PRICING', `No tuition price is configured for ${day.toISOString().slice(0, 10)}.`);
@@ -142,7 +138,6 @@ export function createSchedulingService(db = prisma) {
       const cls = await owned(db, tutorId, classId);
       const items = buildSchedule(input); items.forEach(future);
       if (cls.classType !== 'FLEXIBLE_PRIVATE') {
-        checkSnapshotPolicy(cls.tuitionPolicy);
         const count = await db.lessonSession.count({ where: { classId, rosterMode: 'CLASS_ROSTER' } });
         if (cls.classType === 'WORKSHOP' && (items.length !== 1 || count)) invalid('Workshop must have exactly one event.');
         if (cls.classType === 'COURSE' && count + items.length !== cls.plannedSessionCount) invalid('Course must contain exactly its configured session count.');
@@ -159,7 +154,6 @@ export function createSchedulingService(db = prisma) {
           items.sort((a, b) => +a.startsAt - +b.startsAt);
           return { result: { items, kind: 'availability' }, enrollmentIds: [] };
         }
-        checkSnapshotPolicy(cls.tuitionPolicy);
         const existingCount = await tx.lessonSession.count({ where: { classId, rosterMode: 'CLASS_ROSTER' } });
         if (cls.classType === 'WORKSHOP' && (intervals.length !== 1 || existingCount)) invalid('Workshop must have exactly one event.');
         if (cls.classType === 'COURSE' && existingCount + intervals.length !== cls.plannedSessionCount) invalid('Course must contain exactly its configured session count.');
@@ -293,7 +287,7 @@ export function createSchedulingService(db = prisma) {
         if (!original) throw new SchedulingError(404, 'NOT_FOUND', 'Lesson not found.');
         writable(original.class.status);
         if (!['FIXED_PRIVATE', 'FLEXIBLE_PRIVATE'].includes(original.class.classType)) invalid('Make-up is available only for Private classes.');
-        if (input.fee === 'additional' && !RATE_POLICIES.includes(original.class.tuitionPolicy)) throw new SchedulingError(409, 'INVALID_STATE', 'This tuition policy allows included make-ups only.');
+        if (input.fee === 'additional' && (!RATE_POLICIES.includes(original.class.tuitionPolicy) || original.class.tuitionPolicy === 'PER_SESSION')) throw new SchedulingError(409, 'INVALID_STATE', 'This tuition policy allows included make-ups only.');
         const absence = original.participants.find(p => p.id === input.participantId && p.attendanceStatus === 'ABSENT');
         if (!absence || original.status === 'CANCELLED' || original.endsAt > new Date() || localDay(interval.startsAt) <= localDay(original.startsAt)) invalid('Select a recorded absence and a later make-up date.');
         if (await tx.lessonParticipant.count({ where: { makeUpForParticipantId: absence.id, lessonSession: { status: { not: 'CANCELLED' } } } })) throw new SchedulingError(409, 'INVALID_STATE', 'This absence already has a make-up.');

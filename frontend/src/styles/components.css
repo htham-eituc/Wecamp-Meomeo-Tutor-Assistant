@@ -608,3 +608,15 @@
   .student-schedule-bar__filter { flex: 1 1 auto; width: auto; }
   .student-month-select { width: 100%; }
 }
+
+.student-filters {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.student-filters__search {
+  flex: 1 1 18rem;
+  min-width: 0;
+}

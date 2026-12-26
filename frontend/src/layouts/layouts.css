@@ -273,3 +273,40 @@
     padding: var(--space-6) var(--space-4);
   }
 }
+
+.global-search__controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 10rem;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+@media (max-width: 540px) {
+  .global-search__controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.search-results h3 {
+  font: var(--text-label);
+  color: var(--ink-muted);
+  margin: var(--space-3) var(--space-2);
+}
+
+.search-results a {
+  display: block;
+  padding: var(--space-2);
+  color: var(--ink);
+  border-radius: var(--radius-md);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.search-results small {
+  display: block;
+  color: var(--ink-muted);
+}
+
+.search-results a:hover, .search-results a:focus-visible {
+  background: var(--accent-soft);
+}

@@ -1,3 +1,4 @@
+import { fuzzySearch } from "@wecamp/search";
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 
 import defaultCover from "../../assets/class-cover-default.webp";
@@ -80,7 +81,8 @@ const INITIAL_FORM: FormState = {
   coverPreview: null,
 };
 
-export function ClassesPage() {
+export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}) {
+  const [focusedId, setFocusedId] = useState(initialClassId);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -128,17 +130,12 @@ export function ClassesPage() {
   }
 
   const filtered = useMemo(() => {
-    let result = classes;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      result = result.filter(
-        (c) => c.name.toLowerCase().includes(q) || (c.subject && c.subject.toLowerCase().includes(q)),
-      );
-    }
+    if (focusedId) return classes.filter(c => c.id === focusedId);
+    let result = fuzzySearch(classes, search, c => [c.name, c.subject]);
     if (filterStatus) result = result.filter((c) => c.status === filterStatus);
     if (filterType) result = result.filter((c) => c.classType === filterType);
     return result;
-  }, [classes, search, filterStatus, filterType]);
+  }, [classes, search, filterStatus, filterType, focusedId]);
 
   function openCreate() {
     setForm(INITIAL_FORM);
@@ -340,7 +337,10 @@ export function ClassesPage() {
         </Card>
       )}
 
-      {!loading && classes.length > 0 && (
+      {!loading && focusedId && (
+        <Button variant="secondary" onClick={() => setFocusedId(undefined)}>Show all classes</Button>
+      )}
+      {!loading && !focusedId && classes.length > 0 && (
         <div className="classes-toolbar">
           <TextField
             label=""

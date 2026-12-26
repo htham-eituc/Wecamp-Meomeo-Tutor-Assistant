@@ -1,3 +1,4 @@
+import { GlobalSearch } from "./global-search";
 import { useState } from "react";
 import { useAuth } from "../../auth/auth-context";
 import { useLocation } from "react-router-dom";
@@ -40,6 +41,7 @@ export function Header({ onMenuClick, userName = "Tutor" }: HeaderProps) {
       )}
       <span className="layout-header__title">{toBreadcrumb(pathname)}</span>
       <div className="layout-header__actions">
+        {profile?.role === "TUTOR" && <GlobalSearch key={profile.id} />}
         <Button
           variant="ghost"
           iconOnly

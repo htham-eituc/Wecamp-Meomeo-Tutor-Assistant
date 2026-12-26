@@ -69,16 +69,6 @@ export type StudentBalanceSummary = {
   payments: StudentPaymentRecord[];
 };
 
-/** Accent-insensitive normalization (matching PR #13 students search). */
-export function normalizeSearchText(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D")
-    .toLowerCase();
-}
-
 export function enrollmentStatusOf(
   enrollment: StudentClassItem["enrollment"],
   today = toISO(new Date()),
