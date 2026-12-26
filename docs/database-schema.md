@@ -143,7 +143,7 @@ Application profile whose id equals auth.users.id.
 | id | UUID | PK, FK to auth.users.id |
 | full_name | varchar(100) | required |
 | role | user_role | required |
-| avatar_path | text | nullable private Storage path |
+| avatar_path | text | nullable object path in the public `avatars` bucket |
 | bio | text | nullable Tutor profile text |
 | credential_summary | text | nullable Tutor profile text |
 | time_zone | varchar(64) | required IANA zone; default Asia/Ho_Chi_Minh |
@@ -455,6 +455,8 @@ Private image upload metadata. It is required because UC21 uploads before Send.
 | created_at, attached_at, deleted_at | timestamptz | created required; others nullable |
 
 Only uploader sees UPLOADING, READY or FAILED attachment state. A retry changes FAILED to UPLOADING and then READY. Send verifies owner, conversation and READY state, then attaches it to exactly one Message. ATTACHED assets are visible only through authorized conversation access.
+
+The private `chat-images` bucket accepts JPEG, PNG, and WebP, up to 5 MiB per image. The chat upload flow must also validate the image content.
 
 ### P2 notifications
 
