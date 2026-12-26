@@ -13,7 +13,7 @@ This document specifies the intended tutor workflows; `GET /health` and `GET /ap
 - Time ranges use inclusive `from` and exclusive `to`. Date-range calendar requests must supply both, with `from < to`.
 - Monetary values are integer VND. Rates may be zero; payments must be positive. Do not send numbers as strings.
 - Lists are unpaginated for the demo dataset. Student lists sort by name then ID; chronological lists sort by timestamp then ID unless stated otherwise.
-- Search trims the query and matches case-insensitive substrings. Missing/blank search returns the unfiltered list; global search requires a nonblank query.
+- Student and global search accept up to 120 characters after trimming and ignore case and Vietnamese accents. Literal substring matches come first. Queries of 1-4 normalized characters use literal matching only. Fuse.js uses a threshold of 0.25 for 5-7 characters and 0.34 for 8 or more. Phone searches ignore formatting and require literal digits. A missing or blank student search keeps the full list. Global search requires a nonblank query.
 
 The implemented `GET /health` is outside `/api`. It checks the Prisma/Supabase database connection and returns `200` with `{ "status": "ok", "database": "connected" }`, or `503` with `{ "status": "degraded", "database": "unavailable" }`. Its existing response is separate from the proposed business error format below.
 
@@ -269,9 +269,10 @@ type Report = {
   fees: MonthlyFees;
 };
 type SearchResults = {
-  students: Student[];
-  sessions: Session[];
-  notes: { sessionId: string; studentId: string; notes: string }[];
+  students: { id: string; fullName: string; status: "ACTIVE" | "ARCHIVED" }[];
+  classes: { id: string; name: string; subject: string | null; status: string }[];
+  sessions: { id: string; className: string; topic: string | null; startsAt: string }[];
+  notes: { sessionId: string; studentId: string; fullName: string; startsAt: string; notes: string }[];
 };
 type Dashboard = {
   todaySessions: Session[];
@@ -290,7 +291,7 @@ type Portal = {
 
 Dashboard todaySessions uses the requested local day, excluding cancelled sessions. Pending fees include each student's positive closing balance for that date's month. Recent activity returns the latest 10 changes, newest first. Urgent items include scheduled sessions ending before the requested day's end without attendance, and pending bookings at request time. These are read-only summaries, not stored duplicate totals.
 
-Global search matches student names, session feedback, or the linked student's name for session results. It respects the same ownership checks as individual endpoints and returns empty arrays when no matches exist.
+The tutor-only endpoint `GET /api/search?q=...` returns up to 10 matches per group, with empty arrays for unmatched groups. Students match student or parent names and phone numbers. Classes match name or subject, including classes without sessions. Sessions match class name, topic, participant name or participant note. Notes match the note text. Optional `studentId` (UUID) restricts all four groups to that student and their enrolled classes within the signed-in tutor's records.
 
 Reports use the shared attendance and fee calculations; progress notes are visible session feedback, not AI-generated content. The type selects the report displayed in the web interface; the JSON response contains the same month-specific source data. Reports are generated on request, so publishing is immediate; there is no separate draft workflow.
 

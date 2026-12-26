@@ -111,6 +111,42 @@ describe("StudentsPage list", () => {
   });
   afterEach(cleanup);
 
+  it("ranks Minh An ahead of partial and fuzzy matches until a column is sorted", async () => {
+    vi.mocked(studentService.listStudents).mockResolvedValue([
+      student("1", "Linh An"), student("2", "Minh Anh"), student("3", "Minh An"),
+    ]);
+    render(<StudentsPage />);
+    const user = userEvent.setup();
+    const input = await screen.findByLabelText("Search students");
+    await user.type(input, "Minh");
+    expect(screen.queryByText("Linh An")).toBeNull();
+    expect(screen.getByText("Minh An")).toBeTruthy();
+    await user.type(input, " An");
+    const rows = () => screen.getAllByRole("row").slice(1);
+    expect(within(rows()[0]).getByText("Minh An")).toBeTruthy();
+    expect(within(rows()[1]).getByText("Minh Anh")).toBeTruthy();
+    expect(within(rows()[2]).getByText("Linh An")).toBeTruthy();
+    await user.click(within(screen.getAllByRole("columnheader")[0]).getByRole("button"));
+    expect(within(rows()[0]).getByText("Linh An")).toBeTruthy();
+  });
+
+  it("combines student status with fuzzy search and preserves the query on reset", async () => {
+    vi.mocked(studentService.listStudents).mockResolvedValue([
+      student("1", "Minh An"), { ...student("2", "Minh Anh"), status: "ARCHIVED", linked: true },
+    ]);
+    render(<StudentsPage />);
+    const user = userEvent.setup();
+    const input = await screen.findByLabelText("Search students");
+    await user.type(input, "minhh");
+    await user.selectOptions(screen.getByLabelText("Student status"), "ARCHIVED");
+    expect(screen.getByText("Minh Anh")).toBeTruthy();
+    expect(screen.queryByText("Minh An")).toBeNull();
+    expect(screen.queryByLabelText("Account link")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(screen.getByText("Minh An")).toBeTruthy();
+    expect(screen.getByDisplayValue("minhh")).toBeTruthy();
+  });
+
   it("sorts by given name", async () => {
     vi.mocked(studentService.listStudents).mockResolvedValue([
       student("1", "Trần Văn Bình"), student("2", "Nguyễn Minh Anh"), student("3", "Phạm Thị Cúc"),
@@ -136,7 +172,14 @@ describe("StudentsPage list", () => {
     expect(await screen.findByRole("navigation", { name: "Students pages" })).toBeTruthy();
     expect(screen.getAllByRole("row").length - 1).toBe(20);
 
-    await user.type(screen.getByLabelText("Search students"), "0901555666");
+    const search = screen.getByLabelText("Search students");
+    await user.type(search, "dac biet");
+    expect(screen.getAllByRole("row").length - 1).toBe(1);
+    await user.clear(search);
+    await user.type(search, "dac beit");
+    expect(screen.getAllByRole("row").length - 1).toBe(1);
+    await user.clear(search);
+    await user.type(search, "0901555666");
     await waitFor(() => expect(screen.getAllByRole("row").length - 1).toBe(1));
     expect(screen.getByText("Học Sinh Đặc Biệt")).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Students pages" })).toBeNull();

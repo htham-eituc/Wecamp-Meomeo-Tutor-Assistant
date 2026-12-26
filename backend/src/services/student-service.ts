@@ -1,3 +1,4 @@
+import { fuzzySearch } from "@wecamp/search";
 import { InvitationStatus, StudentStatus, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
 import { ServiceError } from "./service-error.js";
@@ -33,13 +34,13 @@ export function serializeStudent(student: StudentRow) {
   };
 }
 
-export async function listStudents(tutorId: string, status?: StudentStatus) {
+export async function listStudents(tutorId: string, status?: StudentStatus, query = "") {
   const rows = await prisma.student.findMany({
     where: { tutorId, ...(status ? { status } : {}) },
     include: withLinks,
     orderBy: { fullName: "asc" },
   });
-  return rows.map(serializeStudent);
+  return fuzzySearch(rows, query, s => [s.fullName, s.parentName], s => [s.phone, s.parentPhone]).map(serializeStudent);
 }
 
 export async function findOwnedStudent(tutorId: string, studentId: string) {
