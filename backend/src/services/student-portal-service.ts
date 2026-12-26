@@ -122,7 +122,7 @@ const billInclude = {
 
 type BillRow = Prisma.BillGetPayload<{ include: typeof billInclude }>;
 
-export type BillPaymentStatus = "PAID" | "PARTIAL" | "UNPAID";
+export type BillPaymentStatus = "PAID" | "UNPAID";
 
 export type StudentBillView = {
   id: string;
@@ -150,14 +150,12 @@ export type StudentBillView = {
   status: BillPaymentStatus;
 };
 
-export function paymentStatus(total: number, paid: number): BillPaymentStatus {
-  if (paid >= total) return "PAID";
-  return paid > 0 ? "PARTIAL" : "UNPAID";
-}
-
+/**
+ * `totalAmount` already includes the adjustments, and a payment always covers the full bill
+ * (docs/database-schema.md, enforced by database triggers).
+ */
 export function toBillView(bill: BillRow): StudentBillView {
-  const adjustments = bill.adjustments.map((a) => ({ id: a.id, description: a.description, amount: Number(a.amountDelta) }));
-  const total = Number(bill.totalAmount) + adjustments.reduce((sum, a) => sum + a.amount, 0);
+  const total = Number(bill.totalAmount);
   const paid = bill.payment ? Number(bill.payment.amount) : 0;
   return {
     id: bill.id,
@@ -179,14 +177,14 @@ export function toBillView(bill: BillRow): StudentBillView {
         amount: Number(item.amount),
       };
     }),
-    adjustments,
+    adjustments: bill.adjustments.map((a) => ({ id: a.id, description: a.description, amount: Number(a.amountDelta) })),
     payment: bill.payment
       ? { amount: paid, paidAt: bill.payment.paidAt.toISOString(), method: bill.payment.method }
       : null,
     total,
     paid,
-    remaining: Math.max(total - paid, 0),
-    status: paymentStatus(total, paid),
+    remaining: bill.payment ? 0 : total,
+    status: bill.payment ? "PAID" : "UNPAID",
   };
 }
 

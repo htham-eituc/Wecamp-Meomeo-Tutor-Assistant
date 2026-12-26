@@ -86,8 +86,8 @@ const BILL: StudentBillDto = {
   periodStartsOn: "2026-12-01", periodEndsOn: "2026-12-31", issuedAt: "2026-12-01T02:00:00Z", note: null,
   items: [{ id: "it-1", type: "COURSE", description: "Course fee", date: "2026-12-01", quantity: 1, unitAmount: 3500000, amount: 3500000 }],
   adjustments: [{ id: "adj-1", description: "Early-bird discount", amount: -500000 }],
-  payment: { amount: 1000000, paidAt: "2026-12-05T03:00:00Z", method: "BANK_TRANSFER" },
-  total: 3000000, paid: 1000000, remaining: 2000000, status: "PARTIAL",
+  payment: { amount: 3000000, paidAt: "2026-12-05T03:00:00Z", method: "BANK_TRANSFER" },
+  total: 3000000, paid: 3000000, remaining: 0, status: "PAID",
 };
 
 beforeEach(() => {
@@ -291,7 +291,7 @@ describe("StudentClassDetailPage", () => {
       lesson({ id: "next-2", date: "2099-01-08", lessonStatus: "CANCELLED", cancellationReason: "Holiday" }),
       lesson({ id: "other", classId: "cls-adv-cs", className: "Advanced CS 1-on-1", date: "2099-01-07" }),
     ];
-    api.bills = { items: [BILL], summary: { total: 3000000, paid: 1000000, remaining: 2000000 }, prepaid: [] };
+    api.bills = { items: [BILL], summary: { total: 3000000, paid: 3000000, remaining: 0 }, prepaid: [] };
     renderClass("cls-fullstack");
 
     expect(await screen.findByRole("heading", { name: "MeomeoCamp Full-Stack", level: 1 })).toBeTruthy();
@@ -310,8 +310,10 @@ describe("StudentClassDetailPage", () => {
     await user.click(screen.getByRole("tab", { name: /Tuition/ }));
     expect(screen.getByText("Course fee")).toBeTruthy();
     expect(screen.getByText("Early-bird discount")).toBeTruthy();
-    expect(screen.getByText("Partly paid")).toBeTruthy();
-    expect(screen.getAllByText(/2\.000\.000/).length).toBeGreaterThan(0);
+    const bill = screen.getByRole("region", { name: /^Bill for MeomeoCamp Full-Stack/ });
+    expect(within(bill).getByRole("row", { name: /^Total .*3\.000\.000/ })).toBeTruthy();
+    expect(within(bill).getByRole("row", { name: /^Remaining 0/ })).toBeTruthy();
+    expect(within(bill).queryByText("Unpaid")).toBeNull();
   });
 
   it("does not open a class the student is not enrolled in", async () => {
@@ -336,7 +338,7 @@ describe("StudentBalancePage", () => {
   it("lists bills with paid and remaining amounts and the payment history", async () => {
     api.bills = {
       items: [BILL, { ...BILL, id: "bill-2", classId: "cls-adv-cs", className: "Advanced CS 1-on-1", items: [{ id: "it-2", type: "SESSION", description: "1-on-1 lesson (1.5h)", date: "2026-12-06", quantity: 1.5, unitAmount: 300000, amount: 450000 }], adjustments: [], payment: null, total: 450000, paid: 0, remaining: 450000, status: "UNPAID" }],
-      summary: { total: 3450000, paid: 1000000, remaining: 2450000 },
+      summary: { total: 3450000, paid: 3000000, remaining: 450000 },
       prepaid: [{ classId: "cls-adv-cs", className: "Advanced CS 1-on-1", sessionsLeft: 4 }],
     };
     render(
@@ -348,7 +350,8 @@ describe("StudentBalancePage", () => {
     expect(await screen.findByRole("heading", { name: "Payment history" })).toBeTruthy();
     expect(screen.getByText("4 left")).toBeTruthy();
     expect(screen.getByText("Unpaid")).toBeTruthy();
-    expect(screen.getAllByText("Partly paid").length).toBeGreaterThan(0);
+    const history = screen.getByRole("table", { name: "Payment history" });
+    expect(within(history).getByText("Paid")).toBeTruthy();
 
     const user = userEvent.setup();
     await user.selectOptions(screen.getByLabelText("Filter by class"), "cls-adv-cs");

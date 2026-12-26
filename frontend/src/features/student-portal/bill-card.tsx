@@ -4,7 +4,7 @@ import { formatVND } from "../../lib/format";
 import type { BillStatusDto } from "./student-portal-api";
 import type { StudentBill } from "./student-portal-service";
 
-const BILL_STATUS: Record<BillStatusDto, StatusName> = { PAID: "paid", PARTIAL: "partial", UNPAID: "unpaid" };
+const BILL_STATUS: Record<BillStatusDto, StatusName> = { PAID: "paid", UNPAID: "unpaid" };
 const METHOD_LABELS = { CASH: "Cash", BANK_TRANSFER: "Bank transfer" } as const;
 
 const day = (iso: string) => formatDMY(parseISO(iso.slice(0, 10)));

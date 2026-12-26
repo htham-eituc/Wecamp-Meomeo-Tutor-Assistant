@@ -6,14 +6,13 @@ import { Banner, Card, Select, StatCard, StatusBadge, Table, type TableColumn } 
 import { BillCard } from "../../features/student-portal/bill-card";
 import {
   getStudentBills,
-  type StudentBill,
   type StudentBillsSummary,
 } from "../../features/student-portal/student-portal-service";
 import { useNarrowScreen } from "../../hooks/use-narrow-screen";
 import { formatDMY } from "../../lib/date";
 import { formatVND } from "../../lib/format";
 
-type PaymentRow = { id: string; paidAt: string; className: string; method: string; amount: number; status: StudentBill["status"] };
+type PaymentRow = { id: string; paidAt: string; className: string; method: string; amount: number };
 
 const PAYMENT_COLUMNS: TableColumn<PaymentRow>[] = [
   { key: "paidAt", header: "Date", render: (row) => <span className="pw-num">{formatDMY(new Date(row.paidAt))}</span> },
@@ -28,7 +27,7 @@ const PAYMENT_COLUMNS: TableColumn<PaymentRow>[] = [
   {
     key: "status",
     header: "Bill",
-    render: (row) => <StatusBadge status={row.status === "PAID" ? "paid" : "partial"} />,
+    render: () => <StatusBadge status="paid" />,
   },
 ];
 
@@ -80,7 +79,6 @@ export function StudentBalancePage() {
                 className: bill.className,
                 method: bill.payment.method === "CASH" ? "Cash" : "Bank transfer",
                 amount: bill.payment.amount,
-                status: bill.status,
               }]
             : [],
         )

@@ -24,7 +24,7 @@ export type StudentLessonDto = {
   tutorNote: string | null;
 };
 
-export type BillStatusDto = "PAID" | "PARTIAL" | "UNPAID";
+export type BillStatusDto = "PAID" | "UNPAID";
 
 export type StudentBillDto = {
   id: string;

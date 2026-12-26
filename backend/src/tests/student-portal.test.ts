@@ -6,7 +6,6 @@ import {
   createStudentPortalService,
   localParts,
   parseRange,
-  paymentStatus,
   summarizeBills,
   toBillView,
   toLessonView,
@@ -53,10 +52,10 @@ test("lessons carry attendance, make-up and cancellation details", () => {
   assert.equal(view.tutorNote, "Sick");
 });
 
-test("bill totals include adjustments and compare against the payment", () => {
-  const bill = toBillView({
+test("bill total already includes adjustments, and a payment settles it", () => {
+  const row: Parameters<typeof toBillView>[0] = {
     id: "b1", enrollmentId: "e1", status: "ISSUED", periodStartsOn: new Date("2026-12-01"), periodEndsOn: new Date("2026-12-31"),
-    totalAmount: 1_200_000n, issuedAt: new Date("2026-12-01T01:00:00Z"), note: null, voidedAt: null, voidReason: null,
+    totalAmount: 1_000_000n, issuedAt: new Date("2026-12-01T01:00:00Z"), note: null, voidedAt: null, voidReason: null,
     createdAt: new Date(), updatedAt: new Date(),
     enrollment: { classId: CLASS_ID, class: { name: "Toán 9" } },
     items: [{
@@ -65,21 +64,14 @@ test("bill totals include adjustments and compare against the payment", () => {
       unitAmount: 1_200_000n, amount: 1_200_000n, voidedAt: null, createdAt: new Date(), lessonParticipant: null,
     }],
     adjustments: [{ id: "a1", billId: "b1", amountDelta: -200_000n, description: "Sibling discount", createdByUserId: "t", createdAt: new Date() }],
-    payment: { id: "pay1", billId: "b1", amount: 600_000n, paidAt: new Date("2026-12-05T03:00:00Z"), method: "CASH", note: null, createdAt: new Date() },
-  });
-  assert.equal(bill.total, 1_000_000);
-  assert.equal(bill.paid, 600_000);
-  assert.equal(bill.remaining, 400_000);
-  assert.equal(bill.status, "PARTIAL");
-  assert.equal(bill.items[0].date, "2026-12-01");
-  assert.deepEqual(summarizeBills([bill, bill]), { total: 2_000_000, paid: 1_200_000, remaining: 800_000 });
-});
-
-test("payment status", () => {
-  assert.equal(paymentStatus(500, 500), "PAID");
-  assert.equal(paymentStatus(0, 0), "PAID");
-  assert.equal(paymentStatus(500, 100), "PARTIAL");
-  assert.equal(paymentStatus(500, 0), "UNPAID");
+    payment: { id: "pay1", billId: "b1", amount: 1_000_000n, paidAt: new Date("2026-12-05T03:00:00Z"), method: "CASH", note: null, createdAt: new Date() },
+  };
+  const paid = toBillView(row);
+  const unpaid = toBillView({ ...row, payment: null });
+  assert.deepEqual([paid.total, paid.paid, paid.remaining, paid.status], [1_000_000, 1_000_000, 0, "PAID"]);
+  assert.deepEqual([unpaid.total, unpaid.paid, unpaid.remaining, unpaid.status], [1_000_000, 0, 1_000_000, "UNPAID"]);
+  assert.equal(paid.items[0].date, "2026-12-01");
+  assert.deepEqual(summarizeBills([paid, unpaid]), { total: 2_000_000, paid: 1_000_000, remaining: 1_000_000 });
 });
 
 /** Records every query so tests can check it is limited to the caller's own enrollments. */
