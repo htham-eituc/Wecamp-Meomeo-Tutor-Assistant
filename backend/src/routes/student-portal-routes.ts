@@ -1,0 +1,37 @@
+import { Router, type RequestHandler, type Request } from "express";
+import { prisma } from "../config/prisma.js";
+import { verifySessionUser } from "../config/auth.js";
+import { authenticate, requireRole } from "../middleware/auth.js";
+import { ServiceError } from "../services/service-error.js";
+import { studentPortalService, type StudentPortalService } from "../services/student-portal-service.js";
+
+/**
+ * Student-only, read-only portal routes. The account id always comes from the verified
+ * session, never from the request, so a student can only read their own records.
+ */
+export function createStudentPortalRouter(
+  service: StudentPortalService = studentPortalService,
+  auth: RequestHandler = authenticate(verifySessionUser, prisma.appUser),
+) {
+  const router = Router();
+  const guard = [auth, requireRole("STUDENT")];
+
+  const handle = (operation: (userId: string, req: Request) => Promise<unknown>): RequestHandler => async (req, res) => {
+    try {
+      return res.status(200).json(await operation(res.locals.profile!.id, req));
+    } catch (error) {
+      if (error instanceof ServiceError) {
+        return res.status(error.status).json({ error: { code: error.code, message: error.message } });
+      }
+      console.error("Student portal request failed:", error);
+      return res.status(500).json({ error: { code: "INTERNAL_ERROR", message: "An unexpected error occurred." } });
+    }
+  };
+
+  router.get("/api/student/link-status", ...guard, handle((userId) => service.linkStatus(userId)));
+  router.get("/api/student/lessons", ...guard, handle((userId, req) => service.lessons(userId, req.query)));
+  router.get("/api/student/bills", ...guard, handle((userId, req) => service.bills(userId, req.query)));
+  return router;
+}
+
+export const studentPortalRouter = createStudentPortalRouter();

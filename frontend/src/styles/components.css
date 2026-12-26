@@ -396,8 +396,9 @@
 @media (prefers-reduced-motion: reduce) { .pw-switch__thumb, .pw-switch__track, .pw-check__box { transition: none; } }
 
 /* ---------- Tabs ---------- */
-.pw-tabs { display: flex; gap: var(--space-1); border-bottom: 1px solid var(--line); overflow-x: auto; }
-.pw-tabs__tab { display: inline-flex; align-items: center; gap: var(--space-2); height: 44px; padding: 0 var(--space-4); margin-bottom: -1px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--ink-muted); font: 600 15px/1 var(--font-sans); cursor: pointer; white-space: nowrap; }
+.pw-tabs { display: flex; gap: var(--space-1); box-shadow: inset 0 -1px 0 var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.pw-tabs::-webkit-scrollbar { display: none; }
+.pw-tabs__tab { display: inline-flex; align-items: center; gap: var(--space-2); height: 44px; padding: 0 var(--space-4); flex-shrink: 0; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--ink-muted); font: 600 15px/1 var(--font-sans); cursor: pointer; white-space: nowrap; }
 .pw-tabs__tab:hover { color: var(--ink); }
 .pw-tabs__tab.is-selected { color: var(--ink); border-bottom-color: var(--accent-strong); }
 .pw-tabs__tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--radius-sm); }
@@ -590,6 +591,13 @@
 .student-month-select { width: 150px; }
 .student-month-select .pw-field { margin: 0; }
 .student-history { display: flex; flex-direction: column; gap: var(--space-3); }
+.student-link-prompt { margin-bottom: var(--space-5); }
+.student-bill__note { margin: 0 0 var(--space-3); font: var(--text-body-sm); color: var(--ink-muted); }
+.student-bill__payment { font-weight: 400; color: var(--ink-muted); }
+.student-bills { display: flex; flex-direction: column; gap: var(--space-4); }
+.student-lesson__reason { margin-top: 2px; font: var(--text-body-sm); color: var(--ink-muted); }
+.student-lesson__muted { color: var(--ink-muted); }
+.student-class-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; color: var(--ink-muted); font: var(--text-body-sm); }
 
 @media (max-width: 960px) {
   .student-month-layout { grid-template-columns: 1fr; }

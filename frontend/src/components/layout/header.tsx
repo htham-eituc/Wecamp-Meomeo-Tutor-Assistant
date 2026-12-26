@@ -11,10 +11,13 @@ type HeaderProps = {
   userName?: string;
 };
 
+const RECORD_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Record ids in the path mean nothing to the reader, so they are left out. */
 function toBreadcrumb(pathname: string): string {
   return pathname
     .split("/")
-    .filter(Boolean)
+    .filter((segment) => segment && !RECORD_ID.test(segment))
     .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
     .join(" / ");
 }

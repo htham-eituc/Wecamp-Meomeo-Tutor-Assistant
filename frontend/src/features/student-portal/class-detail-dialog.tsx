@@ -14,7 +14,7 @@ import {
 type ClassDetailDialogProps = {
   item: StudentClassItem;
   onEnroll: (classId: string) => Promise<void>;
-  onOpenSchedule: () => void;
+  onOpenClass: () => void;
   onClose: () => void;
 };
 
@@ -27,7 +27,7 @@ function handleCoverError(event: SyntheticEvent<HTMLImageElement>) {
 export function ClassDetailDialog({
   item,
   onEnroll,
-  onOpenSchedule,
+  onOpenClass,
   onClose,
 }: ClassDetailDialogProps) {
   const [enrolling, setEnrolling] = useState(false);
@@ -65,8 +65,8 @@ export function ClassDetailDialog({
             Close
           </Button>
           {item.enrollment ? (
-            <Button icon="calendar" onClick={onOpenSchedule}>
-              View schedule
+            <Button icon="arrow-up-right" onClick={onOpenClass}>
+              Open class
             </Button>
           ) : (
             <Button

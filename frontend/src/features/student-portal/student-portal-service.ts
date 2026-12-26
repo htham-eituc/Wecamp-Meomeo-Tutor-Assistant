@@ -1,10 +1,20 @@
-// Mock data & service contracts for the Student Portal.
-// Function signatures and field names follow the Prisma schema (Class, Enrollment,
-// LessonSession, Bill/Payment) so swapping in real API calls later only changes this file.
+// Service layer for the Student Portal. Classes, lessons, attendance and bills come from the
+// backend; only private-slot booking is still mock data until its API exists.
 
-import type { CalendarSession, FeeRow } from "../../components/ui";
+import type { CalendarSession, SessionStatus } from "../../components/ui";
 import { addDays, mondayOf, toISO } from "../../lib/date";
 import { fetchClassByCode, fetchStudentClasses, postEnrollment } from "./student-class-api";
+import {
+  fetchLinkStatus,
+  fetchStudentBills,
+  fetchStudentLessons,
+  type AttendanceStatusDto,
+  type LessonStatusDto,
+  type LinkStatusDto,
+  type StudentBillDto,
+  type StudentBillsDto,
+  type StudentLessonDto,
+} from "./student-portal-api";
 import type { ClassType, TuitionPolicy } from "../../services/class-service";
 
 export type StudentEnrollmentStatus = "ACTIVE" | "UPCOMING" | "ENDED";
@@ -38,6 +48,12 @@ export type StudentLessonItem = CalendarSession & {
   className: string;
   tutorName: string;
   topic?: string;
+  /** Missing for mock bookings that have not been saved yet. */
+  lessonStatus?: LessonStatusDto;
+  attendance?: AttendanceStatusDto;
+  makeUpFor?: string | null;
+  cancellationReason?: string | null;
+  tutorNote?: string | null;
 };
 
 export type BookableSlotDay = {
@@ -46,28 +62,12 @@ export type BookableSlotDay = {
   slots: { id: string; time: string; end: string; disabled?: boolean }[];
 };
 
-export type StudentMonthlyBill = {
-  monthKey: string;
-  monthLabel: string;
-  paid: number;
-  rows: FeeRow[];
-};
+export type StudentBill = StudentBillDto;
+export type StudentBillsSummary = StudentBillsDto;
+export type StudentLinkStatus = LinkStatusDto;
 
-export type StudentPaymentRecord = {
-  id: string;
-  paidAt: string;
-  className: string;
-  method: string;
-  amount: number;
-  status: "paid" | "partial";
-};
-
-export type StudentBalanceSummary = {
-  prepaidRemaining: number;
-  prepaidClassName: string;
-  months: StudentMonthlyBill[];
-  payments: StudentPaymentRecord[];
-};
+/** Private-slot booking has no backend yet, so the page hides it until it does. */
+export const BOOKING_AVAILABLE: boolean = false;
 
 /** Accent-insensitive normalization (matching PR #13 students search). */
 export function normalizeSearchText(text: string): string {
@@ -167,66 +167,6 @@ export function createInitialClasses(): StudentClassItem[] {
   ];
 }
 
-function createInitialSessions(): StudentLessonItem[] {
-  const mon = mondayOf(new Date());
-  const d = (offset: number) => toISO(addDays(mon, offset));
-
-  return [
-    {
-      id: "ses-1",
-      classId: "cls-fullstack",
-      className: "MeomeoCamp Full-Stack",
-      student: "MeomeoCamp Full-Stack",
-      subject: "Giang Nguyễn",
-      tutorName: "Giang Nguyễn",
-      date: d(1),
-      start: "19:30",
-      end: "21:00",
-      status: "present",
-      topic: "Prisma ORM & REST API design",
-    },
-    {
-      id: "ses-2",
-      classId: "cls-fullstack",
-      className: "MeomeoCamp Full-Stack",
-      student: "MeomeoCamp Full-Stack",
-      subject: "Giang Nguyễn",
-      tutorName: "Giang Nguyễn",
-      date: d(3),
-      start: "19:30",
-      end: "21:00",
-      status: "scheduled",
-      topic: "Supabase Storage & RLS policies",
-    },
-    {
-      id: "ses-3",
-      classId: "cls-adv-cs",
-      className: "Advanced CS 1-on-1",
-      student: "Advanced CS 1-on-1",
-      subject: "Giang Nguyễn",
-      tutorName: "Giang Nguyễn",
-      date: d(4),
-      start: "16:00",
-      end: "17:30",
-      status: "scheduled",
-      topic: "Graph traversal & shortest paths",
-    },
-    {
-      id: "ses-4",
-      classId: "cls-adv-cs",
-      className: "Advanced CS 1-on-1",
-      student: "Advanced CS 1-on-1",
-      subject: "Giang Nguyễn",
-      tutorName: "Giang Nguyễn",
-      date: d(5),
-      start: "09:30",
-      end: "11:00",
-      status: "makeup",
-      topic: "Make-up: Dynamic Programming",
-    },
-  ];
-}
-
 function createInitialSlots(): BookableSlotDay[] {
   const mon = mondayOf(new Date());
   const sat = addDays(mon, 5);
@@ -261,15 +201,12 @@ function createInitialSlots(): BookableSlotDay[] {
   ];
 }
 
-let sessionsStore: StudentLessonItem[] = createInitialSessions();
 let slotsStore: BookableSlotDay[] = createInitialSlots();
 
 export function resetStudentPortalMockStore(): void {
-  sessionsStore = createInitialSessions();
   slotsStore = createInitialSlots();
 }
 
-/** Classes come from the backend; sessions, slots and balance are still mock data. */
 export async function listStudentClasses(): Promise<StudentClassItem[]> {
   return fetchStudentClasses();
 }
@@ -284,8 +221,73 @@ export async function enrollInClass(classId: string): Promise<StudentClassItem> 
   return postEnrollment(classId);
 }
 
-export async function listStudentSessions(): Promise<StudentLessonItem[]> {
-  return sessionsStore.map((s) => ({ ...s }));
+/** Colour and label a lesson by what happened: cancelled, attendance, make-up, then plan. */
+export function lessonDisplayStatus(
+  lesson: Pick<StudentLessonDto, "lessonStatus" | "attendance" | "makeUpFor">,
+): SessionStatus {
+  if (lesson.lessonStatus === "CANCELLED") return "cancelled";
+  if (lesson.attendance === "PRESENT") return "present";
+  if (lesson.attendance === "ABSENT" || lesson.attendance === "NO_SHOW") return "absent";
+  if (lesson.makeUpFor) return "makeup";
+  if (lesson.lessonStatus === "COMPLETED") return "completed";
+  return "scheduled";
+}
+
+export const ATTENDANCE_LABELS: Record<AttendanceStatusDto, string> = {
+  PENDING: "Not recorded yet",
+  PRESENT: "Present",
+  ABSENT: "Absent",
+  NO_SHOW: "No-show",
+};
+
+export function toStudentLesson(lesson: StudentLessonDto): StudentLessonItem {
+  return {
+    id: lesson.id,
+    classId: lesson.classId,
+    className: lesson.className,
+    tutorName: lesson.tutorName,
+    // The calendar components label sessions with `student` and `subject`.
+    student: lesson.className,
+    subject: lesson.tutorName,
+    date: lesson.date,
+    start: lesson.start,
+    end: lesson.end,
+    status: lessonDisplayStatus(lesson),
+    topic: lesson.topic ?? undefined,
+    lessonStatus: lesson.lessonStatus,
+    attendance: lesson.attendance,
+    makeUpFor: lesson.makeUpFor,
+    cancellationReason: lesson.cancellationReason,
+    tutorNote: lesson.tutorNote,
+  };
+}
+
+/** Lessons have happened once they are completed or their date has passed; cancelled ones never do. */
+export function isPastLesson(lesson: StudentLessonItem, today = toISO(new Date())): boolean {
+  if (lesson.lessonStatus === "CANCELLED") return false;
+  return lesson.lessonStatus === "COMPLETED" || lesson.date < today;
+}
+
+/** Counts per attendance result for the summary cards. */
+export function attendanceCounts(lessons: StudentLessonItem[]) {
+  return lessons.reduce(
+    (sum, lesson) => {
+      if (lesson.attendance === "PRESENT") sum.present += 1;
+      else if (lesson.attendance === "ABSENT" || lesson.attendance === "NO_SHOW") sum.absent += 1;
+      else sum.unrecorded += 1;
+      return sum;
+    },
+    { present: 0, absent: 0, unrecorded: 0 },
+  );
+}
+
+export async function getLinkStatus(): Promise<StudentLinkStatus> {
+  return fetchLinkStatus();
+}
+
+export async function listStudentSessions(classId?: string): Promise<StudentLessonItem[]> {
+  const lessons = await fetchStudentLessons({ classId });
+  return lessons.map(toStudentLesson);
 }
 
 export async function listBookableSlots(): Promise<BookableSlotDay[]> {
@@ -311,56 +313,11 @@ export async function bookPrivateSlot(slotId: string): Promise<StudentLessonItem
       status: "pending",
       topic: "Booked 1-on-1 session (awaiting tutor confirmation)",
     };
-    sessionsStore = [...sessionsStore, created];
     return { ...created };
   }
   throw new Error("Selected slot is no longer available.");
 }
 
-export async function getStudentBalance(): Promise<StudentBalanceSummary> {
-  return {
-    prepaidRemaining: 4,
-    prepaidClassName: "Advanced CS 1-on-1",
-    months: [
-      {
-        monthKey: "2026-12",
-        monthLabel: "12/2026",
-        paid: 3500000,
-        rows: [
-          { date: "01/12", label: "MeomeoCamp Full-Stack (Course fee)", rate: 3500000 },
-          { date: "06/12", label: "Advanced CS 1-on-1 (1.5h)", rate: 225000 },
-          { date: "10/12", label: "Advanced CS 1-on-1 (1.5h)", rate: 225000, kind: "absent", counted: false },
-          { date: "13/12", label: "Advanced CS 1-on-1 (1.5h)", rate: 225000, kind: "makeup" },
-        ],
-      },
-      {
-        monthKey: "2026-11",
-        monthLabel: "11/2026",
-        paid: 675000,
-        rows: [
-          { date: "16/11", label: "Advanced CS 1-on-1 (1.5h)", rate: 225000 },
-          { date: "23/11", label: "Advanced CS 1-on-1 (1.5h)", rate: 225000 },
-          { date: "30/11", label: "Advanced CS 1-on-1 (1.5h)", rate: 225000 },
-        ],
-      },
-    ],
-    payments: [
-      {
-        id: "pay-1",
-        paidAt: "2026-12-02",
-        className: "MeomeoCamp Full-Stack",
-        method: "Bank transfer",
-        amount: 3500000,
-        status: "paid",
-      },
-      {
-        id: "pay-2",
-        paidAt: "2026-11-30",
-        className: "Advanced CS 1-on-1",
-        method: "Bank transfer",
-        amount: 675000,
-        status: "paid",
-      },
-    ],
-  };
+export async function getStudentBills(classId?: string): Promise<StudentBillsSummary> {
+  return fetchStudentBills({ classId });
 }

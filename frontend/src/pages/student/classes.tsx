@@ -91,6 +91,12 @@ export function StudentClassesPage() {
     [activeList, query],
   );
 
+  // Enrolled classes open their own page with schedule, attendance and tuition.
+  function openCard(cls: StudentClassItem) {
+    if (cls.enrollment) navigate(`/student/classes/${cls.id}`);
+    else setSelected(cls);
+  }
+
   async function handleEnroll(classId: string) {
     const updated = await enrollInClass(classId);
     // A class found by code may belong to a new tutor, so it is not in the list yet.
@@ -107,7 +113,7 @@ export function StudentClassesPage() {
         id: Date.now(),
         tone: "success",
         title: `Enrolled in ${updated.name}`,
-        body: "This class now appears in your portal and schedule.",
+        body: "Open it to see its schedule, attendance and tuition.",
       },
     ]);
   }
@@ -214,11 +220,11 @@ export function StudentClassesPage() {
                       className="class-card__body"
                       role="button"
                       tabIndex={0}
-                      onClick={() => setSelected(cls)}
+                      onClick={() => openCard(cls)}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault();
-                          setSelected(cls);
+                          openCard(cls);
                         }
                       }}
                     >
@@ -255,9 +261,9 @@ export function StudentClassesPage() {
         <ClassDetailDialog
           item={selected}
           onEnroll={handleEnroll}
-          onOpenSchedule={() => {
+          onOpenClass={() => {
             setSelected(null);
-            navigate("/student/schedule");
+            navigate(`/student/classes/${selected.id}`);
           }}
           onClose={() => setSelected(null)}
         />
