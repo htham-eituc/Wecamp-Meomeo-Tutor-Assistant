@@ -30,6 +30,25 @@ test("search tightens matching for short queries after normalization", () => {
   assert.deepEqual(fuzzySearch(["abcdefgh"], "abxxefgh", s => [s]), ["abcdefgh"]);
 });
 
+test("multiword search ranks exact, reordered, partial and fuzzy matches", () => {
+  const names = ["Nguyen An", "An Nguyem", "An Nguyenx", "An Nguyen"];
+  assert.deepEqual(fuzzySearch(names, "An Nguyen", name => [name]), [
+    "An Nguyen", "Nguyen An", "An Nguyenx", "An Nguyem",
+  ]);
+  assert.deepEqual(fuzzySearch(["Nguy\u1ec5n An"], "An Nguyem", name => [name]), ["Nguy\u1ec5n An"]);
+});
+
+test("multiword matching requires every token in one field and keeps short tokens exact", () => {
+  const names = ["Nguyen An", "Nguyen Anh", "Tran An", "Nguyen"];
+  assert.deepEqual(fuzzySearch(names, "An Nguyem", name => [name]), ["Nguyen An"]);
+  assert.deepEqual(fuzzySearch(names, "An Tran", name => [name]), ["Tran An"]);
+  assert.deepEqual(fuzzySearch(["Nguyen"], "Nguyen Nguyen", name => [name]), []);
+  assert.deepEqual(fuzzySearch(["Nguyen An"], "An An", name => [name]), []);
+  assert.deepEqual(fuzzySearch([{}], "An Nguyen", () => ["An", "Nguyen"]), []);
+  const phones = ["090 123", "090 124"];
+  assert.deepEqual(fuzzySearch(phones, "090 123", () => [], phone => [phone]), [phones[0]]);
+});
+
 test("search rejects missing or invalid filters before accessing records", async () => {
   for (const q of [undefined, " ", ["abc"], "x".repeat(121)]) {
     await assert.rejects(globalSearch("t", q, undefined), /120 characters/);
