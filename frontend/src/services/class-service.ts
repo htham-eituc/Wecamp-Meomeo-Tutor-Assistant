@@ -53,13 +53,13 @@ export type UpdateClassPayload = {
   status?: ClassStatus;
 };
 
-export const CLASS_TYPE_LABELS: Record<ClassType, string> = {
+export const CLASS_TYPE_LABELS = {
   FIXED_GROUP: "Fixed Group",
   FIXED_PRIVATE: "Fixed Private",
   FLEXIBLE_PRIVATE: "Flexible Private",
   COURSE: "Fixed Course",
   WORKSHOP: "Workshop",
-};
+} as const satisfies Record<ClassType, string>;
 
 export const TUITION_POLICY_LABELS: Record<TuitionPolicy, string> = {
   FIXED_MONTHLY: "Fixed monthly",

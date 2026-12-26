@@ -1,112 +1,116 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../auth/auth-context";
-import { attendanceFor, type AttendanceService } from "../../features/attendance/service";
+import { attendanceApi, attendanceError, vietnamDay, type ClassOption, type AttendanceService } from "../../features/attendance/service";
 import { LessonDetail } from "../../features/attendance/lesson-detail";
 import { type Lesson } from "../../features/attendance/rules";
 import { AttendanceMatrix } from "../../features/attendance/attendance-matrix";
 import { PageHeader } from "../../components/common/page-header";
-import { EmptyState } from "../../components/common/empty-state";
+import { period } from "../../features/attendance/matrix";
 import { Button, Banner } from "../../components/ui";
 import { toISO, parseISO } from "../../lib/date";
 import "../../features/attendance/attendance.css";
 
 export function AttendancePage() {
   const { profile } = useAuth();
-  return profile && <Attendance key={profile.id} service={attendanceFor(profile.id)} />;
+  return profile && <Attendance key={profile.id} service={attendanceApi} />;
+}
+
+function LoadFailure({ error, retry }: { error: unknown; retry: () => void }) {
+  return <Banner tone="danger" action={<Button onClick={retry}>Retry</Button>}>
+    {attendanceError(error, "Could not load lessons.")}
+  </Banner>;
+}
+
+function Detail({ id, service, now, studentId, back }: {
+  id: string; service: AttendanceService; now: Date; studentId?: string; back: (lesson?: Lesson) => void;
+}) {
+  const [lesson, setLesson] = useState<Lesson>();
+  const [error, fail] = useState<unknown>();
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    service.detail(id).then(data => {
+      if (!active) return;
+      if (data) setLesson(data);
+      else fail(new Error());
+    }, err => { if (active) fail(err); });
+    return () => { active = false; };
+  }, [id, service, attempt]);
+  function reload() {
+    fail(undefined);
+    setLesson(undefined);
+    retry(n => n + 1);
+  }
+  if (error) return <>
+    <LoadFailure error={error} retry={reload} />
+    <Button onClick={() => back()}>Back to attendance</Button>
+  </>;
+  if (!lesson) return <p role="status">Loading attendance…</p>;
+  return <LessonDetail lesson={lesson} studentId={studentId} now={now} service={service}
+    back={() => back(lesson)} onSaved={setLesson} reload={reload} />;
 }
 
 export function Attendance({ service }: { service: AttendanceService }) {
   const [restore, setRestore] = useState<{ lessonId: string; studentId?: string }>();
   const [params, set] = useSearchParams();
   const [now, clock] = useState(() => new Date());
-  const [lessons, load] = useState<Lesson[]>();
-  const [error, fail] = useState(false);
+  const [classes, setClasses] = useState<ClassOption[]>();
+  const [result, load] = useState<{ key: string; lessons?: Lesson[]; error?: unknown }>();
   const [attempt, retry] = useState(0);
-  useEffect(() => {
-    let active = true;
-    service.list().then(
-      (data) => {
-        if (active) load(data);
-      },
-      () => {
-        if (active) fail(true);
-      },
-    );
-    const timer = setInterval(() => clock(new Date()), 5000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [service, attempt]);
-  if (error)
-    return (
-      <Banner
-        tone="danger"
-        action={
-          <Button
-            onClick={() => {
-              fail(false);
-              retry(attempt + 1);
-            }}
-          >
-            Retry
-          </Button>
-        }
-      >
-        Could not load lessons.
-      </Banner>
-    );
-  if (!lessons) return <p role="status">Loading attendance…</p>;
-  const today = toISO(now);
+  const today = vietnamDay(now);
   const requested = params.get("date");
   const date = requested && toISO(parseISO(requested)) === requested ? requested : today;
   const selected = params.get("lessonId");
   const studentId = params.get("studentId") || undefined;
-  const lesson = lessons.find((l) => l.id === selected);
   const view = params.get("view") === "month" ? "month" : "week";
-  const classId =
-    service.classes.find((c) => c.id === params.get("classId"))?.id ?? service.classes[0]?.id ?? "";
+  const classId = classes?.find(c => c.id === params.get("classId"))?.id ?? classes?.[0]?.id ?? "";
+  const { start: from, next: to } = period(date, view);
+  const key = [classId, from, to, attempt].join("/");
+  useEffect(() => {
+    const timer = setInterval(() => clock(new Date()), 5000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (selected) return;
+    let active = true;
+    const failed = (error: unknown) => { if (active) load({ key, error }); };
+    if (!classes) {
+      service.classes().then(items => { if (active) setClasses(items); }, failed);
+    } else if (classId) {
+      service.list({ from, to, classId }).then(lessons => {
+        if (active) load({ key, lessons });
+      }, failed);
+    }
+    return () => { active = false; };
+  }, [service, classes, selected, key, classId, from, to]);
   function change(values: Record<string, string>) {
     const copy = new URLSearchParams(params);
     for (const [key, value] of Object.entries(values)) {
       if (value) copy.set(key, value);
       else copy.delete(key);
     }
-    if (values.lessonId) setRestore({ lessonId: values.lessonId, studentId: values.studentId });
-    else if (values.lessonId === undefined) setRestore(undefined);
+    if (values.lessonId) {
+      load(undefined);
+      setRestore({ lessonId: values.lessonId, studentId: values.studentId });
+    } else if (values.lessonId === undefined) setRestore(undefined);
     set(copy, { replace: !values.lessonId });
   }
-  const back = () =>
-    change({
-      lessonId: "",
-      studentId: "",
-      date: requested || lesson?.date || today,
-      classId: lesson?.classId || classId,
-    });
-  if (selected)
-    return lesson ? (
-      <LessonDetail
-        key={lesson.id}
-        lesson={lesson}
-        studentId={studentId}
-        now={now}
-        service={service}
-        back={back}
-        onSaved={load}
-      />
-    ) : (
-      <EmptyState
-        title="Lesson unavailable"
-        action={<Button onClick={back}>Back to attendance</Button>}
-      />
-    );
+  if (selected) return <Detail key={selected} id={selected} service={service} now={now}
+    studentId={studentId} back={lesson => change({
+      lessonId: "", studentId: "", date: requested || lesson?.date || today,
+      classId: lesson?.classId || params.get("classId") || classId,
+    })} />;
+  const current = result?.key === key ? result : undefined;
+  if (current?.error) return <LoadFailure error={current.error} retry={() => retry(n => n + 1)} />;
+  if (!classes) return <p role="status">Loading attendance…</p>;
   return (
     <section className="attendance">
       <PageHeader title="Attendance" />
       <AttendanceMatrix
-        classes={service.classes}
-        lessons={lessons}
+        classes={classes}
+        lessons={current?.lessons ?? []}
+        loading={!!classId && !current}
         now={now}
         today={today}
         date={date}

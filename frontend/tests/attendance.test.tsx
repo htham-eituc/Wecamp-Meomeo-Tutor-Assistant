@@ -5,8 +5,6 @@ import { MemoryRouter } from "react-router-dom";
 import { Attendance } from "../src/pages/tutor/attendance";
 import { fixtures } from "../src/features/attendance/fixtures";
 import {
-  apply,
-  consumes,
   draftFor,
   eligible,
   handoff,
@@ -14,7 +12,7 @@ import {
   type Lesson,
   type Mark,
 } from "../src/features/attendance/rules";
-import { mockService } from "../src/features/attendance/service";
+import { mockService, apply, consumes } from "./attendance-mock";
 import { addDays } from "../src/lib/date";
 
 afterEach(cleanup);
@@ -87,7 +85,7 @@ it("rejects stale simultaneous writes and preserves original history", async () 
   d.marks[l.roster[0].id] = "Present";
   const results = await Promise.allSettled([service.save(l, d), service.save(l, d)]);
   expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
-  expect((await service.list())[0].revision).toBe(1);
+  expect((await service.list())[0].revision).toBe("1");
   expect(l.roster[0].mark).toBe("Pending");
 });
 function setup(id: string, fail = false) {
@@ -112,7 +110,7 @@ it("keeps draft on failure, retries, completes with pending, corrects and discar
   await choose("Absent");
   await click("Save attendance");
   await screen.findByText(/Could not save/);
-  expect((await service.list())[0].revision).toBe(0);
+  expect((await service.list())[0].revision).toBe("0");
   await click("Retry");
   await screen.findByText(/remains scheduled/);
   await click("Continue marking");
