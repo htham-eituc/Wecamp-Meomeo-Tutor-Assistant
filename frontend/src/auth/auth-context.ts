@@ -1,7 +1,12 @@
 import { createContext, useContext } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { pendingInvite } from "./pending-invite";
-export type Profile = { id: string; fullName: string; role: "TUTOR" | "STUDENT" };
+export type Role = "TUTOR" | "STUDENT";
+export type Profile = {
+  id: string; fullName: string; role: Role;
+  avatarPath: string | null; bio: string | null;
+  credentialSummary: string | null; timeZone: string;
+};
 export const AuthContext = createContext<{
   session: Session | null; profile: Profile | null; loading: boolean; error: string; needsOnboarding: boolean; callbackFailure: string; recovering: boolean; initialized: boolean;
   retry: () => void; signOut: (scope?: "local" | "global") => Promise<void>;

@@ -1,8 +1,12 @@
+import { useState } from "react";
+
 import { cx } from "../../lib/cx";
 
 type AvatarProps = {
   name: string;
-  size?: "sm" | "md" | "lg";
+  /** Profile picture. Initials are shown when it is missing or fails to load. */
+  src?: string | null;
+  size?: "sm" | "md" | "lg" | "xl";
   className?: string;
 };
 
@@ -13,14 +17,18 @@ function initials(name: string): string {
   return `${first}${last}`.toUpperCase();
 }
 
-export function Avatar({ name, size = "md", className }: AvatarProps) {
+export function Avatar({ name, src, size = "md", className }: AvatarProps) {
+  const [broken, setBroken] = useState(false);
+  const picture = src && !broken ? src : null;
   return (
     <span
       className={cx("pw-avatar", `pw-avatar--${size}`, className)}
       role="img"
       aria-label={name}
     >
-      {initials(name)}
+      {picture
+        ? <img className="pw-avatar__img" src={picture} alt="" decoding="async" onError={() => setBroken(true)} />
+        : initials(name)}
     </span>
   );
 }
