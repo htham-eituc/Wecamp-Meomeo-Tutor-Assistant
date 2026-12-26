@@ -30,6 +30,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(storage.getAcceptString).mockReturnValue("image/jpeg,image/png,image/webp");
   vi.mocked(storage.getMaxSizeMB).mockReturnValue(1);
+  vi.mocked(storage.getImageSources).mockImplementation((_b, path) => ({ src: `https://cdn.test/${path}` }));
   vi.mocked(storage.getPublicUrl).mockImplementation((_b, path) => `https://cdn.test/${path}`);
   vi.mocked(profileService.updateMyProfile).mockImplementation(async () => TUTOR);
 });

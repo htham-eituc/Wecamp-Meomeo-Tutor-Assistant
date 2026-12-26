@@ -6,6 +6,7 @@ type AvatarProps = {
   name: string;
   /** Profile picture. Initials are shown when it is missing or fails to load. */
   src?: string | null;
+  srcSet?: string;
   size?: "sm" | "md" | "lg" | "xl";
   className?: string;
 };
@@ -17,7 +18,7 @@ function initials(name: string): string {
   return `${first}${last}`.toUpperCase();
 }
 
-export function Avatar({ name, src, size = "md", className }: AvatarProps) {
+export function Avatar({ name, src, srcSet, size = "md", className }: AvatarProps) {
   const [broken, setBroken] = useState(false);
   const picture = src && !broken ? src : null;
   return (
@@ -27,7 +28,7 @@ export function Avatar({ name, src, size = "md", className }: AvatarProps) {
       aria-label={name}
     >
       {picture
-        ? <img className="pw-avatar__img" src={picture} alt="" decoding="async" onError={() => setBroken(true)} />
+        ? <img className="pw-avatar__img" src={picture} srcSet={srcSet} sizes={`${({ sm: 28, md: 36, lg: 48, xl: 96 })[size]}px`} alt="" decoding="async" onError={() => setBroken(true)} />
         : initials(name)}
     </span>
   );

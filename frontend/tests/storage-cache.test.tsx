@@ -1,16 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const upload = vi.fn();
+const remove = vi.fn();
 const getPublicUrl = vi.fn(() => ({ data: { publicUrl: "https://cdn.example.test/x" } }));
 
 vi.mock("../src/lib/supabase", () => ({
   authClient: () => ({
     auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } } }) },
-    storage: { from: () => ({ upload, getPublicUrl }) },
+    storage: { from: () => ({ upload, remove, getPublicUrl }) },
   }),
 }));
 
-const { shrinkImage, uploadFile, StorageError } = await import("../src/services/storage-service");
+const { shrinkImage, uploadFile, deleteFile, getImageSources, StorageError } = await import("../src/services/storage-service");
 
 function imageOf(bytes: number, type = "image/jpeg") {
   return new File([new Uint8Array(bytes)], "photo.jpg", { type });
@@ -19,6 +20,7 @@ function imageOf(bytes: number, type = "image/jpeg") {
 beforeEach(() => {
   vi.clearAllMocks();
   upload.mockResolvedValue({ error: null });
+  remove.mockResolvedValue({ error: null });
 });
 
 afterEach(() => {
@@ -59,16 +61,17 @@ describe("stored images", () => {
     // 5 MB from a phone camera: far past the 1 MB avatar limit before shrinking.
     const { path } = await uploadFile("avatars", imageOf(5 * 1024 * 1024));
 
-    expect(drawn).toEqual([{ w: 256, h: 192 }]);
+    expect(drawn).toEqual([{ w: 100, h: 100 }, { w: 200, h: 200 }]);
     expect(path.endsWith(".webp")).toBe(true);
     expect((upload.mock.calls[0][1] as File).size).toBe(40_000);
   });
 
-  it("keep the original when re-encoding would not save anything", async () => {
+  it("produce variants even when the original is smaller in bytes", async () => {
     stubCanvas({ width: 4000, height: 3000 }, 900_000);
     const original = imageOf(500_000);
     await uploadFile("avatars", original);
-    expect(upload.mock.calls[0][1]).toBe(original);
+    expect(upload.mock.calls[0][1]).not.toBe(original);
+    expect(upload).toHaveBeenCalledTimes(2);
   });
 
   it("are refused on type before any decoding is attempted", async () => {
@@ -95,5 +98,31 @@ describe("stored images", () => {
   it("survive a browser with no image decoding at all", async () => {
     const original = imageOf(1000);
     expect(await shrinkImage(original, 256)).toBe(original);
+  });
+});
+
+
+describe("image variants", () => {
+  it("preserves cover aspect ratio at both widths", async () => {
+    const drawn = stubCanvas({ width: 4000, height: 2000 }, 40_000);
+    const { path } = await uploadFile("class-covers", imageOf(1000));
+    expect(drawn).toEqual([{ w: 640, h: 320 }, { w: 1280, h: 640 }]);
+    expect(path).toMatch(/-variants-v1-1280.webp$/);
+    expect(upload.mock.calls.map(([path]) => path)).toEqual([path.replace("1280.webp", "640.webp"), path]);
+  });
+  it("selects only existing variants and deletes both together", async () => {
+    const path = "u1/photo-variants-v1-200.webp";
+    expect(getImageSources("avatars", path).srcSet).toContain("100w");
+    expect(getImageSources("avatars", path).srcSet).toContain("200w");
+    expect(getPublicUrl).toHaveBeenCalledWith("u1/photo-variants-v1-100.webp");
+    expect(getImageSources("avatars", "u1/old.jpg").srcSet).toBeUndefined();
+    await deleteFile("avatars", path);
+    expect(remove).toHaveBeenCalledWith(["u1/photo-variants-v1-100.webp", path]);
+  });
+  it("cleans up both paths after partial upload failure", async () => {
+    stubCanvas({ width: 400, height: 300 }, 1000);
+    upload.mockResolvedValueOnce({ error: null }).mockResolvedValueOnce({ error: { message: "Upload failed" } });
+    await expect(uploadFile("avatars", imageOf(1000))).rejects.toThrow("Upload failed");
+    expect(remove).toHaveBeenCalledWith(upload.mock.calls.map(([path]) => path));
   });
 });

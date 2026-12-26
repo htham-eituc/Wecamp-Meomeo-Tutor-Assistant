@@ -18,6 +18,8 @@ vi.mock("../src/services/class-service", async (importOriginal) => ({
 vi.mock("../src/services/storage-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/services/storage-service")>()),
   uploadFile: vi.fn(),
+  deleteFile: vi.fn().mockResolvedValue(undefined),
+  getImageSources: vi.fn((bucket: string, path: string) => ({ src: `https://cdn.example.test/${bucket}/${path}` })),
   getPublicUrl: vi.fn((bucket: string, path: string) => `https://cdn.example.test/${bucket}/${path}`),
 }));
 

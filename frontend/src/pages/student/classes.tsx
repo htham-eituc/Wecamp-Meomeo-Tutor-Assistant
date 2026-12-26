@@ -28,11 +28,12 @@ import {
 } from "../../features/student-portal/student-portal-service";
 import { formatVND } from "../../lib/format";
 import { CLASS_TYPE_LABELS, TUITION_POLICY_SHORT } from "../../services/class-service";
-import { getPublicUrl } from "../../services/storage-service";
+import { getImageSources } from "../../services/storage-service";
 
 function handleCoverError(event: SyntheticEvent<HTMLImageElement>) {
   if (event.currentTarget.dataset.fallbackApplied) return;
   event.currentTarget.dataset.fallbackApplied = "true";
+  event.currentTarget.removeAttribute("srcset");
   event.currentTarget.src = defaultCover;
 }
 
@@ -194,7 +195,8 @@ export function StudentClassesPage() {
                   <Card key={cls.id} padding="none" className="class-card">
                     <div className="class-card__cover">
                       <img
-                        src={cls.coverImagePath ? getPublicUrl("class-covers", cls.coverImagePath) : defaultCover}
+                        {...(cls.coverImagePath ? getImageSources("class-covers", cls.coverImagePath) : { src: defaultCover })}
+                    sizes="(max-width: 640px) 100vw, 640px"
                         alt=""
                         className="class-card__cover-img"
                         loading="lazy"

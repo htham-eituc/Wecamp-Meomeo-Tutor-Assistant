@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { useAuth } from "../../auth/auth-context";
 import { Avatar, Banner, Button, Card, TextField } from "../../components/ui";
 import { updateMyProfile, type ProfilePayload } from "../../services/profile-service";
-import { deleteFile, getAcceptString, getMaxSizeMB, getPublicUrl, uploadFile } from "../../services/storage-service";
+import { deleteFile, getAcceptString, getMaxSizeMB, getImageSources, uploadFile } from "../../services/storage-service";
 
 const LIMITS = { fullName: 100, bio: 2000, credentialSummary: 1000 };
 
@@ -140,7 +140,7 @@ export function ProfileForm() {
         <div style={{ display: "flex", alignItems: "center", gap: "var(--space-4)", flexWrap: "wrap" }}>
           <Avatar
             name={form.fullName || profile.fullName}
-            src={avatarPath ? getPublicUrl("avatars", avatarPath) : null}
+            {...(avatarPath ? getImageSources("avatars", avatarPath) : { src: null })}
             size="xl"
           />
           <div className="cover-upload__actions">
