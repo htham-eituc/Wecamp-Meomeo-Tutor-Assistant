@@ -122,6 +122,7 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
   const invalid = reviewed.some((bill) => bill.invalidAmount || (bill.amount !== 0n && !bill.description)
     || bill.total < 0n || bill.total > 9223372036854775807n);
   const eligible = reviewed.filter((bill) => bill.items.length > 0 && bill.total > 0n);
+  const studentsReviewed = new Set(reviewed.map((bill) => bill.studentId)).size;
   const subtotal = reviewed.reduce((sum, bill) => sum + bill.subtotal, 0n);
   const units = reviewed.reduce((sum, bill) => sum + bill.items.reduce((quantity, line) => quantity + line.quantity, 0), 0);
   const adjustmentTotal = reviewed.reduce((sum, bill) => sum + bill.amount, 0n);
@@ -199,6 +200,7 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
                 {bill.lines.length ? <ReviewTable bill={bill} sessions={sessions} /> : <p className="tuition-muted">No eligible charges for this period.</p>}
                 {bill.items.length > 0 && <div className="tuition-fields">
                   <TextField label={`Adjustment for ${bill.student} (VND)`} inputMode="numeric" disabled={busy} value={value.amount}
+                    hint="Use a negative amount for a discount or a positive amount for an additional fee."
                     error={bill.invalidAmount ? "Enter a whole VND amount." : undefined}
                     onChange={(event) => change("amount", event.target.value)} />
                   <TextField label="Adjustment description" disabled={busy} maxLength={500} value={value.description} error={bill.amount !== 0n && !bill.description ? "Enter a reason for this adjustment." : undefined} onChange={(event) => change("description", event.target.value)} />
@@ -213,12 +215,16 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
         <Card as="aside" className="tuition-stack tuition-summary">
           <h2>Bill summary</h2>
           <dl>
+            <div><dt>Students reviewed</dt><dd>{studentsReviewed}</dd></div>
+            <div><dt>Bills to issue</dt><dd>{eligible.length}</dd></div>
             <div><dt>Tuition subtotal</dt><dd>{formatMoney(subtotal)}</dd></div>
             <div><dt>{cls.tuitionPolicy === "HOURLY" ? "Billable hours" : sessions ? "Chargeable sessions" : "Fee items"}</dt><dd>{units}</dd></div>
             <div><dt>Adjustments</dt><dd>{formatMoney(adjustmentTotal)}</dd></div>
             <div className="tuition-summary-total"><dt>Amount due</dt><dd>{formatMoney(subtotal + adjustmentTotal)}</dd></div>
           </dl>
-          <Button disabled={busy || drafts.attendancePending || invalid || eligible.length === 0} onClick={() => void issue()}>Issue {eligible.length === 1 ? "bill" : "bills"}</Button>
+          <Button disabled={busy || drafts.attendancePending || invalid || eligible.length === 0} onClick={() => void issue()}>
+            {eligible.length ? `Issue ${eligible.length} ${eligible.length === 1 ? "bill" : "bills"}` : "Issue bills"}
+          </Button>
         </Card>
       </div>}
     </Dialog>

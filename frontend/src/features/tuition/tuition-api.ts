@@ -91,7 +91,7 @@ export async function previewBills(selection: Selection) {
       ...items[index], id: String(index), date: item.billingMonth?.slice(0, 10) ?? period(row).startsOn,
       eligible: true, reason: "Charged at the applicable rate",
     }));
-    return { id: row.enrollmentId, student: row.student.fullName, ...period(row), items, lines,
+    return { id: row.enrollmentId, studentId: row.student.id, student: row.student.fullName, ...period(row), items, lines,
       subtotal: BigInt(row.subtotal) };
   });
   return { selection, revision: data.revision, attendancePending: data.attendancePending, rows };

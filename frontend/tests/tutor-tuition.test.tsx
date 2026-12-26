@@ -114,11 +114,12 @@ it("sends a preview revision and signed adjustment and reloads issued bills", as
   const dialog = await openGenerate();
   fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
   await dialog.findByText("Monthly tuition");
+  expect(dialog.getByText("Use a negative amount for a discount or a positive amount for an additional fee.")).toBeTruthy();
   fireEvent.change(dialog.getByLabelText(/Adjustment for/), { target: { value: "-50000" } });
-  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Issue bill" }).disabled).toBe(true);
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Issue 1 bill" }).disabled).toBe(true);
   fireEvent.change(dialog.getByLabelText("Adjustment description"), { target: { value: "Discount" } });
   expect(dialog.getByText(formatMoney(750000n))).toBeTruthy();
-  fireEvent.click(dialog.getByRole("button", { name: "Issue bill" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Issue 1 bill" }));
   await screen.findByText("1 bill issued.");
   expect(issued).toBe(true);
   expect(api).toHaveBeenCalledWith("/api/billing/bills", { method: "POST", body: {
@@ -126,6 +127,30 @@ it("sends a preview revision and signed adjustment and reloads issued bills", as
     adjustments: [{ enrollmentId: "enrollment", amountDelta: "-50000", description: "Discount" }],
   } });
   expect(api.mock.calls.filter(([path]) => path.startsWith("/api/billing/bills?"))).toHaveLength(2);
+});
+
+it("counts reviewed students separately and updates the bill count when an adjustment leaves zero due", async () => {
+  const defaultRequest = api.getMockImplementation()!;
+  api.mockImplementation(async (path, init) => {
+    if (path !== "/api/billing/preview") return defaultRequest(path, init);
+    return { revision: "server-revision", attendancePending: false, rows: [
+      { enrollmentId: enrollment.id, student, ...period, subtotal: "800000", items: [item], lessons: [] },
+      { enrollmentId: "binh-enrollment", student: { id: "binh", fullName: "Binh" }, ...period, subtotal: "800000", items: [item], lessons: [] },
+      { enrollmentId: "chi-enrollment", student: { id: "chi", fullName: "Chi" }, ...period, subtotal: "0", items: [], lessons: [] },
+    ] };
+  });
+  renderTuition();
+  const dialog = await openGenerate();
+  fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
+  await dialog.findByRole("button", { name: "Issue 2 bills" });
+  expect(dialog.getByText("Students reviewed").nextElementSibling?.textContent).toBe("3");
+  expect(dialog.getByText("Bills to issue").nextElementSibling?.textContent).toBe("2");
+
+  const binh = within(dialog.getByRole("region", { name: "Charges for Binh" }));
+  fireEvent.change(binh.getByLabelText("Adjustment for Binh (VND)"), { target: { value: "-800000" } });
+  fireEvent.change(binh.getByLabelText("Adjustment description"), { target: { value: "Full discount" } });
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Issue 1 bill" }).disabled).toBe(false);
+  expect(dialog.getByText("Bills to issue").nextElementSibling?.textContent).toBe("1");
 });
 
 it("shows the persisted total once, records full payment and removes paid actions", async () => {
@@ -178,7 +203,7 @@ it("blocks issuing a preview with pending attendance and links to Attendance", a
   expect(await dialog.findByText("Attendance has not been recorded")).toBeTruthy();
   expect(dialog.getByText("Complete attendance before issuing bills")).toBeTruthy();
   expect(dialog.getByRole("link", { name: "Open Attendance" }).getAttribute("href")).toBe("/tutor/attendance");
-  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Issue bill" }).disabled).toBe(true);
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Issue 1 bill" }).disabled).toBe(true);
 });
 
 it("records the opening prepaid balance for the selected enrollment", async () => {
