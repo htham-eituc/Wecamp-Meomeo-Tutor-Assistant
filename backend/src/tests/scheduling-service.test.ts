@@ -369,7 +369,7 @@ for (const policy of ['FIXED_MONTHLY', 'PER_SESSION']) test(`UC08 ${policy} incl
   f.original.participants[0].attendanceStatus = 'ABSENT';
   await f.service.makeup(tutor, lessonId, { ...interval, requestId, participantId, fee: 'included' });
   const data = f.writes.find(write => write.kind === 'create')!.data as { participants: { create: unknown } };
-  assert.deepEqual(data.participants.create, { enrollmentId: 'enrolled', makeUpForParticipantId: participantId, billabilityOverride: false, unitRateSnapshot: null });
+  assert.deepEqual(data.participants.create, { enrollmentId: 'enrolled', makeUpForParticipantId: participantId, billabilityOverride: false, unitRateSnapshot: policy === 'PER_SESSION' ? 0n : null });
   assert.deepEqual(f.writes.map(write => write.kind), ['create', 'notification']);
   assert.equal(f.batches.length, 0);
 });

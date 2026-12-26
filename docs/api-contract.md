@@ -225,58 +225,26 @@ PUT replaces the attendance and feedback for one session; repeat submissions upd
 
 Corrections preserve an audit record of actor, timestamp, and old/new values. A correction that would make an original session present while it has a noncancelled make-up returns `409 INVALID_STATE`. Fees and reports recalculate from the current attendance; previous values remain in audit history. The list filters by session start time and sorts by that time then session ID.
 
-## 7. Monthly tuition and manual payments
+## 7. Tuition bills and offline payments (WM-33, WM-34)
+
+All routes in this section require a Tutor session and scope records to that tutor. Money is returned as whole-VND decimal strings. Amount inputs accept whole-VND strings or safe JSON integers.
 
 | Method | Path | Input | Response |
 | --- | --- | --- | --- |
-| GET | /students/:id/fees | Required `month` | 200 MonthlyFees |
-| GET | /payments | Required `month`; optional `studentId`, `search` | 200 list of Payment |
-| POST | /payments | PaymentInput | 201 Payment |
-| PATCH | /payments/:id | `{ note: string \| null }` | 200 Payment |
-| POST | /payments/:id/void | `{ reason: string }` | 200 Payment |
+| POST | /api/billing/preview | Billing selection | 200 with revision and one breakdown per enrollment |
+| POST | /api/billing/bills | Billing selection, revision, optional adjustments | 201 with issued bills |
+| GET | /api/billing/bills | Optional classId, studentId, month, status, view, page | 200 with items, total, page, pageSize |
+| GET | /api/billing/bills/:id | Bill ID | 200 bill with items, adjustments and payment |
+| POST | /api/billing/bills/:id/void | reason (required) | 200 voided bill |
+| POST | /api/billing/bills/:id/payment | amount, paidAt, method, optional note | 201 paid bill |
+| GET | /api/billing/enrollments/:id/prepaid | Enrollment ID | 200 ledger with credited, used and remaining sessions |
+| POST | /api/billing/enrollments/:id/prepaid | reason, deltaSessions, optional description | 201 updated ledger |
 
-```ts
-type PaymentInput = {
-  studentId: string;
-  amount: number;                // Positive integer VND
-  paidAt: string;                // Not in the future
-  note?: string | null;          // Up to 500 characters
-};
-type Payment = {
-  id: string;
-  studentId: string;
-  amount: number;
-  paidAt: string;
-  note: string | null;
-  status: "recorded" | "voided";
-  voidReason: string | null;
-};
-type FeeLine = {
-  sessionId: string;
-  startsAt: string;
-  attendance: "present" | "absent" | "no_show" | "unmarked";
-  unitPrice: number;
-  charge: number;
-};
-type MonthlyFees = {
-  studentId: string;
-  month: string;
-  openingBalance: number;
-  sessions: FeeLine[];
-  charges: number;
-  paid: number;
-  closingBalance: number;
-  paymentStatus: "unpaid" | "partial" | "paid" | "credit";
-};
-```
-
-Each noncancelled session in the billing month appears in the breakdown. Charge per line depends on the class tuition policy: for per-scheduled-session, all completed sessions are charged at their frozen unitPrice regardless of attendance; for per-attended-session, only present attendance is charged; for per-session, present and no-show are charged while absent (excused) is zero; for hourly, delivered sessions are charged by duration. Absent/unmarked attendance contributes zero unless the policy bills regardless. Charges are the sum of line charges, so joining mid-month needs no prorating.
-
-Opening balance is all earlier charges minus nonvoided payments dated before the month. Paid is nonvoided payments dated in the month. Closing balance = opening balance + charges - paid. Payments reduce the student's running balance, rather than being assigned to an enrollment or a particular session.
-
-For paymentStatus, let due = openingBalance + charges. A negative closing balance is credit; zero is paid; a positive balance with paid > 0 is partial, otherwise unpaid. Payments may exceed the amount due. This is operational payment tracking, not a payment gateway or tax calculation.
-
-Payment search covers student name and note; results sort by paidAt then ID descending. Financial amounts are not edited or deleted: void an incorrect payment with a nonblank reason (1-500 characters), retain the audit history, then create a replacement. Repeating a void returns the existing voided payment. Note changes are audited too.
+- Billing selection includes classId and optional studentId. Use month (YYYY-MM) for monthly tuition, startsOn/endsOn (inclusive YYYY-MM-DD in Vietnam time) for lesson/hourly tuition, or optional enrollmentId for fixed course or workshop fees.
+- An adjustment contains enrollmentId, signed amountDelta and a nonblank description. Submit the latest revision when issuing. A changed preview returns 409 and must be refreshed. Pending attendance is reported in the preview lesson breakdown with zero charge for that session. Other eligible fees can still be issued.
+- Bill list status is UNPAID, PAID or VOID. view=payments lists recorded payments and filters month by payment date. The default bill view filters month by bill period and preserves unpaid bills for ended or archived students.
+- A payment requires the full bill total, a nonfuture paidAt and a method of CASH or BANK_TRANSFER. Use YYYY-MM-DD in Vietnam time or an ISO timestamp with an offset. An already paid or void bill returns 409. Paid bills and payments are immutable in P0.
+- Manual prepaid reasons are OPENING_BALANCE, MANUAL_CREDIT and MANUAL_ADJUSTMENT. A manual adjustment requires a description. Attendance-driven consumption and reversals are written by the attendance integration, within its transaction.
 
 ## 8. Dashboard, search, reports, and portal
 
