@@ -1,3 +1,4 @@
+import type { ParticipantDto, LessonDto } from "./service";
 import type { TuitionPolicy } from "../../services/class-service";
 
 export const statuses = ["Pending", "Present", "Absent", "No-show"] as const;
@@ -12,6 +13,7 @@ export type Participant = {
   confirmed?: boolean;
   mark: Mark;
   linkedMakeUp?: string;
+  source?: ParticipantDto;
   prepaid?: number; // Sessions available to this participant, including any already used here.
 };
 export type Lesson = {
@@ -25,13 +27,15 @@ export type Lesson = {
   status: "Scheduled" | "Completed" | "Canceled";
   includedFor?: string;
   roster: Participant[];
-  revision: number;
+  revision: string;
+  source?: LessonDto;
+  endTime?: string;
 };
 export type Draft = { marks: Record<string, Mark>; delivered: boolean };
 export function draftFor(l: Lesson): Draft {
   return {
     marks: Object.fromEntries(l.roster.map((p) => [p.id, p.mark])),
-    delivered: l.status === "Completed",
+    delivered: l.source?.delivered ?? (l.status === "Completed"),
   };
 }
 export function eligible(l: Lesson, p: Participant) {
@@ -40,7 +44,7 @@ export function eligible(l: Lesson, p: Participant) {
     : p.start <= l.date && (!p.end || l.date <= p.end);
 }
 export function upcoming(l: Lesson, now: Date) {
-  return new Date(l.date + "T" + l.time) > now;
+  return new Date(l.source?.startsAt ?? (l.date + "T" + l.time)) > now;
 }
 export function readOnly(l: Lesson, now: Date) {
   if (l.status === "Canceled") return "Canceled lessons cannot be marked.";
@@ -62,32 +66,6 @@ export function supportsPrepaid(l: Lesson) {
   );
 }
 
-export function consumes(l: Lesson, p: Participant) {
-  return (
-    supportsPrepaid(l) &&
-    (p.prepaid ?? 0) > 0 &&
-    !l.includedFor &&
-    l.status === "Completed" &&
-    p.mark === "Present"
-  );
-}
-// Mock per-lesson eligibility only. Fixed fees are assessed separately.
-export function billable(l: Lesson, p: Participant) {
-  if (l.status !== "Completed" || l.includedFor || p.mark === "Pending" || consumes(l, p)) return false;
-  switch (l.policy) {
-    case "FIXED_MONTHLY":
-    case "FIXED_COURSE_FEE":
-    case "ONE_TIME_WORKSHOP_FEE":
-      return false;
-    case "PER_ATTENDED_SESSION":
-      return p.mark === "Present";
-    case "PER_SESSION":
-      return p.mark === "Present" || p.mark === "No-show";
-    default:
-      return true;
-  }
-}
-
 export const noShowPolicy: Record<Lesson["policy"], string> = {
   PER_SESSION: "Billable if delivered",
   HOURLY: "Billable if delivered",
@@ -99,6 +77,7 @@ export const noShowPolicy: Record<Lesson["policy"], string> = {
   ONE_TIME_WORKSHOP_FEE: "Fee unchanged",
 };
 export function handoff(l: Lesson, p: Participant) {
+  if (p.source && (!p.source.makeUpEligible || !p.source.participantId)) return;
   if (!privateLesson(l) || l.status !== "Completed" || p.mark !== "Absent" || p.linkedMakeUp) return;
   return {
     lessonId: l.id,
@@ -107,15 +86,4 @@ export function handoff(l: Lesson, p: Participant) {
     studentId: p.studentId,
     enrollmentId: p.enrollmentId,
   };
-}
-export function apply(l: Lesson, d: Draft, now: Date): Lesson {
-  const reason = readOnly(l, now);
-  if (reason) throw Error(reason);
-  const roster = l.roster.map((p) => {
-    const mark = d.marks[p.id];
-    if (!statuses.includes(mark)) throw Error("Select a status for each student.");
-    if (p.linkedMakeUp && mark !== p.mark) throw Error("This absence already has a make-up.");
-    return { ...p, mark };
-  });
-  return { ...l, roster, status: d.delivered ? "Completed" : l.status, revision: l.revision + 1 };
 }

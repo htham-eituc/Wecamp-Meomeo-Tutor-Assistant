@@ -40,6 +40,7 @@ export function LessonDetails({ lesson, original, classes = CLASSES, onClose, on
     <Card as="section" aria-label="Lesson attendance" padding="sm" className="pw-radios">
       <div className="pw-stat__top">
         <h3 className="heading">Attendance</h3>
+        {!lesson.availability && <a href={"/tutor/attendance?" + new URLSearchParams({ lessonId: lesson.id, classId: lesson.classId, date: lesson.date })}>Open attendance</a>}
       </div>
       <p>{attendanceSummary(lesson) ?? "Attendance not recorded"}</p>
       <Table caption="Student attendance" rowKey="name" rows={students.map((name) => ({ name }))} columns={[

@@ -1,87 +1,139 @@
-import { CLASS_NAMES, fixtures } from "./fixtures";
-import { apply, consumes, type Lesson, type Draft } from "./rules";
-import type { ClassItem } from "../../services/class-service";
+import { authClient } from "../../lib/supabase";
+import { ApiError, apiRequest } from "../../services/api";
+import { CLASS_TYPE_LABELS, fetchClasses, type ClassItem, type ClassType, type TuitionPolicy } from "../../services/class-service";
+import type { Draft, Lesson, Mark } from "./rules";
+
+const marks = { PENDING: "Pending", PRESENT: "Present", ABSENT: "Absent", NO_SHOW: "No-show" } as const;
+type Status = keyof typeof marks;
+const codes: Record<Mark, Status> = { Pending: "PENDING", Present: "PRESENT", Absent: "ABSENT", "No-show": "NO_SHOW" };
+const lifecycle = { SCHEDULED: "Scheduled", COMPLETED: "Completed", CANCELLED: "Canceled" } as const;
+export type ParticipantDto = {
+  participantId: string | null;
+  enrollmentId: string;
+  studentId: string;
+  studentName: string;
+  enrollmentStartsOn: string;
+  enrollmentEndsOn: string | null;
+  confirmedBooking: boolean;
+  attendanceStatus: Status;
+  note: string | null;
+  markLockReason: "ARCHIVED_STUDENT" | "MAKEUP_CONFLICT" | "FINANCIAL_CONFLICT" | null;
+  makeUpForParticipantId: string | null;
+  originalLessonId: string | null;
+  activeMakeUp: { lessonId: string; participantId: string } | null;
+  includedMakeUp: boolean;
+  makeUpEligible: boolean;
+  prepaidRemaining: number | null;
+  prepaidCovered: boolean;
+  billabilityOverride: boolean | null;
+  billable: boolean;
+  unitRateSnapshot: string | null;
+  effectiveRate: string | null;
+};
+export type LessonDto = {
+  id: string;
+  classId: string;
+  className: string;
+  classType: ClassType;
+  tuitionPolicy: TuitionPolicy;
+  startsAt: string;
+  endsAt: string;
+  status: keyof typeof lifecycle;
+  rosterMode: "CLASS_ROSTER" | "SELECTED_PARTICIPANTS";
+  revision: string;
+  delivered: boolean;
+  progress: { marked: number; total: number };
+  participants: ParticipantDto[];
+};
+type Submission = {
+  revision: string;
+  delivered: boolean;
+  participants: ({ attendanceStatus: Status } & (
+    { participantId: string; enrollmentId?: never } | { enrollmentId: string; participantId?: never }
+  ))[];
+};
 export type ClassOption = Pick<ClassItem, "id" | "name">;
+type Query = { from: string; to: string; classId: string; studentId?: string; status?: LessonDto["status"] };
 export interface AttendanceService {
-  classes: ClassOption[];
-  list(): Promise<Lesson[]>;
-  save(lesson: Lesson, draft: Draft): Promise<Lesson[]>;
+  classes(): Promise<ClassOption[]>;
+  list(query: Query): Promise<Lesson[]>;
+  detail(id: string): Promise<Lesson | undefined>;
+  save(lesson: Lesson, draft: Draft): Promise<Lesson>;
 }
-export function mockService(
-  initial: Lesson[],
-  failOnce = "",
-  delay = 250,
-  classes: ClassOption[] = Array.from(
-    new Map(initial.map((l) => [l.classId, l.name])),
-    ([id, name]) => ({ id, name }),
-  ),
-) {
-  const history = [initial];
-  const wait = () => new Promise((resolve) => setTimeout(resolve, delay));
+
+const zone = { timeZone: "Asia/Ho_Chi_Minh" };
+const calendar = new Intl.DateTimeFormat("sv-SE", zone);
+const clock = new Intl.DateTimeFormat("en-GB", { ...zone, hour: "2-digit", minute: "2-digit" });
+export const vietnamDay = (date: Date) => calendar.format(date);
+
+export function adapt(source: LessonDto): Lesson {
+  const start = new Date(source.startsAt);
   return {
-    classes,
-    async list() {
-      await wait();
-      return history[history.length - 1];
-    },
-    async save(lesson: Lesson, draft: Draft) {
-      await wait();
-      const current = history[history.length - 1];
-      const saved = current.find((l) => l.id === lesson.id);
-      if (!saved || saved.revision !== lesson.revision)
-        throw Error("Attendance changed. Reopen this lesson.");
-      if (saved.id === failOnce) {
-        failOnce = "";
-        throw Error("Could not save attendance. Your changes are still here.");
-      }
-      const updated = apply(saved, draft, new Date());
-      // Adjust the remaining credits on other open occurrences only. Never
-      // re-price saved history or consume a credit twice on a repeated save.
-      const changes = new Map<string, number>();
-      saved.roster.forEach((p, i) => {
-        const delta = Number(consumes(saved, p)) - Number(consumes(updated, updated.roster[i]));
-        if (delta) changes.set(p.enrollmentId, delta);
-      });
-      const next = current.map((l) => {
-        if (l === saved) return updated;
-        if (
-          l.status === "Canceled" ||
-          l.includedFor ||
-          !l.roster.some((p) => changes.has(p.enrollmentId))
-        )
-          return l;
-        return {
-          ...l,
-          roster: l.roster.map((p) =>
-            p.prepaid === undefined ||
-            (l.status === "Completed" && p.mark === "Present" && !consumes(l, p))
-              ? p
-              : {
-                  ...p,
-                  prepaid: Math.max(
-                    Number(consumes(l, p)),
-                    p.prepaid + (changes.get(p.enrollmentId) ?? 0),
-                  ),
-                },
-          ),
-        };
-      });
-      history.push(next);
-      return next;
-    },
+    source, id: source.id, classId: source.classId, name: source.className,
+    kind: CLASS_TYPE_LABELS[source.classType], policy: source.tuitionPolicy,
+    date: vietnamDay(start), time: clock.format(start), endTime: clock.format(new Date(source.endsAt)),
+    status: lifecycle[source.status], revision: source.revision,
+    includedFor: source.participants.find(p => p.includedMakeUp)?.makeUpForParticipantId ?? undefined,
+    roster: source.participants.map(p => ({
+      source: p, id: p.participantId ?? "new:" + p.enrollmentId,
+      enrollmentId: p.enrollmentId, studentId: p.studentId, name: p.studentName,
+      start: p.enrollmentStartsOn, end: p.enrollmentEndsOn ?? undefined,
+      confirmed: p.confirmedBooking, mark: marks[p.attendanceStatus], linkedMakeUp: p.activeMakeUp?.lessonId,
+    })),
   };
 }
-const sessions = new Map<string, AttendanceService>();
-export function attendanceFor(user: string) {
-  let service = sessions.get(user);
-  if (!service) {
-    service = mockService(
-      fixtures(new Date()),
-      import.meta.env.DEV ? "piano" : "",
-      250,
-      Object.entries(CLASS_NAMES).map(([id, name]) => ({ id, name })),
-    );
-    sessions.set(user, service);
-  }
-  return service;
+
+export function submission(lesson: Lesson, draft: Draft): Submission {
+  return {
+    revision: lesson.revision, delivered: draft.delivered,
+    participants: lesson.roster.map(p => ({
+      ...(p.source?.participantId ? { participantId: p.source.participantId } : { enrollmentId: p.enrollmentId }),
+      attendanceStatus: codes[draft.marks[p.id]],
+    })),
+  };
+}
+
+async function request<T>(path: string, body?: Submission) {
+  const { data: { session }, error } = await authClient().auth.getSession();
+  if (error || !session) throw new ApiError(401, "Sign in again.");
+  return apiRequest<T>(path, {
+    headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
+    ...(body && { method: "PUT", body: JSON.stringify(body) }),
+  });
+}
+const path = (id: string) => "/api/sessions/" + encodeURIComponent(id) + "/attendance";
+export const attendanceApi: AttendanceService = {
+  async classes() {
+    return (await fetchClasses()).map(({ id, name }) => ({ id, name }));
+  },
+  async list(query) {
+    const result = await request<{ items: LessonDto[] }>("/api/attendance?" + new URLSearchParams(query));
+    return result.items.map(adapt);
+  },
+  async detail(id) {
+    return adapt(await request<LessonDto>(path(id)));
+  },
+  async save(lesson, draft) {
+    return adapt(await request<LessonDto>(path(lesson.id), submission(lesson, draft)));
+  },
+};
+
+const messages: Record<string, string> = {
+  STALE_REVISION: "Attendance changed. Review the latest lesson before saving.",
+  FINANCIAL_CONFLICT: "Already billed. Resolve the bill before changing attendance.",
+  ARCHIVED_STUDENT: "Archived student. A first mark cannot be recorded.",
+  MAKEUP_CONFLICT: "Resolve the linked make-up before changing this absence.",
+  INVALID_ROSTER: "The roster changed. Reload the lesson.",
+  EMPTY_ROSTER: "No eligible students for this lesson.",
+  NO_PRICING: "Set a price for the lesson date before saving.",
+  DATABASE_RULE_CONFLICT: "A database rule blocked this change. Contact your administrator.",
+  VALIDATION_ERROR: "Check the lesson and attendance details.",
+  INVALID_STATE: "This lesson can no longer be changed. Reload the lesson.",
+};
+export function attendanceError(error: unknown, fallback: string) {
+  if (!(error instanceof ApiError)) return fallback;
+  if (error.status === 401) return "Your session expired. Sign in again.";
+  if (error.status === 403 || error.status === 404) return "Lesson unavailable or access denied.";
+  if (error.status === 413) return "This roster is too large to submit.";
+  return messages[error.code ?? ""] ?? fallback;
 }
