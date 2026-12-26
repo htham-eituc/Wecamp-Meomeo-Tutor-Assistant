@@ -2,12 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   formatDueLabel,
+  attendanceLessonLink,
   formatLaterLabel,
   formatPercent,
+  formatPeriod,
   lessonPhase,
   pickNextLesson,
   splitLessons,
   topUnpaidBills,
+  viewAllBillsLabel,
 } from "../src/features/dashboard/logic.ts";
 import type { DashboardLesson } from "../src/features/dashboard/types.ts";
 
@@ -15,7 +18,7 @@ import type { DashboardLesson } from "../src/features/dashboard/types.ts";
 const now = new Date(2026, 11, 23, 10, 30);
 
 function lesson(id: string, date: string, startTime: string, endTime: string, status: DashboardLesson["status"] = "scheduled"): DashboardLesson {
-  return { id, date, startTime, endTime, className: id, studentCount: 2, status };
+  return { id, classId: "class-" + id, date, startTime, endTime, className: id, studentCount: 2, status };
 }
 
 test("formatPercent rounds to a whole percent", () => {
@@ -33,7 +36,7 @@ test("formatDueLabel words overdue, today and future dates", () => {
 });
 
 test("topUnpaidBills puts the most overdue first and keeps three", () => {
-  const bill = (id: string, dueDate: string) => ({ id, studentName: id, amount: 1, dueDate });
+  const bill = (id: string, dueDate: string) => ({ id, studentName: id, className: "Class", period: "2026-12", amount: 1, dueDate });
   const top = topUnpaidBills(
     [bill("c", "2026-12-30"), bill("a", "2026-12-17"), bill("d", "2027-01-05"), bill("b", "2026-12-25")],
     now,
@@ -42,7 +45,8 @@ test("topUnpaidBills puts the most overdue first and keeps three", () => {
 });
 
 test("lessonPhase uses the clock and the lesson status", () => {
-  assert.equal(lessonPhase(lesson("a", "2026-12-23", "08:00", "09:00"), now), "completed");
+  assert.equal(lessonPhase(lesson("a", "2026-12-23", "08:00", "09:00"), now), "awaiting-confirmation");
+  assert.equal(lessonPhase(lesson("a2", "2026-12-23", "08:00", "09:00", "completed"), now), "completed");
   assert.equal(lessonPhase(lesson("b", "2026-12-23", "10:00", "11:00"), now), "in-progress");
   assert.equal(lessonPhase(lesson("c", "2026-12-23", "14:00", "15:00"), now), "upcoming");
   assert.equal(lessonPhase(lesson("d", "2026-12-23", "14:00", "15:00", "cancelled"), now), "cancelled");
@@ -88,4 +92,20 @@ test("splitLessons on a Sunday has no later lessons this week", () => {
 
 test("formatLaterLabel shows the weekday and start time", () => {
   assert.equal(formatLaterLabel(lesson("x", "2026-12-25", "09:30", "10:30")), "Fri 09:30");
+});
+
+test("formatPeriod turns yyyy-mm into a short month and year", () => {
+  assert.equal(formatPeriod("2026-12"), "Dec 2026");
+  assert.equal(formatPeriod("2027-01"), "Jan 2027");
+  assert.equal(formatPeriod("not a month"), "not a month");
+});
+
+test("viewAllBillsLabel includes the count", () => {
+  assert.equal(viewAllBillsLabel(5), "View all 5 bills");
+  assert.equal(viewAllBillsLabel(1), "View all 1 bill");
+});
+
+test("attendanceLessonLink opens the lesson's roster on the attendance page", () => {
+  const link = attendanceLessonLink("/tutor/attendance", lesson("english", "2026-12-23", "08:00", "09:00"));
+  assert.equal(link, "/tutor/attendance?lessonId=english&date=2026-12-23&classId=class-english");
 });

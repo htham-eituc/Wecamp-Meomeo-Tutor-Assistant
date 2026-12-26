@@ -41,7 +41,7 @@ export function lessonPhase(lesson: DashboardLesson, now: Date): LessonPhase {
   if (lesson.status === "cancelled") return "cancelled";
   if (lesson.status === "completed") return "completed";
   const minutes = minutesOfDay(now);
-  if (minutes >= toMinutes(lesson.endTime)) return "completed";
+  if (minutes >= toMinutes(lesson.endTime)) return "awaiting-confirmation";
   if (minutes >= toMinutes(lesson.startTime)) return "in-progress";
   return "upcoming";
 }
@@ -76,6 +76,26 @@ export function pickNextLesson(today: DashboardLesson[], now: Date): DashboardLe
       const phase = lessonPhase(l, now);
       return phase === "upcoming" || phase === "in-progress";
     });
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-12" becomes "Dec 2026". */
+export function formatPeriod(period: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(period);
+  const month = match ? MONTHS[Number(match[2]) - 1] : undefined;
+  return match && month ? `${month} ${match[1]}` : period;
+}
+
+/** "View all 5 bills". */
+export function viewAllBillsLabel(count: number): string {
+  return `View all ${count} ${count === 1 ? "bill" : "bills"}`;
+}
+
+/** The attendance page opens the roster of the lesson named in the URL. */
+export function attendanceLessonLink(base: string, lesson: DashboardLesson): string {
+  const query = new URLSearchParams({ lessonId: lesson.id, date: lesson.date, classId: lesson.classId });
+  return `${base}?${query.toString()}`;
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

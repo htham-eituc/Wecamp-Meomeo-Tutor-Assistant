@@ -9,10 +9,13 @@ export type DashboardStats = {
   unpaidAmount: number;
 };
 
+/** "completed" means the tutor confirmed the lesson. A scheduled lesson that has ended is not confirmed yet. */
 export type LessonStatus = "scheduled" | "completed" | "cancelled";
 
 export type DashboardLesson = {
   id: string;
+  /** Same id the attendance page uses, so the link can open this lesson's roster. */
+  classId: string;
   /** yyyy-mm-dd, local date. */
   date: string;
   /** HH:mm */
@@ -27,6 +30,10 @@ export type DashboardLesson = {
 export type UnpaidBill = {
   id: string;
   studentName: string;
+  /** The class the bill is for, so two bills for one student can be told apart. */
+  className: string;
+  /** Billing month, yyyy-mm. */
+  period: string;
   /** In VND. */
   amount: number;
   /** yyyy-mm-dd, local date. */
@@ -34,7 +41,12 @@ export type UnpaidBill = {
 };
 
 /** What a tutor sees for a lesson once the clock is taken into account. */
-export type LessonPhase = "upcoming" | "in-progress" | "completed" | "cancelled";
+export type LessonPhase =
+  | "upcoming"
+  | "in-progress"
+  | "awaiting-confirmation"
+  | "completed"
+  | "cancelled";
 
 export type DashboardLinks = {
   students: string;

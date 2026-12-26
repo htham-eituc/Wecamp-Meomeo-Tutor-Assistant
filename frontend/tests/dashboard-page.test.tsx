@@ -27,12 +27,13 @@ function renderPage() {
   );
 }
 
-it("puts Trends above the lessons and unpaid bills, each part in its own box", async () => {
+it("puts the lessons and unpaid bills above Trends, each part in its own box", async () => {
   renderPage();
   const trends = await screen.findByRole("heading", { name: "Trends" });
   const lessons = screen.getByRole("heading", { name: "Today's lessons" });
   const unpaid = screen.getByRole("heading", { name: "Unpaid bills" });
-  expect(trends.compareDocumentPosition(lessons) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(lessons.compareDocumentPosition(trends) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(unpaid.compareDocumentPosition(trends) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(lessons.closest(".pw-card")).not.toBeNull();
   expect(unpaid.closest(".pw-card")).not.toBeNull();
   expect(lessons.closest(".pw-card")).not.toBe(unpaid.closest(".pw-card"));
@@ -44,7 +45,8 @@ it("gives the lessons and bills boxes their shortcuts", async () => {
   renderPage();
   await screen.findByRole("heading", { name: "Trends" });
   expect(screen.getByRole("link", { name: "View calendar" }).getAttribute("href")).toBe("/tutor/calendar");
-  expect(screen.getByRole("link", { name: "View all" }).getAttribute("href")).toBe("/tutor/tuition?status=unpaid");
+  expect((await screen.findByRole("link", { name: "View all 5 bills" })).getAttribute("href")).toBe("/tutor/tuition?status=unpaid");
+  expect(screen.getByText("Showing 3 of 5")).toBeTruthy();
   const tuitionLinks = await screen.findAllByRole("link", { name: "View tuition" });
   expect(tuitionLinks.map((link) => link.getAttribute("href"))).toEqual(["/tutor/tuition", "/tutor/tuition"]);
 });

@@ -23,6 +23,8 @@ const HEIGHT = 208;
 const TOP = 28;
 const BOTTOM = 30;
 const SIDE = 4;
+/** Rough width of one character of the 12 px value label. */
+const CHAR_WIDTH = 7;
 
 export function BarChart({
   data,
@@ -39,6 +41,9 @@ export function BarChart({
   const max = maxValue(data.map((datum) => datum.value));
   const { starts, bandWidth } = bandLayout(data.length, width - SIDE * 2, 8);
   const tableFormat = formatTableValue ?? formatValue;
+  // A full amount like "18.400.000 ₫" is wider than a bar on a small screen. Then only the
+  // highlighted bar is labelled; every value stays in the table and in the bar's tooltip.
+  const labelsFit = data.every((datum) => formatValue(datum.value).length * CHAR_WIDTH <= bandWidth + 8);
 
   return (
     <figure className="chart" ref={ref}>
@@ -49,6 +54,7 @@ export function BarChart({
           const x = SIDE + starts[index];
           const y = HEIGHT - BOTTOM - height;
           const current = index === highlightIndex;
+          const isLast = index === data.length - 1;
           return (
             <g key={datum.label}>
               <rect
@@ -58,10 +64,19 @@ export function BarChart({
                 width={bandWidth}
                 height={height}
                 rx={3}
-              />
-              <text className="chart__text" x={x + bandWidth / 2} y={y - 6} textAnchor="middle">
-                {formatValue(datum.value)}
-              </text>
+              >
+                <title>{`${datum.label}: ${tableFormat(datum.value)}`}</title>
+              </rect>
+              {(labelsFit || current) && (
+                <text
+                  className="chart__text"
+                  x={labelsFit || !isLast ? x + bandWidth / 2 : x + bandWidth}
+                  y={y - 6}
+                  textAnchor={labelsFit || !isLast ? "middle" : "end"}
+                >
+                  {formatValue(datum.value)}
+                </text>
+              )}
               <text
                 className={current ? "chart__text" : "chart__text chart__text--muted"}
                 x={x + bandWidth / 2}

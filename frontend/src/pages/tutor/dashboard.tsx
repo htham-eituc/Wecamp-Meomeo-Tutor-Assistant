@@ -2,7 +2,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { EmptyState } from "../../components/common/empty-state";
 import { PageHeader } from "../../components/common/page-header";
-import { Badge, Button, Card, Icon, StatCard, StatusBadge } from "../../components/ui";
+import { Badge, Button, Card, StatCard, StatusBadge } from "../../components/ui";
 import {
   DASHBOARD_LINKS,
   getDashboardLessons,
@@ -10,14 +10,17 @@ import {
   getUnpaidBills,
 } from "../../features/dashboard/dashboard-service";
 import {
+  attendanceLessonLink,
   formatDueLabel,
   formatLaterLabel,
   formatPercent,
+  formatPeriod,
   isOverdue,
   lessonPhase,
   pickNextLesson,
   splitLessons,
   topUnpaidBills,
+  viewAllBillsLabel,
 } from "../../features/dashboard/logic";
 import { SectionBody } from "../../features/dashboard/section-body";
 import { TrendsSection } from "../../features/dashboard/trends-section";
@@ -78,12 +81,19 @@ function PhaseBadge({ lesson, now }: { lesson: DashboardLesson; now: Date }) {
   const phase = lessonPhase(lesson, now);
   if (phase === "in-progress") {
     return (
-      <Badge tone="accent" icon="clock">
+      <Badge tone="success" icon="clock">
         In progress
       </Badge>
     );
   }
-  return <StatusBadge status={phase === "upcoming" ? "scheduled" : phase} />;
+  if (phase === "awaiting-confirmation") {
+    return (
+      <Badge tone="warning" icon="alert">
+        Awaiting confirmation
+      </Badge>
+    );
+  }
+  return <StatusBadge status={phase} />;
 }
 
 function Lessons() {
@@ -118,7 +128,10 @@ function Lessons() {
               ) : (
                 <ul className="dash-list">
                   {today.map((lesson) => (
-                    <li key={lesson.id} className="dash-row">
+                    <li
+                      key={lesson.id}
+                      className={`dash-row${lessonPhase(lesson, now) === "cancelled" ? " dash-row--cancelled" : ""}`}
+                    >
                       <div className="dash-row__main">
                         <span className="dash-row__title">{lesson.className}</span>
                         <span className="dash-row__meta">
@@ -137,7 +150,7 @@ function Lessons() {
                             size="sm"
                             icon="check"
                             aria-label={`Take attendance for ${lesson.className} at ${lesson.startTime}`}
-                            onClick={() => navigate(DASHBOARD_LINKS.attendance)}
+                            onClick={() => navigate(attendanceLessonLink(DASHBOARD_LINKS.attendance, lesson))}
                           >
                             Take attendance
                           </Button>
@@ -183,9 +196,6 @@ function UnpaidBills() {
         <h2 id="dash-unpaid-title" className="dash-section__title">
           Unpaid bills
         </h2>
-        <Link className="dash-link" to={DASHBOARD_LINKS.unpaidTuition}>
-          View all
-        </Link>
       </div>
       <SectionBody<UnpaidBill[]>
         name="unpaid bills"
@@ -194,22 +204,41 @@ function UnpaidBills() {
         isEmpty={(bills) => bills.length === 0}
         empty={<EmptyState title="No unpaid bills" body="Every bill is paid." />}
       >
-        {(bills) => (
-          <ul className="dash-list">
-            {topUnpaidBills(bills, now).map((bill) => (
-              <li key={bill.id} className="dash-row">
-                <div className="dash-row__main">
-                  <span className="dash-row__title">{bill.studentName}</span>
-                  <span className="dash-row__meta">
-                    {isOverdue(bill.dueDate, now) && <Icon name="alert" size={14} />}
-                    {formatDueLabel(bill.dueDate, now)}
-                  </span>
-                </div>
-                <span className="dash-row__amount pw-num">{formatVND(bill.amount)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        {(bills) => {
+          const shown = topUnpaidBills(bills, now);
+          return (
+            <>
+              <ul className="dash-list">
+                {shown.map((bill) => (
+                  <li key={bill.id} className="dash-row">
+                    <div className="dash-row__main">
+                      <span className="dash-row__title">{bill.studentName}</span>
+                      <span className="dash-row__meta">
+                        {bill.className} · {formatPeriod(bill.period)}
+                      </span>
+                      {isOverdue(bill.dueDate, now) ? (
+                        <Badge tone="danger" icon="alert">
+                          {formatDueLabel(bill.dueDate, now)}
+                        </Badge>
+                      ) : (
+                        <span className="dash-row__meta">{formatDueLabel(bill.dueDate, now)}</span>
+                      )}
+                    </div>
+                    <span className="dash-row__amount pw-num">{formatVND(bill.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="dash-section__foot">
+                <span className="dash-row__meta">
+                  Showing {shown.length} of {bills.length}
+                </span>
+                <Link className="dash-link" to={DASHBOARD_LINKS.unpaidTuition}>
+                  {viewAllBillsLabel(bills.length)}
+                </Link>
+              </div>
+            </>
+          );
+        }}
       </SectionBody>
     </Card>
   );
@@ -224,11 +253,11 @@ export function DashboardPage() {
         actions={<span className="dash-date">{formatDMY(new Date())}</span>}
       />
       <Metrics />
-      <TrendsSection />
       <div className="dash-columns">
         <Lessons />
         <UnpaidBills />
       </div>
+      <TrendsSection />
     </>
   );
 }

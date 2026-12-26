@@ -4,9 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
 import { BarChart } from "../src/features/dashboard/charts/bar-chart";
-import { shortVnd } from "../src/features/dashboard/charts/chart-math";
 import { StackedBar } from "../src/features/dashboard/charts/stacked-bar";
 import { mockTrends } from "../src/features/dashboard/fixtures";
+import { formatVND } from "../src/lib/format";
 
 afterEach(cleanup);
 
@@ -21,26 +21,30 @@ it("the table alternative shows the same numbers as the bar labels", async () =>
     <BarChart
       data={data}
       highlightIndex={2}
-      formatValue={shortVnd}
-      ariaLabel="Billed revenue rose from 14.2M to 18.5M over 3 months"
+      formatValue={formatVND}
+      ariaLabel="Billed revenue rose from 14.200.000 ₫ to 18.500.000 ₫ over 3 months"
       caption="Billed revenue by month"
       labelHeader="Month"
       valueHeader="Billed"
     />,
   );
-  const chart = screen.getByRole("img", { name: "Billed revenue rose from 14.2M to 18.5M over 3 months" });
+  const chart = screen.getByRole("img", { name: "Billed revenue rose from 14.200.000 ₫ to 18.500.000 ₫ over 3 months" });
   const labels = Array.from(chart.querySelectorAll("text")).map((node) => node.textContent);
   for (const datum of data) {
-    expect(labels).toContain(shortVnd(datum.value));
     expect(labels).toContain(datum.label);
   }
+  // The highlighted bar always shows its full amount; the others do when they fit.
+  expect(labels).toContain(formatVND(18_500_000));
+  // Every bar has the exact amount as a tooltip.
+  const tips = Array.from(chart.querySelectorAll("title")).map((node) => node.textContent);
+  expect(tips).toEqual(data.map((datum) => `${datum.label}: ${formatVND(datum.value)}`));
 
   const toggle = screen.getByText("View as table");
   await userEvent.click(toggle);
   const table = screen.getByRole("table", { name: "Billed revenue by month" });
   const rows = within(table).getAllByRole("row").slice(1);
   expect(rows.map((row) => within(row).getByRole("rowheader").textContent)).toEqual(["Oct", "Nov", "Dec"]);
-  expect(rows.map((row) => within(row).getByRole("cell").textContent)).toEqual(["14.2M", "16.9M", "18.5M"]);
+  expect(rows.map((row) => within(row).getByRole("cell").textContent)).toEqual(data.map((datum) => formatVND(datum.value)));
   expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Month", "Billed"]);
 });
 
@@ -52,7 +56,7 @@ it("the payment status bar names each segment with its amount and a total, in te
         { label: "Unpaid", value: 3_450_000, look: "light" },
         { label: "Overdue", value: 2_800_000, look: "hatch" },
       ]}
-      formatValue={shortVnd}
+      formatValue={formatVND}
       totalLabel="Total billed"
       ariaLabel="Payment status this month"
       caption="Billed tuition by payment status"
@@ -60,10 +64,10 @@ it("the payment status bar names each segment with its amount and a total, in te
     />,
   );
   const text = document.querySelector(".chart__legend")!.textContent!;
-  expect(text).toContain("Paid 12.2M");
-  expect(text).toContain("Unpaid 3.5M");
-  expect(text).toContain("Overdue 2.8M");
-  expect(document.querySelector(".chart__total")!.textContent).toContain("18.4M");
+  expect(text).toContain(`Paid ${formatVND(12_150_000)}`);
+  expect(text).toContain(`Unpaid ${formatVND(3_450_000)}`);
+  expect(text).toContain(`Overdue ${formatVND(2_800_000)}`);
+  expect(document.querySelector(".chart__total")!.textContent).toContain(formatVND(18_400_000));
   await userEvent.click(screen.getByText("View as table"));
   const rows = within(screen.getByRole("table")).getAllByRole("row");
   expect(rows).toHaveLength(5);
@@ -88,7 +92,7 @@ it("the dashboard trends section shows revenue and payment status, each with its
       <TrendsSection />
     </MemoryRouter>,
   );
-  expect(await screen.findByRole("img", { name: /Billed revenue rose from 14\.2M to 18\.4M over 6 months/ })).toBeTruthy();
+  expect(await screen.findByRole("img", { name: /Billed revenue rose from 14\.200\.000 ₫ to 18\.400\.000 ₫ over 6 months/ })).toBeTruthy();
   expect(await screen.findByRole("img", { name: /Payment status this month/ })).toBeTruthy();
   expect(screen.getAllByRole("link", { name: "View tuition" })).toHaveLength(2);
   expect(screen.queryByText(/attendance/i)).toBeNull();
