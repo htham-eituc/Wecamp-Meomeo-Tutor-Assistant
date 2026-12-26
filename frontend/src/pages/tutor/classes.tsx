@@ -6,6 +6,7 @@ import { PageHeader } from "../../components/common/page-header";
 import { Badge, type BadgeTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
+import { ClassChatLink } from "../../features/messaging/class-chat-link";
 import { ConfirmDialog, Dialog } from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
 import { Menu } from "../../components/ui/menu";
@@ -448,6 +449,9 @@ export function ClassesPage() {
                         Open
                       </span>
                     ))}
+                </div>
+                <div className="msg-class-link-row">
+                  <ClassChatLink classId={cls.id} />
                 </div>
               </Card>
             );
