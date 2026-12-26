@@ -9,7 +9,7 @@ type Db = Prisma.TransactionClient;
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const classInclude = {
-  tutor: { select: { fullName: true } },
+  tutor: { select: { fullName: true, avatarPath: true } },
   recurringSchedules: { where: { isActive: true }, orderBy: { weekday: "asc" } },
 } satisfies Prisma.ClassInclude;
 
@@ -80,6 +80,7 @@ export function serializeStudentClass(cls: ClassRow, enrollmentCount: number, mi
     // The code is only shown to people who already have it or are enrolled.
     publicCode: mine ? cls.publicCode : null,
     tutorName: cls.tutor.fullName,
+    tutorAvatarPath: cls.tutor.avatarPath,
     scheduleSummary: summarizeSchedule(cls.classType, cls.recurringSchedules),
     enrollment: mine
       ? { id: mine.id, startsOn: isoDate(mine.startsOn), endsOn: mine.endsOn ? isoDate(mine.endsOn) : null }

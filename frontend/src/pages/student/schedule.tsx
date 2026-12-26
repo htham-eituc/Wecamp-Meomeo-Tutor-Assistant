@@ -292,7 +292,7 @@ export function StudentSchedulePage() {
             <dl className="student-detail__list">
               <dt>Tutor</dt>
               <dd className="student-detail__tutor">
-                <Avatar name={selectedSession.tutorName} size="sm" />
+                <Avatar avatarPath={selectedSession.tutorAvatarPath} name={selectedSession.tutorName} size="sm" />
                 <span>{selectedSession.tutorName}</span>
               </dd>
               {selectedSession.topic && (

@@ -19,6 +19,7 @@ import { CalendarPage } from "../pages/tutor/calendar";
 import { ClassesPage } from "../pages/tutor/classes";
 import { DashboardPage } from "../pages/tutor/dashboard";
 import { MessagesPage } from "../pages/tutor/messages";
+import { ProfilePage } from "../pages/tutor/profile";
 import { SettingsPage } from "../pages/tutor/settings";
 import { StudentsPage } from "../pages/tutor/students";
 import { TuitionPage } from "../pages/tutor/tuition";
@@ -55,6 +56,7 @@ export function AppRoutes() {
         <Route path="attendance" element={<AttendancePage />} />
         <Route path="tuition" element={<TuitionPage />} />
         <Route path="messages" element={<MessagesPage />} />
+        <Route path="profile" element={<ProfilePage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="playground" element={<UiPlaygroundPage />} />
         <Route path="status" element={<StatusPage />} />
@@ -66,6 +68,7 @@ export function AppRoutes() {
         <Route index element={<Navigate to="schedule" replace />} />
         <Route path="classes" element={<StudentClassesPage />} />
         <Route path="schedule" element={<StudentSchedulePage />} />
+        <Route path="profile" element={<ProfilePage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="balance" element={<StudentBalancePage />} />
       </Route>

@@ -8,7 +8,6 @@ import type { NavItem } from "./nav-items";
 type SidebarProps = {
   items: NavItem[];
   brandTo?: string;
-  settingsTo?: string;
   isOpen: boolean;
   onClose: () => void;
 };
@@ -16,7 +15,6 @@ type SidebarProps = {
 export function Sidebar({
   items,
   brandTo = "/tutor/dashboard",
-  settingsTo,
   isOpen,
   onClose,
 }: SidebarProps) {
@@ -48,20 +46,6 @@ export function Sidebar({
               </li>
             ))}
           </ul>
-          {settingsTo && (
-            <div className="pw-nav__footer">
-              <NavLink
-                to={settingsTo}
-                className={({ isActive }) =>
-                  cx("pw-nav__item", isActive && "is-active")
-                }
-                onClick={onClose}
-              >
-                <Icon name="settings" size={20} />
-                <span className="pw-nav__label">Settings</span>
-              </NavLink>
-            </div>
-          )}
         </nav>
       </aside>
     </>

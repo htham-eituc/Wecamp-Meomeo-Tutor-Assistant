@@ -9,7 +9,7 @@
 
 ## Trust boundary
 
-Credentials go directly from the browser to Supabase Auth. Supabase manages hashing, tokens, persistence, refresh and logout. Backend `GET /api/me` verifies the Bearer token using `auth.getUser(token)`, rejects anonymous/unconfirmed email identities, and creates the application profile after verification. It returns `{ profile: { id, fullName, role } }` (existing profiles may include additional application fields). Responses are not cached.
+Credentials go directly from the browser to Supabase Auth. Supabase manages hashing, tokens, persistence, refresh and logout. Backend `GET /api/me` verifies the Bearer token using `auth.getUser(token)`, rejects anonymous/unconfirmed email identities, and creates the application profile after verification. It returns `{ profile: { id, fullName, role, avatarPath, bio, credentialSummary, timeZone } }`. Owners edit the editable fields through `PATCH /api/me`; role and id are never editable. Responses are not cached.
 
 Registration metadata supplies only the initial full name and chosen account type. Both Tutor and Student are public self-registration roles. After creation, `app_users.role` is authoritative; metadata changes do not update it. Unique ID plus atomic upsert with an empty update makes concurrent/repeated bootstrap requests idempotent. The existing database trigger also prevents role changes. Student identity creation does not create tutor-owned student roster records or invitation links.
 

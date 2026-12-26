@@ -9,7 +9,7 @@ type Participant = {
   makeUpForParticipantId: string | null;
   billabilityOverride: boolean | null;
   unitRateSnapshot: string | null;
-  enrollment: { student: { id: string; fullName: string } };
+  enrollment: { student: { id: string; fullName: string; access?: { user: { avatarPath: string | null } }[] } };
   makeUpFor?: { lessonSessionId: string; lessonSession: { startsAt: string } } | null;
 };
 export type SavedLesson = {
@@ -46,7 +46,7 @@ export function toCalendarLesson(item: SavedLesson): Lesson {
     subject: item.class.name,
     status: item.status === "CANCELLED" ? "cancelled" : item.status === "COMPLETED" ? "completed" : makeup ? "makeup" : "scheduled",
     seriesId: item.seriesId ?? item.recurringScheduleId ?? undefined,
-    students: names, participants: item.participants.map(p => ({ id: p.id, studentName: p.enrollment.student.fullName })),
+    students: names, participants: item.participants.map(p => ({ id: p.id, studentName: p.enrollment.student.fullName, avatarPath: p.enrollment.student.access?.[0]?.user.avatarPath ?? null })),
     absentStudents: item.participants.filter(p => p.attendanceStatus === "ABSENT").map(p => p.enrollment.student.fullName),
     presentStudents: item.participants.filter(p => p.attendanceStatus === "PRESENT").map(p => p.enrollment.student.fullName),
     originalId: makeup?.makeUpFor?.lessonSessionId,

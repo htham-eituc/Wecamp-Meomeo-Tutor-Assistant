@@ -128,6 +128,9 @@
 .pw-avatar--sm { width: 28px; height: 28px; font-size: 12px; }
 .pw-avatar--md { width: 36px; height: 36px; font-size: 13px; }
 .pw-avatar--lg { width: 48px; height: 48px; font-size: 16px; }
+.pw-avatar--xl { width: 96px; height: 96px; font-size: 30px; }
+.pw-avatar { overflow: hidden; }
+.pw-avatar__img { width: 100%; height: 100%; object-fit: cover; }
 
 /* ---------- SegmentedControl ---------- */
 .pw-seg { display: inline-flex; gap: 2px; padding: 4px; background: var(--surface-sunken); border-radius: var(--radius-md); }

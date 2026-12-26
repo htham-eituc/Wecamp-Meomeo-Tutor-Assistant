@@ -5,6 +5,7 @@ import { ServiceError } from "./service-error.js";
 import { hasContactPhone, parseStudentInput, PHONE_REQUIRED, type StudentFields } from "./student-validation.js";
 
 const withLinks = {
+  access: { where: { accessType: "SELF" }, take: 1, select: { user: { select: { avatarPath: true } } } },
   _count: { select: { access: true } },
   // Sending a new link revokes this row, so one that is left still waits for the tutor.
   invitations: {
@@ -22,6 +23,7 @@ export function serializeStudent(student: StudentRow) {
   return {
     id: student.id,
     fullName: student.fullName,
+    avatarPath: student.access[0]?.user.avatarPath ?? null,
     phone: student.phone,
     email: student.email,
     parentName: student.parentName,

@@ -15,7 +15,7 @@ import { Switch } from "../../components/ui/switch";
 import { TextField } from "../../components/ui/text-field";
 import { ClassCodeDialog } from "../../features/classes/class-code-dialog";
 import { formatVND } from "../../lib/format";
-import { getPublicUrl, uploadFile, getAcceptString, getMaxSizeMB } from "../../services/storage-service";
+import { deleteFile, getImageSources, getPublicUrl, uploadFile, getAcceptString, getMaxSizeMB } from "../../services/storage-service";
 import {
   ALLOWED_POLICIES,
   CLASS_TYPE_LABELS,
@@ -98,6 +98,21 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const pendingCovers = useRef(new Set<string>());
+  const coverGeneration = useRef(0);
+
+  function discardCovers() {
+    const paths = [...pendingCovers.current];
+    pendingCovers.current.clear();
+    void Promise.allSettled(paths.map((path) => deleteFile("class-covers", path)));
+  }
+
+  useEffect(() => () => {
+    coverGeneration.current++;
+    const paths = [...pendingCovers.current];
+    pendingCovers.current.clear();
+    void Promise.allSettled(paths.map((path) => deleteFile("class-covers", path)));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -162,6 +177,8 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
   }
 
   function closeForm() {
+    coverGeneration.current++;
+    discardCovers();
     setShowCreate(false);
     setEditingClass(null);
   }
@@ -225,6 +242,10 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
           selfEnrollmentEnabled: form.selfEnrollmentEnabled,
         });
       }
+      if (form.coverImagePath) pendingCovers.current.delete(form.coverImagePath);
+      if (editingClass?.coverImagePath && editingClass.coverImagePath !== form.coverImagePath) {
+        void deleteFile("class-covers", editingClass.coverImagePath).catch(() => {});
+      }
       closeForm();
       await load();
     } catch (err: unknown) {
@@ -253,6 +274,15 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
     }
   }
 
+  async function handleRestore(cls: ClassItem) {
+    try {
+      await updateClass(cls.id, { status: "DRAFT" });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Restore failed.");
+    }
+  }
+
   async function handleArchive() {
     if (!archiveTarget) return;
     try {
@@ -268,6 +298,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
   const [uploadingCover, setUploadingCover] = useState(false);
 
   async function handleCoverUpload(file: File) {
+    const generation = coverGeneration.current;
     setUploadingCover(true);
     setFormErrors((prev) => {
       if (!prev._form) return prev;
@@ -277,6 +308,11 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
     });
     try {
       const { path, publicUrl } = await uploadFile("class-covers", file);
+      if (generation !== coverGeneration.current) {
+        void deleteFile("class-covers", path).catch(() => {});
+        return;
+      }
+      pendingCovers.current.add(path);
       setForm((p) => ({ ...p, coverImagePath: path, coverPreview: publicUrl }));
     } catch (err) {
       setFormErrors((prev) => ({ ...prev, _form: err instanceof Error ? err.message : "Upload failed." }));
@@ -288,6 +324,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
   function handleCoverImgError(e: SyntheticEvent<HTMLImageElement>) {
     if (e.currentTarget.dataset.fallbackApplied) return;
     e.currentTarget.dataset.fallbackApplied = "true";
+    e.currentTarget.removeAttribute("srcset");
     e.currentTarget.src = defaultCover;
   }
 
@@ -318,6 +355,9 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
         : []),
       ...(cls.status === "PUBLISHED" || cls.status === "COMPLETED"
         ? [{ divider: true }, { label: "Archive", icon: "archive" as const, tone: "danger" as const, onSelect: () => setArchiveTarget(cls) }]
+        : []),
+      ...(cls.status === "ARCHIVED"
+        ? [{ label: "Restore as draft", icon: "repeat" as const, onSelect: () => handleRestore(cls) }]
         : []),
     ];
     return <Menu items={items} />;
@@ -389,9 +429,12 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
               <Card key={cls.id} padding="none" className="class-card">
                 <div className="class-card__cover">
                   <img
-                    src={cls.coverImagePath ? getPublicUrl("class-covers", cls.coverImagePath) : defaultCover}
+                    {...(cls.coverImagePath ? getImageSources("class-covers", cls.coverImagePath) : { src: defaultCover })}
+                    sizes="(max-width: 640px) 100vw, 640px"
                     alt=""
                     className="class-card__cover-img"
+                    loading="lazy"
+                    decoding="async"
                     onError={handleCoverImgError}
                   />
                   <div className="class-card__status">
@@ -599,7 +642,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
       <ConfirmDialog
         open={!!archiveTarget}
         title="Archive class"
-        body={`Archive "${archiveTarget?.name}"? Archived classes can no longer be edited.`}
+        body={`Archive "${archiveTarget?.name}"? Archived classes cannot be edited, but you can restore one as a draft later.`}
         confirmLabel="Archive"
         tone="danger"
         onConfirm={handleArchive}

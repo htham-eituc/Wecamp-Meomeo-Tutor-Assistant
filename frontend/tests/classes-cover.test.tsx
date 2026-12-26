@@ -18,6 +18,8 @@ vi.mock("../src/services/class-service", async (importOriginal) => ({
 vi.mock("../src/services/storage-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/services/storage-service")>()),
   uploadFile: vi.fn(),
+  deleteFile: vi.fn().mockResolvedValue(undefined),
+  getImageSources: vi.fn((bucket: string, path: string) => ({ src: `https://cdn.example.test/${bucket}/${path}` })),
   getPublicUrl: vi.fn((bucket: string, path: string) => `https://cdn.example.test/${bucket}/${path}`),
 }));
 
@@ -188,5 +190,26 @@ describe("ClassesPage cover image", () => {
     expect(screen.getByText("/ hour")).toBeTruthy();
     expect(document.querySelector(".class-card__cover .class-card__status")).toBeTruthy();
     expect(document.querySelector(".class-card__body .class-card__subject-tag")).toBeTruthy();
+  });
+
+  it("offers an archived class a way back and restores it as a draft", async () => {
+    vi.mocked(classService.fetchClasses).mockResolvedValue([
+      { ...BASE_CLASS, id: "cls-old", name: "Retired Class", status: "ARCHIVED", archivedAt: "2026-06-01T00:00:00.000Z" },
+    ]);
+    vi.mocked(classService.updateClass).mockResolvedValue({ ...BASE_CLASS, id: "cls-old", status: "DRAFT" });
+
+    render(<ClassesPage />);
+    await screen.findByText("Retired Class");
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Actions" }));
+
+    // Editing stays shut while the class is archived; only the way back is open.
+    expect((screen.getByRole("menuitem", { name: "Edit" }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByRole("menuitem", { name: "Restore as draft" }));
+
+    await waitFor(() => {
+      expect(classService.updateClass).toHaveBeenCalledWith("cls-old", { status: "DRAFT" });
+    });
   });
 });

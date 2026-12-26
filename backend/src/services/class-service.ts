@@ -144,7 +144,14 @@ async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, c
   const include = { pricingTerms: defaultPriceTerms(day) };
   const existing = await tx.class.findFirst({ where: { id: classId, tutorId }, include });
   if (!existing) throw new ClassError(404, "NOT_FOUND", "Class not found.");
-  if (existing.status === ClassStatus.ARCHIVED) throw new ClassError(409, "INVALID_STATE", "Archived classes cannot be edited.");
+  // An archived class accepts one change only: being restored. Everything else
+  // waits until it is back, so a stale form cannot quietly edit a closed class.
+  if (existing.status === ClassStatus.ARCHIVED) {
+    const onlyStatus = Object.keys(input).every(key => key === "status");
+    if (!onlyStatus || input.status === undefined) {
+      throw new ClassError(409, "INVALID_STATE", "Restore this class before editing it.");
+    }
+  }
 
   const fields: Record<string, string> = {};
   const data: Record<string, unknown> = {};
@@ -245,7 +252,8 @@ function validateStatusTransition(current: ClassStatus, target: ClassStatus, dat
     DRAFT: [ClassStatus.PUBLISHED],
     PUBLISHED: [ClassStatus.DRAFT, ClassStatus.ARCHIVED],
     COMPLETED: [ClassStatus.ARCHIVED],
-    ARCHIVED: [],
+    // Restoring returns the class as a draft, or straight back to published.
+    ARCHIVED: [ClassStatus.DRAFT, ClassStatus.PUBLISHED],
   };
 
   if (!allowed[current].includes(target)) {
@@ -255,6 +263,8 @@ function validateStatusTransition(current: ClassStatus, target: ClassStatus, dat
   data.status = target;
   if (target === ClassStatus.PUBLISHED) data.publishedAt = new Date();
   if (target === ClassStatus.ARCHIVED) data.archivedAt = new Date();
+  // Leaving the archive clears the stamp, so nothing still reads as archived.
+  else data.archivedAt = null;
 }
 
 export async function archiveClass(tutorId: string, classId: string) {
