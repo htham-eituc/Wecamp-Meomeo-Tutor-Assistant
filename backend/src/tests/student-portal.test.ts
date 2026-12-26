@@ -74,6 +74,22 @@ test("bill total already includes adjustments, and a payment settles it", () => 
   assert.deepEqual(summarizeBills([paid, unpaid]), { total: 2_000_000, paid: 1_000_000, remaining: 1_000_000 });
 });
 
+test("bill lines follow the lesson dates even when they were created together", () => {
+  const createdAt = new Date("2026-12-31T03:00:00Z");
+  const line = (id: string, startsAt: string) => ({
+    id, billId: "b1", enrollmentId: "e1", itemType: "SESSION" as const, lessonParticipantId: `p-${id}`, billingMonth: null,
+    description: "Lesson tuition", quantity: 1 as never, unitAmount: 200_000n, amount: 200_000n, voidedAt: null, createdAt,
+    lessonParticipant: { lessonSession: { startsAt: new Date(startsAt) } },
+  });
+  const view = toBillView({
+    id: "b1", enrollmentId: "e1", status: "ISSUED", periodStartsOn: new Date("2026-12-01"), periodEndsOn: new Date("2026-12-31"),
+    totalAmount: 600_000n, issuedAt: createdAt, note: null, voidedAt: null, voidReason: null, createdAt, updatedAt: createdAt,
+    enrollment: { classId: CLASS_ID, class: { name: "Toán 9" } }, adjustments: [], payment: null,
+    items: [line("c", "2026-12-22T12:30:00Z"), line("a", "2026-12-08T12:30:00Z"), line("b", "2026-12-15T12:30:00Z")],
+  });
+  assert.deepEqual(view.items.map((item) => item.date), ["2026-12-08", "2026-12-15", "2026-12-22"]);
+});
+
 /** Records every query so tests can check it is limited to the caller's own enrollments. */
 function recordingDb(enrolledClasses: string[] = [CLASS_ID]) {
   const calls: { model: string; args: { where?: Record<string, unknown> } }[] = [];

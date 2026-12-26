@@ -1,6 +1,6 @@
 import { StatusBadge, type StatusName } from "../../components/ui";
 import { formatDMY, parseISO } from "../../lib/date";
-import { formatVND } from "../../lib/format";
+import { formatQuantity, formatVND } from "../../lib/format";
 import type { BillStatusDto } from "./student-portal-api";
 import type { StudentBill } from "./student-portal-service";
 
@@ -40,7 +40,7 @@ export function BillCard({ bill }: { bill: StudentBill }) {
               <tr key={item.id}>
                 <td className="pw-num">{item.date ? day(item.date) : "-"}</td>
                 <td>{item.description}</td>
-                <td className="pw-table__num pw-num">{item.quantity}</td>
+                <td className="pw-table__num pw-num">{formatQuantity(item.quantity)}</td>
                 <td className="pw-table__num pw-num">{formatVND(item.unitAmount)}</td>
                 <td className="pw-table__num pw-num">{formatVND(item.amount)}</td>
               </tr>

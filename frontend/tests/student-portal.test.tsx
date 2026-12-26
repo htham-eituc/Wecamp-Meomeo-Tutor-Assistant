@@ -337,8 +337,8 @@ describe("Header breadcrumb", () => {
 describe("StudentBalancePage", () => {
   it("lists bills with paid and remaining amounts and the payment history", async () => {
     api.bills = {
-      items: [BILL, { ...BILL, id: "bill-2", classId: "cls-adv-cs", className: "Advanced CS 1-on-1", items: [{ id: "it-2", type: "SESSION", description: "1-on-1 lesson (1.5h)", date: "2026-12-06", quantity: 1.5, unitAmount: 300000, amount: 450000 }], adjustments: [], payment: null, total: 450000, paid: 0, remaining: 450000, status: "UNPAID" }],
-      summary: { total: 3450000, paid: 3000000, remaining: 450000 },
+      items: [BILL, { ...BILL, id: "bill-2", classId: "cls-adv-cs", className: "Advanced CS 1-on-1", items: [{ id: "it-2", type: "SESSION", description: "1-on-1 lesson (80 min)", date: "2026-12-06", quantity: 1.3333333333333333, unitAmount: 300000, amount: 400000 }], adjustments: [], payment: null, total: 400000, paid: 0, remaining: 400000, status: "UNPAID" }],
+      summary: { total: 3400000, paid: 3000000, remaining: 400000 },
       prepaid: [{ classId: "cls-adv-cs", className: "Advanced CS 1-on-1", sessionsLeft: 4 }],
     };
     render(
@@ -356,7 +356,9 @@ describe("StudentBalancePage", () => {
     const user = userEvent.setup();
     await user.selectOptions(screen.getByLabelText("Filter by class"), "cls-adv-cs");
     expect(screen.queryByText("Course fee")).toBeNull();
-    expect(screen.getByText("1-on-1 lesson (1.5h)")).toBeTruthy();
+    expect(screen.getByText("1-on-1 lesson (80 min)")).toBeTruthy();
+    // Hourly quantities are repeating decimals; only two places are shown.
+    expect(screen.getByRole("cell", { name: "1,33" })).toBeTruthy();
     expect(screen.getByText("No payments recorded yet.")).toBeTruthy();
   });
 

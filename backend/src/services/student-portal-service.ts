@@ -150,6 +150,10 @@ export type StudentBillView = {
   status: BillPaymentStatus;
 };
 
+function itemTime(item: BillRow["items"][number]): number {
+  return (item.lessonParticipant?.lessonSession.startsAt ?? item.billingMonth ?? item.createdAt).getTime();
+}
+
 /**
  * `totalAmount` already includes the adjustments, and a payment always covers the full bill
  * (docs/database-schema.md, enforced by database triggers).
@@ -165,7 +169,8 @@ export function toBillView(bill: BillRow): StudentBillView {
     periodEndsOn: isoDate(bill.periodEndsOn),
     issuedAt: bill.issuedAt.toISOString(),
     note: bill.note,
-    items: bill.items.map((item) => {
+    // Items of one bill are created together, so createdAt cannot order lessons: use their dates.
+    items: [...bill.items].sort((a, b) => itemTime(a) - itemTime(b)).map((item) => {
       const lessonStart = item.lessonParticipant?.lessonSession.startsAt;
       return {
         id: item.id,
