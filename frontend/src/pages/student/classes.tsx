@@ -230,7 +230,7 @@ export function StudentClassesPage() {
                       {cls.subject && <span className="class-card__subject-tag">{cls.subject}</span>}
                       {cls.description && <p className="class-card__desc">{cls.description}</p>}
                       <div className="class-card__tutor">
-                        <Avatar name={cls.tutorName} size="sm" />
+                        <Avatar avatarPath={cls.tutorAvatarPath} name={cls.tutorName} size="sm" />
                         <span className="class-card__tutor-name">{cls.tutorName}</span>
                       </div>
                     </div>

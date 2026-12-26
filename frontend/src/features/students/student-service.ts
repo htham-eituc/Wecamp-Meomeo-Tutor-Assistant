@@ -17,6 +17,7 @@ export type Student = StudentInput & {
   status: StudentStatus;
   /** The student has connected an account to this profile. */
   linked: boolean;
+  avatarPath?: string | null;
   /** What the student asked to fix on their invitation, until the tutor sends a new link. */
   correctionNote: string | null;
 };

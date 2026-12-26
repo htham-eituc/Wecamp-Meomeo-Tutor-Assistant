@@ -70,7 +70,7 @@ const columns: TableColumn<Student>[] = [
     strong: true,
     render: (student) => (
       <span style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
-        <Avatar name={student.fullName} size="sm" />
+        <Avatar avatarPath={student.avatarPath} name={student.fullName} size="sm" />
         {student.fullName}
         <StudentBadges student={student} />
       </span>
@@ -91,7 +91,7 @@ const narrowColumns: TableColumn<Student>[] = [
     render: (student) => (
       <span style={{ display: "grid", gap: "var(--space-1)" }}>
         <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-2)" }}>
-          <Avatar name={student.fullName} size="sm" />
+          <Avatar avatarPath={student.avatarPath} name={student.fullName} size="sm" />
           {student.fullName}
           <StudentBadges student={student} />
         </span>

@@ -47,7 +47,7 @@ export function Header({ onMenuClick, userName = "Tutor" }: HeaderProps) {
           aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
           onClick={toggleTheme}
         />
-        <Avatar name={profile?.fullName ?? userName} size="sm" />
+        <Avatar avatarPath={profile?.avatarPath} name={profile?.fullName ?? userName} size="sm" />
         {error && <span role="alert">{error}</span>}
         <Button variant="ghost" loading={busy} onClick={() => {
           setBusy(true); setError("");

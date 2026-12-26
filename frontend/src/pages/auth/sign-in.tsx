@@ -69,7 +69,7 @@ function SignInForm({ register }: { register: boolean }) {
   }
   if (profile && !register && !switchingAccount && !formStarted && !error && !authenticatedUserId) return <section className="auth-account" aria-labelledby="account-name">
     <div className="auth-account__identity">
-      {typeof avatarUrl === "string" && avatarUrl.startsWith("https://") && !avatarFailed
+      {profile.avatarPath ? <Avatar avatarPath={profile.avatarPath} name={profile.fullName} size="xl" className="auth-account__avatar" /> : typeof avatarUrl === "string" && avatarUrl.startsWith("https://") && !avatarFailed
         ? <img className="auth-account__avatar" src={avatarUrl} alt={profile.fullName} referrerPolicy="no-referrer" onError={() => setAvatarFailed(true)} />
         : <Avatar name={profile.fullName} className="auth-account__avatar" />}
       <h1 id="account-name" className="heading">{profile.fullName}</h1>

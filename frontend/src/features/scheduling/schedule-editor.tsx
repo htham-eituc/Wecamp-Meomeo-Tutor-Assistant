@@ -115,7 +115,7 @@ export function ScheduleEditor({ mode, date, time, original, lessons, classes = 
             <div className="pw-radios">
               {eligibleStudents.map((student) => <Card key={student} padding="sm"
                 tone={draft.students.includes(student) ? "sunken" : "default"} className="pw-stat__top">
-                <div className="pw-table__session"><Avatar name={student} size="sm" /><strong>{student}</strong></div>
+                <div className="pw-table__session"><Avatar avatarPath={original?.participants?.filter((p) => p.studentName === student).length === 1 ? original.participants.find((p) => p.studentName === student)?.avatarPath : null} name={student} size="sm" /><strong>{student}</strong></div>
                 <div className="pw-table__session">
                   <StatusBadge status="absent" />
                   <Checkbox label={draft.students.includes(student) ? "Selected" : "Select"} aria-label={student}

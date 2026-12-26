@@ -119,7 +119,7 @@ export function ClassDetailDialog({
         <dl className="student-detail__list">
           <dt>Tutor</dt>
           <dd className="student-detail__tutor">
-            <Avatar name={item.tutorName} size="sm" />
+            <Avatar avatarPath={item.tutorAvatarPath} name={item.tutorName} size="sm" />
             <span>{item.tutorName}</span>
           </dd>
           <dt>Schedule</dt>
