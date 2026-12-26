@@ -14,7 +14,6 @@ export function TutorLayout() {
     <div className="app-layout">
       <Sidebar
         items={tutorNavItems}
-        settingsTo="/tutor/settings"
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
       />

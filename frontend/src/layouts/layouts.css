@@ -37,6 +37,22 @@
   margin-left: auto;
 }
 
+/* The avatar is a control now, so it needs its own hit area and focus ring. */
+.layout-header__account-button {
+  display: inline-flex;
+  /* 36px picture plus this padding gives a 44px target on a phone. */
+  padding: 4px;
+  border: 0;
+  background: none;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.layout-header__account-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .layout-header .layout-header__menu {
   display: none;
 }
