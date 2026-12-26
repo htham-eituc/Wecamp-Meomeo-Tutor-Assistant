@@ -21,7 +21,7 @@ type BillPayload = { id: string; issuedAt: string; periodStartsOn: string; perio
   payment: { method: PaymentMethod; paidAt: string; amount: string; note: string | null } | null };
 type Summary = { totalBilled: string; paymentsRecorded: string; outstanding: string };
 export type LedgerReason = "OPENING_BALANCE" | "MANUAL_CREDIT" | "MANUAL_ADJUSTMENT";
-type Ledger = { credited: number; used: number; remaining: number; entries: {
+export type Ledger = { credited: number; used: number; remaining: number; entries: {
   id: string; createdAt: string; reason: LedgerReason | "LESSON_CONSUMPTION" | "REVERSAL"; deltaSessions: number; description: string | null;
 }[] };
 

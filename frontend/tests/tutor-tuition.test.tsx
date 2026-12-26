@@ -25,6 +25,7 @@ const initialBill = {
 };
 let bill = { ...initialBill };
 let remaining = 0;
+let ledgerEntries: { id: string; createdAt: string; reason: string; deltaSessions: number; description: string }[] = [];
 let issued = false;
 let previewFails = false;
 let pendingDetail: Promise<void> | undefined;
@@ -32,6 +33,7 @@ let pendingDetail: Promise<void> | undefined;
 beforeEach(() => {
   bill = { ...initialBill };
   remaining = 0;
+  ledgerEntries = [];
   issued = false;
   previewFails = false;
   pendingDetail = undefined;
@@ -70,9 +72,13 @@ beforeEach(() => {
       return bill;
     }
     if (resource.endsWith("/prepaid")) {
-      if (init?.method === "POST") remaining = (body as { deltaSessions: number }).deltaSessions;
-      return { entries: remaining ? [{ id: "ledger", createdAt: "2024-02-15T10:00:00Z", reason: "OPENING_BALANCE", deltaSessions: remaining, description: null }] : [],
-        credited: remaining, used: 0, remaining };
+      if (init?.method === "POST") {
+        const entry = body as { reason: string; deltaSessions: number; description: string };
+        remaining += entry.deltaSessions;
+        ledgerEntries = [{ id: String(ledgerEntries.length), createdAt: "2024-02-15T10:00:00Z", ...entry }, ...ledgerEntries];
+      }
+      const credited = ledgerEntries.filter(({ reason }) => reason !== "MANUAL_ADJUSTMENT").reduce((sum, { deltaSessions }) => sum + deltaSessions, 0);
+      return { entries: ledgerEntries, credited, used: 0, remaining };
     }
     throw new Error("Unexpected API request " + path);
   });
@@ -95,6 +101,12 @@ async function openGenerate() {
 async function openBill() {
   fireEvent.click(await screen.findByRole("button", { name: /View BILL-01234567/ }));
   return within(await screen.findByRole("dialog", { name: "BILL-01234567" }));
+}
+
+async function openPrepaid() {
+  fireEvent.click(screen.getByRole("tab", { name: "Prepaid sessions" }));
+  fireEvent.click(await screen.findByRole("button", { name: /View prepaid details for Minh An/ }));
+  return within(screen.getByRole("dialog", { name: "Prepaid details" }));
 }
 
 it("sends a preview revision and signed adjustment and reloads issued bills", async () => {
@@ -171,14 +183,12 @@ it("blocks issuing a preview with pending attendance and links to Attendance", a
 
 it("records the opening prepaid balance for the selected enrollment", async () => {
   renderTuition();
-  fireEvent.click(screen.getByRole("tab", { name: "Prepaid sessions" }));
-  await screen.findByText("No prepaid sessions left");
-  fireEvent.click(screen.getByRole("button", { name: "Record opening balance" }));
-  const dialog = within(screen.getByRole("dialog", { name: "Add prepaid ledger entry" }));
+  const dialog = await openPrepaid();
+  fireEvent.click(await dialog.findByRole("button", { name: "Record opening balance" }));
   fireEvent.change(dialog.getByLabelText("Sessions"), { target: { value: "3" } });
   fireEvent.click(dialog.getByRole("button", { name: "Save entry" }));
   expect(await screen.findByText("+3")).toBeTruthy();
-  expect(screen.queryByText("No prepaid sessions left")).toBeNull();
+  expect(dialog.queryByRole("button", { name: "Record opening balance" })).toBeNull();
   expect(api).toHaveBeenCalledWith("/api/billing/enrollments/enrollment/prepaid", { method: "POST", body: {
     reason: "OPENING_BALANCE", deltaSessions: 3, description: "",
   } });
@@ -221,10 +231,81 @@ it("selects February by keyboard and shows the leap-year period from the preview
 
 it("blocks a prepaid adjustment that would make the balance negative", async () => {
   renderTuition();
-  fireEvent.click(screen.getByRole("tab", { name: "Prepaid sessions" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Adjust balance" }));
-  const dialog = within(screen.getByRole("dialog", { name: "Add prepaid ledger entry" }));
+  const dialog = await openPrepaid();
+  fireEvent.click(await dialog.findByRole("button", { name: "Adjust balance" }));
   fireEvent.change(dialog.getByLabelText("Sessions"), { target: { value: "-1" } });
   expect(dialog.getByText("The balance cannot go below zero.")).toBeTruthy();
   expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Save entry" }).disabled).toBe(true);
+});
+
+it("offers separate prepaid forms for positive credits and corrections with a reason", async () => {
+  renderTuition();
+  const credits = await openPrepaid();
+  fireEvent.click(await credits.findByRole("button", { name: "Add credits" }));
+  expect(credits.queryByRole("combobox")).toBeNull();
+  fireEvent.change(credits.getByLabelText("Sessions"), { target: { value: "-3" } });
+  expect(credits.getByRole<HTMLButtonElement>("button", { name: "Save entry" }).disabled).toBe(true);
+  fireEvent.change(credits.getByLabelText("Sessions"), { target: { value: "3" } });
+  fireEvent.click(credits.getByRole("button", { name: "Save entry" }));
+  await screen.findByText("Manual credit");
+  expect(api).toHaveBeenCalledWith("/api/billing/enrollments/enrollment/prepaid", { method: "POST", body: {
+    reason: "MANUAL_CREDIT", deltaSessions: 3, description: "",
+  } });
+
+  fireEvent.click(credits.getByRole("button", { name: "Adjust balance" }));
+  const adjustment = credits;
+  expect(adjustment.queryByRole("combobox")).toBeNull();
+  fireEvent.change(adjustment.getByLabelText("Sessions"), { target: { value: "-1" } });
+  expect(adjustment.getByRole<HTMLButtonElement>("button", { name: "Save entry" }).disabled).toBe(true);
+  fireEvent.change(adjustment.getByLabelText("Reason for adjustment"), { target: { value: "Correct a duplicated credit" } });
+  fireEvent.click(adjustment.getByRole("button", { name: "Save entry" }));
+  await screen.findByText("Correct a duplicated credit");
+  expect(api).toHaveBeenCalledWith("/api/billing/enrollments/enrollment/prepaid", { method: "POST", body: {
+    reason: "MANUAL_ADJUSTMENT", deltaSessions: -1, description: "Correct a duplicated credit",
+  } });
+  const history = within(adjustment.getByRole("table", { name: "Prepaid session history" }));
+  expect(within(history.getByRole("row", { name: /Manual adjustment/ })).getAllByRole("cell")[2].textContent).toBe("2");
+  expect(within(history.getByRole("row", { name: /Manual credit/ })).getAllByRole("cell")[2].textContent).toBe("3");
+  expect(adjustment.getByText("Net adjustments -1")).toBeTruthy();
+  const overview = within(screen.getByRole("table", { name: "Prepaid enrollments" }));
+  expect(overview.getByText("Low balance")).toBeTruthy();
+});
+
+it("paginates enrollments independently, filters balances, and preserves the page on drawer dismissal", async () => {
+  const defaultRequest = api.getMockImplementation()!;
+  const extraClass = { ...classes[1], id: "other-class", name: "IELTS" };
+  api.mockImplementation(async (path, init) => {
+    if (path === "/api/billing/options") return { classes: [...classes, extraClass], students: [student] };
+    if (path === "/api/billing/classes/other-class/enrollments") {
+      return { items: Array.from({ length: 11 }, (_, index) => ({
+        ...enrollment, id: "other-" + index, student: index === 0 ? student : { id: "student-" + index, fullName: "Student " + index },
+      })) };
+    }
+    if (path.startsWith("/api/billing/enrollments/other-")) return { credited: 7, used: 2, remaining: 5, entries: [] };
+    return defaultRequest(path, init);
+  });
+
+  renderTuition();
+  fireEvent.click(screen.getByRole("tab", { name: "Prepaid sessions" }));
+  const panel = within(await screen.findByRole("tabpanel", { name: "Prepaid sessions" }));
+  await panel.findByRole("table", { name: "Prepaid enrollments" });
+  expect(panel.getByText("12", { selector: ".pw-stat__value" })).toBeTruthy();
+  fireEvent.change(panel.getByLabelText("Student name"), { target: { value: "Minh An" } });
+  expect(panel.getAllByRole("button", { name: /View prepaid details for Minh An/ })).toHaveLength(2);
+  fireEvent.change(panel.getByLabelText("Balance status"), { target: { value: "empty" } });
+  expect(panel.getByRole("button", { name: /Minh An in English/ })).toBeTruthy();
+  expect(panel.queryByRole("button", { name: /Minh An in IELTS/ })).toBeNull();
+  fireEvent.change(panel.getByLabelText("Student name"), { target: { value: "" } });
+  fireEvent.change(panel.getByLabelText("Balance status"), { target: { value: "" } });
+  fireEvent.change(panel.getByLabelText("Class"), { target: { value: "other-class" } });
+  const pager = within(panel.getByRole("navigation", { name: "Prepaid enrollment pages" }));
+  fireEvent.click(pager.getByRole("button", { name: "Next page" }));
+  const view = panel.getByRole("button", { name: /View prepaid details/ });
+  fireEvent.click(view);
+  const drawer = await screen.findByRole("dialog", { name: "Prepaid details" });
+  expect(drawer.classList.contains("pw-dialog--drawer")).toBe(true);
+  fireEvent.keyDown(drawer, { key: "Escape" });
+  expect(screen.queryByRole("dialog", { name: "Prepaid details" })).toBeNull();
+  expect(pager.getByRole("button", { name: "Page 2" }).getAttribute("aria-current")).toBe("page");
+  expect(panel.getByLabelText<HTMLSelectElement>("Class").value).toBe("other-class");
 });

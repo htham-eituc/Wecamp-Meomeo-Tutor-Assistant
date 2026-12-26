@@ -1,117 +1,151 @@
-﻿import { useState, type FormEvent } from "react";
+﻿import { useState } from "react";
 import { EmptyState } from "../../components/common/empty-state";
-import { Badge, Banner, Button, Card, Dialog, Select, StatCard, Table, TextField } from "../../components/ui";
+import { Badge, Banner, Button, Card, Pagination, Select, StatCard, Table, TextField } from "../../components/ui";
 import { formatDMY, parseISO } from "../../lib/date";
-import { billingError, classEnrollments, prepaidHistory, useBillingQuery, vietnamDay, type BillingClass, type LedgerReason } from "./tuition-api";
+import { normalizeText } from "../students/validate-student";
+import { PrepaidDetails } from "./prepaid-details";
+import { classEnrollments, prepaidHistory, useBillingQuery, type BillingClass, type Enrollment, type Ledger } from "./tuition-api";
 
-const reasons = {
-  OPENING_BALANCE: "Opening balance",
-  MANUAL_CREDIT: "Manual credit",
-  MANUAL_ADJUSTMENT: "Manual adjustment",
-  LESSON_CONSUMPTION: "Lesson consumption",
-  REVERSAL: "Reversal",
-};
+type Balance = Pick<Ledger, "credited" | "used" | "remaining">;
+type PrepaidEnrollment = Enrollment & { classId: string; balance: Balance };
 
-export function PrepaidSessions({ classes }: { classes: BillingClass[] }) {
-  const eligible = classes.filter((cls) => ["FIXED_PRIVATE", "FLEXIBLE_PRIVATE"].includes(cls.classType)
-    && ["PER_SCHEDULED_SESSION", "PER_SESSION", "PER_BOOKED_SESSION", "HOURLY"].includes(cls.tuitionPolicy));
-  const [selectedClass, setClass] = useState("");
-  const classId = selectedClass || eligible[0]?.id;
-  const [selectedEnrollment, setEnrollment] = useState("");
-  const [retry, setRetry] = useState(0);
-  const enrollments = useBillingQuery(classId ?? null, classEnrollments, retry);
-  const items = enrollments?.data?.items ?? [];
-  const id = selectedEnrollment || items[0]?.id;
-  return (
-    <Card as="section" className="tuition-stack" role="tabpanel" id="tutor-tuition-panel-prepaid" aria-labelledby="tutor-tuition-tab-prepaid">
-      <h2>Prepaid sessions</h2>
-      {!eligible.length ? <EmptyState title="No classes support prepaid sessions" /> : <>
-        <div className="tuition-fields">
-          <Select label="Class" value={classId} options={eligible.map((cls) => ({ value: cls.id, label: cls.name }))}
-            onChange={(event) => { setClass(event.target.value); setEnrollment(""); }} />
-          <Select label="Enrollment" disabled={!items.length} value={id ?? ""} options={items.length ? items.map((entry) => ({
-            value: entry.id, label: entry.student.fullName + " (" + formatDMY(parseISO(entry.startsOn)) + ")",
-          })) : [{ value: "", label: "No enrollments" }]} onChange={(event) => setEnrollment(event.target.value)} />
-        </div>
-        {enrollments?.error ? <Banner tone="danger" title={enrollments.error}><Button onClick={() => setRetry(retry + 1)}>Retry</Button></Banner>
-          : !enrollments?.data ? <p role="status">Loading enrollments...</p>
-          : !id ? <EmptyState title="No enrollments for this class" /> : <Ledger key={id} id={id} />}
-      </>}
-    </Card>
-  );
+const pageSize = 10;
+const sortColumns = ["student", "class", "credited", "used", "remaining"] as const;
+type SortColumn = typeof sortColumns[number];
+
+const statuses = {
+  available: { label: "Available", tone: "success" },
+  low: { label: "Low balance", tone: "warning" },
+  empty: { label: "No credits", tone: "danger" },
+} as const;
+const balanceStatus = (remaining: number) => remaining > 2 ? "available" : remaining > 0 ? "low" : "empty";
+
+async function loadOverview(key: string) {
+  const classIds = JSON.parse(key) as string[];
+  const enrollments: (Enrollment & { classId: string })[] = [];
+  const batchSize = 6;
+
+  for (let i = 0; i < classIds.length; i += batchSize) {
+    const classes = await Promise.all(classIds.slice(i, i + batchSize).map(async (classId) => {
+      const { items } = await classEnrollments(classId);
+      return items.map((item) => ({ ...item, classId }));
+    }));
+    enrollments.push(...classes.flat());
+  }
+
+  const rows: PrepaidEnrollment[] = [];
+  for (let i = 0; i < enrollments.length; i += batchSize) {
+    rows.push(...await Promise.all(enrollments.slice(i, i + batchSize).map(async (entry) => {
+      const { credited, used, remaining } = await prepaidHistory(entry.id);
+      return { ...entry, balance: { credited, used, remaining } };
+    })));
+  }
+  return rows;
 }
 
-function Ledger({ id }: { id: string }) {
-  const [refresh, setRefresh] = useState(0);
-  const result = useBillingQuery(id, prepaidHistory, refresh);
-  const ledger = result?.data;
-  const [reason, setReason] = useState<LedgerReason>();
-  const [amount, setAmount] = useState("");
-  const [description, setDescription] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const delta = Number(amount);
-  const invalid = !ledger || !Number.isInteger(delta) || Math.abs(delta) > 2147483647 || delta === 0
-    || (reason !== "MANUAL_ADJUSTMENT" && delta < 0) || ledger.remaining + delta < 0
-    || (reason === "MANUAL_ADJUSTMENT" && !description.trim());
-  const hasOpening = ledger?.entries.some((entry) => entry.reason === "OPENING_BALANCE");
+export function PrepaidSessions({ classes }: { classes: BillingClass[] | undefined }) {
+  const eligible = classes?.filter((cls) => ["FIXED_PRIVATE", "FLEXIBLE_PRIVATE"].includes(cls.classType)
+    && ["PER_SCHEDULED_SESSION", "PER_SESSION", "PER_BOOKED_SESSION", "HOURLY"].includes(cls.tuitionPolicy));
+  const classNames = new Map(eligible?.map(({ id, name }) => [id, name]));
+  const [classId, setClassId] = useState("");
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("");
+  const [sort, setSort] = useState<{ key: SortColumn; direction: "asc" | "desc" }>({ key: "student", direction: "asc" });
+  const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [retry, setRetry] = useState(0);
+  const [updatedBalances, setUpdatedBalances] = useState<Record<string, Balance>>({});
 
-  function startEntry(next: LedgerReason) {
-    setReason(next);
-    setAmount("");
-    setDescription("");
-    setError("");
+  const result = useBillingQuery(eligible?.length ? JSON.stringify(eligible.map(({ id }) => id)) : null, loadOverview, retry);
+  const rows = (result?.data ?? []).map((row) => ({
+    ...row,
+    ...row.balance,
+    ...updatedBalances[row.id],
+    studentName: row.student.fullName,
+    className: classNames.get(row.classId) ?? "",
+  }));
+  const selected = rows.find((row) => row.id === selectedId);
+  const needle = normalizeText(search.trim());
+  const filtered = rows.filter((row) => (!classId || classId === row.classId)
+    && (!status || status === balanceStatus(row.remaining)) && normalizeText(row.studentName).includes(needle));
+  filtered.sort((left, right) => {
+    const by = sort.key === "student" ? left.studentName.localeCompare(right.studentName, "vi")
+      : sort.key === "class" ? left.className.localeCompare(right.className, "vi") : left[sort.key] - right[sort.key];
+    return by * (sort.direction === "asc" ? 1 : -1) || left.id.localeCompare(right.id);
+  });
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const offset = (currentPage - 1) * pageSize;
+  const visible = filtered.slice(offset, offset + pageSize);
+  const ready = !!result?.data || eligible?.length === 0;
+
+  function updateBalance(id: string, { credited, used, remaining }: Balance) {
+    setUpdatedBalances((current) => ({ ...current, [id]: { credited, used, remaining } }));
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || invalid || !reason) return;
-    setBusy(true);
-    setError("");
-    try {
-      await prepaidHistory(id, { reason, deltaSessions: delta, description: description.trim() });
-      setRefresh((value) => value + 1);
-      setReason(undefined);
-    } catch (error) { setError(billingError(error)); }
-    finally { setBusy(false); }
-  }
-
-  if (result?.error) return <Banner tone="danger" title={result.error}><Button onClick={() => setRefresh(refresh + 1)}>Retry</Button></Banner>;
-  if (!ledger) return <p role="status">Loading prepaid sessions...</p>;
-  return <>
-    <div className="tuition-prepaid-actions">
-      {!hasOpening && <Button variant="secondary" onClick={() => startEntry("OPENING_BALANCE")}>Record opening balance</Button>}
-      <Button variant="secondary" onClick={() => startEntry("MANUAL_ADJUSTMENT")}>Adjust balance</Button>
-      <Button icon="plus" onClick={() => startEntry("MANUAL_CREDIT")}>Add credits</Button>
-    </div>
-    <div className="tuition-stats">
-      <StatCard label="Credited" value={String(ledger.credited)} />
-      <StatCard label="Used" value={String(ledger.used)} />
-      <StatCard label="Remaining sessions" value={String(ledger.remaining)} tone="accent" />
-    </div>
-    {ledger.remaining === 0 && <div><Badge tone="warning">No prepaid sessions left</Badge></div>}
-    <Table rowKey="id" caption="Prepaid session history" rows={ledger.entries} empty={<EmptyState title="No ledger entries" />} columns={[
-      { key: "createdAt", header: "Date", render: (entry) => formatDMY(parseISO(vietnamDay(entry.createdAt))) },
-      { key: "reason", header: "Entry", render: (entry) => reasons[entry.reason] },
-      { key: "deltaSessions", header: "Sessions", align: "right", render: (entry) => entry.deltaSessions > 0 ? "+" + entry.deltaSessions : entry.deltaSessions },
-      { key: "description", header: "Description", render: (entry) => entry.description || "\u2014" },
-    ]} />
-    {reason && <Dialog open title="Add prepaid ledger entry" onClose={() => { if (!busy) setReason(undefined); }} footer={<>
-      <Button variant="secondary" disabled={busy} onClick={() => setReason(undefined)}>Cancel</Button>
-      <Button form="prepaid-ledger-form" type="submit" disabled={busy || invalid}>Save entry</Button>
-    </>}>
-      {error && <Banner tone="danger" title={error} />}
-      <form id="prepaid-ledger-form" onSubmit={save}>
-        <fieldset disabled={busy} className="tuition-fields tuition-input-group">
-          <Select label="Entry type" value={reason} onChange={(event) => setReason(event.target.value as LedgerReason)}
-            options={(["OPENING_BALANCE", "MANUAL_CREDIT", "MANUAL_ADJUSTMENT"] as const)
-              .filter((entry) => entry !== "OPENING_BALANCE" || !hasOpening).map((entry) => ({ value: entry, label: reasons[entry] }))} />
-          <TextField label="Sessions" type="number" step="1" value={amount} required onChange={(event) => setAmount(event.target.value)}
-            error={ledger.remaining + delta < 0 ? "The balance cannot go below zero." : undefined} />
-          <TextField label="Description" className="tuition-field-wide" multiline value={description} required={reason === "MANUAL_ADJUSTMENT"}
-            maxLength={500} onChange={(event) => setDescription(event.target.value)} />
-        </fieldset>
-      </form>
-    </Dialog>}
-  </>;
+  return (
+    <section className="tuition-stack tuition-prepaid" role="tabpanel" id="tutor-tuition-panel-prepaid" aria-labelledby="tutor-tuition-tab-prepaid">
+      <div className="tuition-section-heading"><h2>Prepaid sessions</h2></div>
+      <div className="tuition-stats">
+        <StatCard label="Prepaid enrollments" value={ready ? String(rows.length) : "—"} />
+        <StatCard label="Remaining credits" value={ready ? String(rows.reduce((sum, row) => sum + row.remaining, 0)) : "—"} />
+        <StatCard label="Low or empty balances" value={ready ? String(rows.filter((row) => row.remaining <= 2).length) : "—"} tone="accent" />
+      </div>
+      <Card as="section" className="tuition-stack">
+        {result?.error ? <Banner tone="danger" title="Could not load prepaid balances">
+          {result.error} <Button variant="secondary" size="sm" onClick={() => {
+            setUpdatedBalances({});
+            setRetry((value) => value + 1);
+          }}>Retry</Button>
+        </Banner> : !ready ? <p role="status">Loading prepaid enrollments...</p>
+          : !rows.length ? <EmptyState title="No eligible enrollments" body="Prepaid sessions are available for eligible private-class enrollments." />
+          : <>
+            <div className="tuition-fields tuition-filters">
+              <TextField label="Student name" type="search" icon="search" placeholder="Search students" value={search}
+                onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+              <Select label="Class" value={classId} options={[{ value: "", label: "All classes" },
+                ...Array.from(classNames, ([value, label]) => ({ value, label }))]}
+                onChange={(event) => { setClassId(event.target.value); setPage(1); }} />
+              <Select label="Balance status" value={status} options={[{ value: "", label: "All balances" },
+                ...Object.entries(statuses).map(([value, { label }]) => ({ value, label }))]}
+                onChange={(event) => { setStatus(event.target.value); setPage(1); }} />
+            </div>
+            <p className="page-header__desc" role="status">{visible.length ? `${offset + 1}–${offset + visible.length} of ${filtered.length} enrollments` : "0 enrollments"}</p>
+            <Table className="tuition-prepaid-table" caption="Prepaid enrollments" rows={visible} rowKey="id"
+              sortKey={sort.key} sortDir={sort.direction} onSort={(key) => {
+                const column = sortColumns.find((value) => value === key);
+                if (!column) return;
+                setSort({ key: column, direction: sort.key === column && sort.direction === "asc" ? "desc" : "asc" });
+                setPage(1);
+              }}
+              selectedKey={selectedId} onRowClick={(row) => setSelectedId(row.id)}
+              empty={<EmptyState title="No matching enrollments" body="Try a different search or filter." />}
+              columns={[
+                { key: "student", header: "Student", sortable: true, strong: true, render: (row) => row.studentName },
+                { key: "class", header: "Class", sortable: true, render: (row) => <>
+                  {row.className}<small className="tuition-cell-note">Enrolled {formatDMY(parseISO(row.startsOn))}
+                    {row.endsOn && " to " + formatDMY(parseISO(row.endsOn))}</small>
+                </> },
+                { key: "credited", header: "Credited", align: "right", sortable: true },
+                { key: "used", header: "Used", align: "right", sortable: true },
+                { key: "remaining", header: "Remaining", align: "right", sortable: true, render: (row) => <strong>{row.remaining}</strong> },
+                { key: "status", header: "Status", render: (row) => {
+                  const state = statuses[balanceStatus(row.remaining)];
+                  return <Badge tone={state.tone}>{state.label}</Badge>;
+                } },
+              ]}
+              rowActions={(row) => <Button size="sm" variant="secondary"
+                aria-label={`View prepaid details for ${row.studentName} in ${row.className}, enrolled ${formatDMY(parseISO(row.startsOn))}`}
+                onClick={() => setSelectedId(row.id)}>View</Button>} />
+            {pageCount > 1 && (
+              <Pagination className="tuition-prepaid-pagination" page={currentPage} pageCount={pageCount}
+                onChange={setPage} aria-label="Prepaid enrollment pages" />
+            )}
+          </>}
+      </Card>
+      {selected && <PrepaidDetails key={selected.id} enrollmentId={selected.id} student={selected.studentName} className={selected.className}
+        onClose={() => setSelectedId(undefined)} onBalance={updateBalance} />}
+    </section>
+  );
 }

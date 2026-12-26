@@ -365,8 +365,9 @@ export function TuitionPage() {
         <StatCard label="Payments recorded" value={summary ? formatMoney(BigInt(summary.paymentsRecorded)) : "—"} />
         <StatCard label="Outstanding" value={summary ? formatMoney(BigInt(summary.outstanding)) : "—"} tone="accent" />
       </div>
-      <Tabs tabs={tabs} activeId={tab} onChange={(id) => { setTab(id); setPage(1); }} idPrefix="tutor-tuition" aria-label="Tuition records" />
-      {tab === "prepaid" && <PrepaidSessions classes={classes} />}
+      <Tabs tabs={tabs} activeId={tab} onChange={(id) => { setTab(id); setPage(1); }}
+        idPrefix="tutor-tuition" className="tuition-tabs" aria-label="Tuition records" />
+      {tab === "prepaid" && !options?.error && <PrepaidSessions classes={options?.data?.classes} />}
       {tab !== "prepaid" && <Card as="section" className="tuition-stack" role="tabpanel" id={`tutor-tuition-panel-${tab}`} aria-labelledby={`tutor-tuition-tab-${tab}`}>
         <div className="tuition-fields tuition-filters" onChange={() => setPage(1)}>
           <TextField label="Search" type="search" icon="search" placeholder="Student or bill reference" value={search} onChange={(event) => setSearch(event.target.value)} />
