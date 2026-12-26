@@ -21,15 +21,68 @@ export class StorageError extends Error {
   }
 }
 
-function validateFile(file: File, bucket: StorageBucket): void {
+function validateType(file: File, bucket: StorageBucket): void {
+  const accepted = ACCEPT[bucket];
+  if (!accepted.includes(file.type)) {
+    throw new StorageError(`File type "${file.type}" is not supported.`);
+  }
+}
+
+function validateSize(file: File, bucket: StorageBucket): void {
   const maxSize = MAX_FILE_SIZE[bucket];
   if (file.size > maxSize) {
     const mb = (maxSize / (1024 * 1024)).toFixed(0);
     throw new StorageError(`File size exceeds ${mb} MB limit.`);
   }
-  const accepted = ACCEPT[bucket];
-  if (!accepted.includes(file.type)) {
-    throw new StorageError(`File type "${file.type}" is not supported.`);
+}
+
+/** Kept for callers that check a pick before uploading it. */
+export function validateFile(file: File, bucket: StorageBucket): void {
+  validateType(file, bucket);
+  validateSize(file, bucket);
+}
+
+/**
+ * Longest edge kept per bucket. Covers show at ~360x120 and avatars at 96px,
+ * so anything past twice that is bytes nobody sees.
+ */
+const MAX_EDGE: Partial<Record<StorageBucket, number>> = {
+  "class-covers": 1280,
+  avatars: 256,
+};
+
+/** A year, because every upload gets its own path and is never rewritten. */
+const IMMUTABLE = "public, max-age=31536000, immutable";
+
+/**
+ * Shrinks an oversized photo in the browser so the stored object is the one
+ * the page actually shows. Any failure keeps the original: a slow image beats
+ * a lost upload.
+ */
+export async function shrinkImage(file: File, maxEdge: number): Promise<File> {
+  if (!file.type.startsWith("image/") || typeof createImageBitmap !== "function") return file;
+  let bitmap: ImageBitmap | undefined;
+  try {
+    bitmap = await createImageBitmap(file);
+    const scale = maxEdge / Math.max(bitmap.width, bitmap.height);
+    if (scale >= 1) return file;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const context = canvas.getContext("2d");
+    if (!context) return file;
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/webp", 0.82));
+    // Keep the original when re-encoding did not actually save anything.
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".webp", { type: "image/webp" });
+  } catch {
+    return file;
+  } finally {
+    bitmap?.close();
   }
 }
 
@@ -52,17 +105,22 @@ export async function uploadFile(
   bucket: StorageBucket,
   file: File,
 ): Promise<{ path: string; publicUrl: string }> {
-  validateFile(file, bucket);
+  // The type is judged on what the person picked; the size on what is stored,
+  // so an ordinary phone photo is shrunk to fit instead of being turned away.
+  validateType(file, bucket);
+  const maxEdge = MAX_EDGE[bucket];
+  const upload = maxEdge ? await shrinkImage(file, maxEdge) : file;
+  validateSize(upload, bucket);
 
   const client = authClient();
   const { data: session } = await client.auth.getSession();
   const userId = session.session?.user?.id;
   if (!userId) throw new StorageError("Not authenticated.");
 
-  const path = buildPath(userId, file);
+  const path = buildPath(userId, upload);
 
-  const { error } = await client.storage.from(bucket).upload(path, file, {
-    cacheControl: "3600",
+  const { error } = await client.storage.from(bucket).upload(path, upload, {
+    cacheControl: IMMUTABLE,
     upsert: false,
   });
 

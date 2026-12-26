@@ -86,6 +86,7 @@ export function ClassDetailDialog({
             src={item.coverImagePath ? getPublicUrl("class-covers", item.coverImagePath) : defaultCover}
             alt=""
             className="class-card__cover-img"
+            decoding="async"
             onError={handleCoverError}
           />
           <div className="class-card__status">

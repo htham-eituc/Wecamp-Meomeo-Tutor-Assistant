@@ -392,6 +392,8 @@ export function ClassesPage() {
                     src={cls.coverImagePath ? getPublicUrl("class-covers", cls.coverImagePath) : defaultCover}
                     alt=""
                     className="class-card__cover-img"
+                    loading="lazy"
+                    decoding="async"
                     onError={handleCoverImgError}
                   />
                   <div className="class-card__status">
