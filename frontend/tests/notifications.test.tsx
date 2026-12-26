@@ -1,0 +1,57 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { Notifications } from "../src/components/layout/notifications";
+import { authedRequest } from "../src/services/authed";
+vi.mock("../src/services/authed", () => ({ authedRequest: vi.fn() }));
+const request = vi.mocked(authedRequest);
+const page = { items: [{ id: "one", title: "New enrollment", body: "An joined your class.", resourcePath: "/tutor/students", createdAt: "2026-12-27T00:00:00Z", readAt: null }], unreadCount: 1, nextCursor: null };
+beforeEach(() => { vi.clearAllMocks(); vi.spyOn(document, "hidden", "get").mockReturnValue(false); request.mockResolvedValue(page); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
+it("fetches on mount and opening, without a refresh button, and marks all read", async () => {
+  render(<MemoryRouter><Notifications /></MemoryRouter>);
+  await screen.findByRole("button", { name: "Notifications, 1 unread" });
+  fireEvent.click(screen.getByRole("button", { name: "Notifications, 1 unread" }));
+  expect(await screen.findByText("New enrollment")).toBeTruthy();
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Mark all as read" }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith("/api/notifications/read-all", { method: "PATCH" }));
+});
+it("polls at 45 seconds, skips hidden tabs, resumes immediately, and stops on unmount", async () => {
+  vi.useFakeTimers();
+  const hidden = vi.spyOn(document, "hidden", "get");
+  const view = render(<MemoryRouter><Notifications /></MemoryRouter>);
+  await act(async () => { vi.advanceTimersByTime(0); });
+  await act(async () => { vi.advanceTimersByTime(45_000); });
+  expect(request).toHaveBeenCalledTimes(2);
+  hidden.mockReturnValue(true);
+  await act(async () => { vi.advanceTimersByTime(45_000); });
+  expect(request).toHaveBeenCalledTimes(2);
+  hidden.mockReturnValue(false);
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  expect(request).toHaveBeenCalledTimes(3);
+  view.unmount();
+  await act(async () => { vi.advanceTimersByTime(45_000); });
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("marks an item unread and deletes it while updating the badge", async () => {
+  request.mockResolvedValue({ ...page, unreadCount: 0, items: [{ ...page.items[0], readAt: "2026-12-27T01:00:00Z" }] });
+  render(<MemoryRouter><Notifications /></MemoryRouter>);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+  const actions = await screen.findByRole("button", { name: "Notification actions: New enrollment" });
+  expect(screen.queryByRole("menuitem", { name: "Mark as unread" })).toBeNull();
+  fireEvent.click(actions);
+  const unread = await screen.findByRole("menuitem", { name: "Mark as unread" });
+  await waitFor(() => expect(unread.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(unread);
+  await screen.findByRole("button", { name: "Notifications, 1 unread" });
+  expect(request).toHaveBeenCalledWith("/api/notifications/one/unread", { method: "PATCH" });
+  fireEvent.click(screen.getByRole("button", { name: "Notification actions: New enrollment" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  await screen.findByText("No notifications yet.");
+  expect(request).toHaveBeenCalledWith("/api/notifications/one", { method: "DELETE" });
+  expect(screen.getByRole("button", { name: "Notifications" })).toBeTruthy();
+});

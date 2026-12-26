@@ -123,7 +123,12 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
     listStudents()
       .then((data) => {
         setStudents(data);
-        if (initialStudentId) setEditing(data.find(s => s.id === initialStudentId) ?? null);
+        if (initialStudentId) {
+          const student = data.find(s => s.id === initialStudentId);
+          if (!student) setActionError("This student record is no longer available.");
+          else if (new URLSearchParams(window.location.search).has("classId")) setEnrolling(student);
+          else setEditing(student);
+        }
         setStatus("ready");
       })
       .catch(() => setStatus("error"));

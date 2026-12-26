@@ -1,3 +1,4 @@
+import { queueNotification } from "./notification-service.js";
 import { ClassStatus, ClassType, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
 import { ClassError } from "./class-service.js";
@@ -190,6 +191,7 @@ export async function enrollInClass(userId: string, fullName: string, classId: s
 
     const fixedFeeSnapshot = await fixedFeeAtEnrollment(tx, classId, cls.tuitionPolicy, day);
     const enrollment = await tx.enrollment.create({ data: { classId, studentId, startsOn: day, fixedFeeSnapshot } });
+    await queueNotification(tx, "STUDENT_SELF_ENROLLED", `enrollment:self:${enrollment.id}`, [cls.tutorId], "New class enrollment", `${fullName} enrolled in ${cls.name}.`, `/tutor/students?studentId=${studentId}&classId=${cls.id}`);
     return serializeStudentClass(cls, taken + 1, enrollment, day);
   });
 }

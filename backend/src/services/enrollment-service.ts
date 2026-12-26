@@ -1,3 +1,4 @@
+import { queueNotification } from "./notification-service.js";
 import { ClassStatus, ClassType, StudentStatus, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
 import {
@@ -108,6 +109,8 @@ export async function createEnrollment(tutorId: string, studentId: string, body:
         },
         include: withClassName,
       });
+      const recipients = await tx.studentAccess.findMany({ where: { studentId, userId: { not: tutorId } }, select: { userId: true } });
+      await queueNotification(tx, "TUTOR_ENROLLED_STUDENT", `enrollment:tutor:${created.id}`, recipients.map(r => r.userId), "Added to a class", `Your tutor enrolled you in ${cls.name}.`, `/student/classes?classId=${cls.id}`);
       return serializeEnrollment(created);
     });
   } catch (error) {

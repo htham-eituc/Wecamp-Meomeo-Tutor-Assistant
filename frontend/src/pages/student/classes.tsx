@@ -61,6 +61,12 @@ export function StudentClassesPage() {
       .then((items) => {
         if (cancelled) return;
         setClasses(items);
+        const classId = new URLSearchParams(window.location.search).get("classId");
+        if (classId) {
+          const item = items.find(row => row.id === classId);
+          if (item) setSelected(item);
+          else setToasts([{ id: "notification-missing", tone: "danger", title: "This class is no longer available." }]);
+        }
         setStatus("ready");
       })
       .catch(() => {

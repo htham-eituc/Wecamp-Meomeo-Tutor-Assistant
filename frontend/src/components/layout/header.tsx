@@ -1,3 +1,4 @@
+import { Notifications } from "./notifications";
 import { GlobalSearch } from "./global-search";
 import { useState } from "react";
 import { useAuth } from "../../auth/auth-context";
@@ -49,6 +50,7 @@ export function Header({ onMenuClick, userName = "Tutor" }: HeaderProps) {
           aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
           onClick={toggleTheme}
         />
+        {profile && <Notifications key={profile.id} />}
         <Avatar name={profile?.fullName ?? userName} size="sm" />
         {error && <span role="alert">{error}</span>}
         <Button variant="ghost" loading={busy} onClick={() => {
