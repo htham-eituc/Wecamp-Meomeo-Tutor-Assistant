@@ -323,6 +323,12 @@
 .pw-dp__pop { position: fixed; z-index: 1100; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; padding: var(--space-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-md); }
 .pw-mini { width: 280px; }
 .pw-mini__bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-2); }
+.pw-mini__month-actions { display: flex; justify-content: space-between; gap: var(--space-2); }
+.pw-month-picker { width: min(264px, calc(100vw - 48px)); display: grid; gap: var(--space-2); }
+.pw-month-picker__years { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-2); align-items: end; }
+.pw-month-picker__years .pw-field { margin: 0; }
+.pw-month-picker__months { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); }
+.pw-month-picker > .pw-btn { justify-self: center; }
 .pw-mini__title { font: 700 15px/22px var(--font-sans); text-transform: capitalize; }
 .pw-mini__grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
 .pw-mini__wd { text-align: center; padding: 4px 0; font: 600 12px/16px var(--font-sans); color: var(--ink-muted); }
