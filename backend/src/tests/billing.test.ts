@@ -66,6 +66,9 @@ function billingFixture(policy: TuitionPolicy) {
   const db = {
     class: { findFirst: async ({ where }: { where: { tutorId: string } }) => where.tutorId === tutorId ? { id: classId, name: "Math", tuitionPolicy: policy } : null },
     enrollment: { findMany: async () => [enrolled] },
+    lessonParticipant: { findMany: async () => [{
+      enrollmentId, lessonSession: { startsAt: new Date("2026-12-22T08:00:00Z") },
+    }] },
     pricingTerm: { findMany: async () => [
       { enrollmentId: null, amount: 800000n, effectiveFrom: new Date("2026-12-01Z"), effectiveTo: null },
       { enrollmentId, amount: 850000n, effectiveFrom: new Date("2026-12-20Z"), effectiveTo: null },
@@ -100,6 +103,7 @@ test("monthly anchor, enrollment override, adjustment and stale retry", async ()
   const selection = { classId, month: "2026-12" };
   const draft = await service.preview(tutorId, selection);
   assert.equal(draft.rows[0].subtotal, 850000n);
+  assert.equal(draft.rows[0].attendancePending, true);
   assert.equal(draft.rows[0].periodStartsOn.toISOString().slice(0, 10), "2026-12-01");
   const input = { ...selection, revision: draft.revision, adjustments: [{ enrollmentId, amountDelta: -100000, description: "Discount" }] };
   assert.equal((await service.issue(tutorId, input)).bills[0].totalAmount, 750000n);

@@ -231,9 +231,11 @@ All routes in this section require a Tutor session and scope records to that tut
 
 | Method | Path | Input | Response |
 | --- | --- | --- | --- |
+| GET | /api/billing/options | None | 200 with tutor's classes and student profiles |
+| GET | /api/billing/classes/:id/enrollments | Class ID | 200 with enrollment options and dates |
 | POST | /api/billing/preview | Billing selection | 200 with revision and one breakdown per enrollment |
 | POST | /api/billing/bills | Billing selection, revision, optional adjustments | 201 with issued bills |
-| GET | /api/billing/bills | Optional classId, studentId, month, status, view, page | 200 with items, total, page, pageSize |
+| GET | /api/billing/bills | Optional classId, studentId, month, status, view, search, sort, direction, page, pageSize | 200 with bill summaries, matching count, pagination and tutor totals |
 | GET | /api/billing/bills/:id | Bill ID | 200 bill with items, adjustments and payment |
 | POST | /api/billing/bills/:id/void | reason (required) | 200 voided bill |
 | POST | /api/billing/bills/:id/payment | amount, paidAt, method, optional note | 201 paid bill |
@@ -241,7 +243,7 @@ All routes in this section require a Tutor session and scope records to that tut
 | POST | /api/billing/enrollments/:id/prepaid | reason, deltaSessions, optional description | 201 updated ledger |
 
 - Billing selection includes classId and optional studentId. Use month (YYYY-MM) for monthly tuition, startsOn/endsOn (inclusive YYYY-MM-DD in Vietnam time) for lesson/hourly tuition, or optional enrollmentId for fixed course or workshop fees.
-- An adjustment contains enrollmentId, signed amountDelta and a nonblank description. Submit the latest revision when issuing. A changed preview returns 409 and must be refreshed. Pending attendance is reported in the preview lesson breakdown with zero charge for that session. Other eligible fees can still be issued.
+- An adjustment contains enrollmentId, signed amountDelta and a nonblank description. Submit the latest revision when issuing. A changed preview returns 409 and must be refreshed. The preview flags past pending attendance across policies. Pending lessons contribute zero to session and hourly tuition. Fixed fees remain eligible.
 - Bill list status is UNPAID, PAID or VOID. view=payments lists recorded payments and filters month by payment date. The default bill view filters month by bill period and preserves unpaid bills for ended or archived students.
 - A payment requires the full bill total, a nonfuture paidAt and a method of CASH or BANK_TRANSFER. Use YYYY-MM-DD in Vietnam time or an ISO timestamp with an offset. An already paid or void bill returns 409. Paid bills and payments are immutable in P0.
 - Manual prepaid reasons are OPENING_BALANCE, MANUAL_CREDIT and MANUAL_ADJUSTMENT. A manual adjustment requires a description. Attendance-driven consumption and reversals are written by the attendance integration, within its transaction.

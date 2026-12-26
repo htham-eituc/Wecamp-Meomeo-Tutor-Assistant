@@ -16,14 +16,17 @@ type ChargeSource = {
 const notFound = () => new ServiceError(404, "NOT_FOUND", "Billing record not found.");
 const conflict = (message: string) => new ServiceError(409, "BILLING_CONFLICT", message);
 
-const billInclude = {
+const billListInclude = {
   enrollment: { select: { studentId: true, classId: true, student: { select: { fullName: true } }, class: { select: { name: true } } } },
-  items: { orderBy: { createdAt: "asc" } },
-  adjustments: true,
   payment: true,
 } satisfies Prisma.BillInclude;
+const billInclude = {
+  ...billListInclude,
+  items: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+  adjustments: true,
+} satisfies Prisma.BillInclude;
 
-function billView(bill: Prisma.BillGetPayload<{ include: typeof billInclude }>) {
+function billView<T extends Prisma.BillGetPayload<{ include: typeof billListInclude }>>(bill: T) {
   return {
     ...bill,
     paymentStatus: bill.status === "VOID" ? "VOID" : bill.payment ? "PAID" : "UNPAID",
@@ -97,6 +100,22 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
   const terms = monthly && scope ? await tx.pricingTerm.findMany({
     where: { classId, effectiveFrom: { lte: scope.end }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: scope.start } }] },
   }) : [];
+  const pendingFees = !sessions && ids.length ? await tx.lessonParticipant.findMany({
+    where: {
+      enrollmentId: { in: ids }, attendanceStatus: "PENDING",
+      lessonSession: {
+        status: { in: ["SCHEDULED", "COMPLETED"] }, endsAt: { lte: now },
+        ...(scope ? { startsAt: { gte: vietnamMidnight(scope.start), lt: vietnamMidnight(scope.next) } } : {}),
+      },
+    },
+    select: { enrollmentId: true, lessonSession: { select: { startsAt: true } } },
+  }) : [];
+  const enrollmentMap = new Map(enrollments.map((row) => [row.id, row]));
+  const pendingEnrollmentIds = new Set(pendingFees.flatMap((row) => {
+    const enrollment = enrollmentMap.get(row.enrollmentId);
+    const day = pricingDay(row.lessonSession.startsAt);
+    return enrollment && day >= enrollment.startsOn && (!enrollment.endsOn || day <= enrollment.endsOn) ? [row.enrollmentId] : [];
+  }));
   const rows = enrollments.map((enrollment) => {
     const items: ChargeSource[] = [];
     const periodStartsOn = scope?.start ?? enrollment.startsOn;
@@ -135,6 +154,7 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
     });
     return {
       enrollmentId: enrollment.id, student: enrollment.student, periodStartsOn, periodEndsOn, lessons, items,
+      attendancePending: pendingEnrollmentIds.has(enrollment.id) || lessons.some((lesson) => lesson.pending),
       subtotal: items.reduce((sum, item) => sum + item.amount, 0n),
     };
   });
@@ -194,6 +214,22 @@ async function lockedBill(tx: Tx, tutorId: string, id: string, lockSource = fals
 
 export function createBillingService(db = prisma, clock = () => new Date()) {
   return {
+    async options(tutorId: string) {
+      const classes = await db.class.findMany({ where: { tutorId }, orderBy: [{ name: "asc" }, { id: "asc" }],
+        select: { id: true, name: true, classType: true, tuitionPolicy: true } });
+      const students = await db.student.findMany({ where: { tutorId }, orderBy: [{ fullName: "asc" }, { id: "asc" }],
+        select: { id: true, fullName: true } });
+      return { classes, students };
+    },
+    async enrollments(tutorId: string, rawId: string) {
+      const classId = billingId(rawId);
+      if (!await db.class.findFirst({ where: { id: classId, tutorId }, select: { id: true } })) throw notFound();
+      const items = await db.enrollment.findMany({
+        where: { classId, class: { tutorId } }, orderBy: [{ student: { fullName: "asc" } }, { startsOn: "desc" }, { id: "asc" }],
+        select: { id: true, startsOn: true, endsOn: true, student: { select: { id: true, fullName: true } } },
+      });
+      return { items };
+    },
     preview(tutorId: string, input: Input) {
       return preview(db, tutorId, input, clock());
     },
@@ -239,9 +275,29 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
       if (view !== "bills" && view !== "payments") billingInputError("Choose a valid billing view.");
       const page = input.page === undefined ? 1 : Number(input.page);
       if (!Number.isInteger(page) || page < 1 || page > 100000) billingInputError("Choose a valid page.");
+      const pageSize = input.pageSize === undefined ? 25 : Number(input.pageSize);
+      if (![10, 20, 25, 50].includes(pageSize)) billingInputError("Choose a valid page size.");
       const payment = view === "payments";
+      const direction = input.direction ?? "desc";
+      if (direction !== "asc" && direction !== "desc") billingInputError("Choose a valid sort direction.");
+      const sort = input.sort ?? "issued";
+      if (sort !== "issued" && sort !== "reference" && sort !== "student" && sort !== "total") billingInputError("Choose a valid sort column.");
+      const order: Prisma.BillOrderByWithRelationInput = sort === "student" ? { enrollment: { student: { fullName: direction } } }
+        : sort === "total" ? { totalAmount: direction } : sort === "reference" ? { id: direction }
+        : payment ? { payment: { paidAt: direction } } : { issuedAt: direction };
+      const search = input.search === undefined ? "" : billingText(input.search, "Search", false) ?? "";
+      const prefix = search.replace(/^BILL-/i, "");
+      const references = /^[a-f0-9-]{1,36}$/i.test(prefix) ? await db.$queryRaw<{ id: string }[]>`
+        SELECT b.id FROM public.bills b
+        JOIN public.enrollments e ON e.id = b.enrollment_id JOIN public.classes c ON c.id = e.class_id
+        WHERE c.tutor_id = ${tutorId}::uuid AND b.id::text LIKE ${prefix.toLowerCase() + '%'}
+      ` : [];
       const where: Prisma.BillWhereInput = {
         enrollment: { studentId, classId, class: { tutorId } },
+        ...(search ? { OR: [
+          { enrollment: { student: { fullName: { contains: search.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" } } } },
+          { id: { in: references.map(({ id }) => id) } },
+        ] } : {}),
         ...(status === "VOID" ? { status: "VOID" } : status ? { status: "ISSUED" } : {}),
         ...(status === "UNPAID" ? { payment: { is: null } } : payment || status === "PAID" ? {
           payment: { is: payment && month ? { paidAt: { gte: vietnamMidnight(month.start), lt: vietnamMidnight(month.next) } } : {} },
@@ -249,16 +305,29 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
         ...(!payment && month ? { periodStartsOn: { lte: month.end }, periodEndsOn: { gte: month.start } } : {}),
         ...(payment && status === "UNPAID" ? { id: { in: [] } } : {}),
       };
-      const [bills, total] = await db.$transaction([
-        db.bill.findMany({ where, include: billInclude, orderBy: payment ? [{ payment: { paidAt: "desc" } }, { id: "desc" }] : [{ issuedAt: "desc" }, { id: "desc" }], skip: (page - 1) * 25, take: 25 }),
+      const [bills, total, billed, unpaid] = await db.$transaction([
+        db.bill.findMany({ where, include: billListInclude, orderBy: sort === "reference" ? [order] : [order, { id: direction }], skip: (page - 1) * pageSize, take: pageSize }),
         db.bill.count({ where }),
+        db.bill.aggregate({ where: { status: "ISSUED", enrollment: { class: { tutorId } } }, _sum: { totalAmount: true } }),
+        db.bill.aggregate({ where: { status: "ISSUED", payment: { is: null }, enrollment: { class: { tutorId } } }, _sum: { totalAmount: true } }),
       ]);
-      return { items: bills.map(billView), total, page, pageSize: 25 };
+      const totalBilled = billed._sum.totalAmount ?? 0n;
+      const outstanding = unpaid._sum.totalAmount ?? 0n;
+      return { items: bills.map(billView), total, page, pageSize, summary: { totalBilled, outstanding, paymentsRecorded: totalBilled - outstanding } };
     },
     async detail(tutorId: string, rawId: string) {
-      const bill = await db.bill.findFirst({ where: { id: billingId(rawId), enrollment: { class: { tutorId } } }, include: billInclude });
-      if (!bill) throw notFound();
-      return billView(bill);
+      return db.$transaction(async (tx) => {
+        const bill = await tx.bill.findFirst({ where: { id: billingId(rawId), enrollment: { class: { tutorId } } }, include: billInclude });
+        if (!bill) throw notFound();
+        const dates = await tx.$queryRaw<{ id: string; startsAt: Date }[]>`
+          SELECT bi.id, ls.starts_at AS "startsAt" FROM public.bill_items bi
+          JOIN public.lesson_participants lp ON lp.id = bi.lesson_participant_id
+          JOIN public.lesson_sessions ls ON ls.id = lp.lesson_session_id
+          WHERE bi.bill_id = ${bill.id}::uuid
+        `;
+        const lessonDates = new Map(dates.map(({ id, startsAt }) => [id, startsAt]));
+        return billView({ ...bill, items: bill.items.map((item) => ({ ...item, lessonStartsAt: lessonDates.get(item.id) })) });
+      });
     },
     void(tutorId: string, rawId: string, input: Input) {
       const id = billingId(rawId);

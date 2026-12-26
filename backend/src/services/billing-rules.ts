@@ -35,7 +35,10 @@ export function billingText(value: unknown, label: string, required = true): str
 
 export function billingMoney(value: unknown): bigint {
   if (typeof value === "number" && Number.isSafeInteger(value)) return BigInt(value);
-  if (typeof value === "string" && /^-?\d{1,18}$/.test(value)) return BigInt(value);
+  if (typeof value === "string" && /^-?\d{1,19}$/.test(value)) {
+    const amount = BigInt(value);
+    if (amount >= -9223372036854775808n && amount <= 9223372036854775807n) return amount;
+  }
   return billingInputError("Enter a whole VND amount.");
 }
 
