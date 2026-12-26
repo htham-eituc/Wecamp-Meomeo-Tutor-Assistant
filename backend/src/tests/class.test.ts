@@ -199,3 +199,63 @@ test("resolveCapacity defaults both private class types to 1", () => {
   assert.equal(resolveCapacity(ClassType.FIXED_GROUP, null), null);
   assert.equal(resolveCapacity(ClassType.FIXED_GROUP, 12), 12);
 });
+
+function archivedClassDb() {
+  const updates: Record<string, unknown>[] = [];
+  const saved = {
+    id: "class", status: ClassStatus.ARCHIVED, classType: ClassType.FIXED_GROUP,
+    tuitionPolicy: TuitionPolicy.FIXED_MONTHLY, capacity: 8, archivedAt: new Date("2026-01-01"),
+    pricingTerms: [{ id: "p", enrollmentId: null, amount: 200000n, effectiveFrom: pricingDay(), effectiveTo: null }],
+  };
+  const tx = {
+    $executeRaw: async () => {},
+    enrollment: { count: async () => 0 },
+    class: {
+      findFirst: async () => saved,
+      update: async ({ data }: { data: Record<string, unknown> }) => { updates.push(data); return { ...saved, ...data }; },
+    },
+    pricingTerm: { create: async () => {}, update: async () => {}, delete: async () => {} },
+  };
+  const db = { $transaction: async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx) } as unknown as Pick<typeof prisma, "$transaction">;
+  return { db, updates, saved };
+}
+
+test("an archived class can be restored as a draft, which clears the archive stamp", async () => {
+  const { db, updates } = archivedClassDb();
+  await updateClass("tutor", "class", { status: ClassStatus.DRAFT }, db);
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].status, ClassStatus.DRAFT);
+  assert.equal(updates[0].archivedAt, null);
+  assert.equal(updates[0].publishedAt, undefined);
+});
+
+test("an archived class can be restored straight back to published", async () => {
+  const { db, updates } = archivedClassDb();
+  await updateClass("tutor", "class", { status: ClassStatus.PUBLISHED }, db);
+  assert.equal(updates[0].status, ClassStatus.PUBLISHED);
+  assert.equal(updates[0].archivedAt, null);
+  assert.ok(updates[0].publishedAt instanceof Date);
+});
+
+test("an archived class accepts no other edit until it is restored", async () => {
+  for (const input of [
+    { name: "New name" },
+    { status: ClassStatus.DRAFT, name: "New name" },
+    { tuitionAmount: 300000 },
+  ]) {
+    const { db, updates } = archivedClassDb();
+    await assert.rejects(updateClass("tutor", "class", input, db), (error: ClassError) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.code, "INVALID_STATE");
+      assert.match(error.message, /Restore this class/);
+      return true;
+    }, JSON.stringify(input));
+    assert.deepEqual(updates, [], JSON.stringify(input));
+  }
+});
+
+test("restoring never lands back on archived", async () => {
+  const { db, updates } = archivedClassDb();
+  await assert.rejects(updateClass("tutor", "class", { status: ClassStatus.ARCHIVED }, db), { code: "INVALID_STATE" });
+  assert.deepEqual(updates, []);
+});

@@ -256,6 +256,15 @@ export function ClassesPage() {
     }
   }
 
+  async function handleRestore(cls: ClassItem) {
+    try {
+      await updateClass(cls.id, { status: "DRAFT" });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Restore failed.");
+    }
+  }
+
   async function handleArchive() {
     if (!archiveTarget) return;
     try {
@@ -321,6 +330,9 @@ export function ClassesPage() {
         : []),
       ...(cls.status === "PUBLISHED" || cls.status === "COMPLETED"
         ? [{ divider: true }, { label: "Archive", icon: "archive" as const, tone: "danger" as const, onSelect: () => setArchiveTarget(cls) }]
+        : []),
+      ...(cls.status === "ARCHIVED"
+        ? [{ label: "Restore as draft", icon: "repeat" as const, onSelect: () => handleRestore(cls) }]
         : []),
     ];
     return <Menu items={items} />;
@@ -601,7 +613,7 @@ export function ClassesPage() {
       <ConfirmDialog
         open={!!archiveTarget}
         title="Archive class"
-        body={`Archive "${archiveTarget?.name}"? Archived classes can no longer be edited.`}
+        body={`Archive "${archiveTarget?.name}"? Archived classes cannot be edited, but you can restore one as a draft later.`}
         confirmLabel="Archive"
         tone="danger"
         onConfirm={handleArchive}

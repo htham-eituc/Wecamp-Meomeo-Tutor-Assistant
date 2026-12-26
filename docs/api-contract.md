@@ -103,6 +103,8 @@ Implemented. Student role only.
 
 Tutor role: `POST /api/classes/:id/public-code` creates the class code, or replaces it so the old one stops working. It returns the class with `publicCode` (8 characters, without look-alikes such as `0`/`O`). `409 INVALID_STATE` for a completed or archived class. Students can use the code only while the class is published and allows self-enrollment.
 
+Class status moves along `DRAFT -> PUBLISHED`, `PUBLISHED -> DRAFT | ARCHIVED`, and `COMPLETED -> ARCHIVED`. An archived class can be restored with `PATCH /api/classes/:id` setting `status` to `DRAFT` or `PUBLISHED`; that clears `archivedAt`. While a class is archived `status` is the only field it accepts, so any other edit returns `409 INVALID_STATE` ("Restore this class before editing it."). Any other move returns `409 INVALID_STATE`.
+
 Enrollment errors: `404 NOT_FOUND` (missing or not published), `403 SELF_ENROLLMENT_CLOSED`, `409 ALREADY_ENROLLED`, `409 CLASS_FULL`. The write is serialised per tutor and account, then per class. It reuses the Student profile the account is linked to under that tutor, or creates one with SELF access; it never matches by name.
 ### Implemented: student profiles, enrollments and invitations
 
