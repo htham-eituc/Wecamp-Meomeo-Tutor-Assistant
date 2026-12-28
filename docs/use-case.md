@@ -62,7 +62,11 @@ The tutor reviews the calculated tuition, may adjust the amount with a descripti
 
 - The tutor controls fixed lesson dates. Enrollment determines roster membership on each date.
 - Class type determines the allowed schedule and tuition options. Type and policy changes are available before enrollment or lesson history exists.
-- New lessons use current prices. Existing lessons retain their saved rates.
+- An unused Draft with no enrollments or lesson sessions can correct its tuition price effective today (Vietnam time). Existing bills are tied to enrollments.
+- For session and hourly tuition, a price change takes effect the next Vietnam calendar day. When creating a lesson, use the price in force on the lesson date. Existing lesson participants keep their frozen rates, including lessons already scheduled for the future.
+- For fixed monthly tuition, a price change starts on the first day of the next Vietnam calendar month. Earlier months use the price in force at their original billing anchor.
+- For course and workshop fees, a price change starts the next Vietnam calendar day. Existing enrollments keep their frozen fee. New enrollments use the price in force on their enrollment start date.
+- The class edit form shows the effective date and asks for confirmation before replacing a scheduled price. Replacing a scheduled price keeps its original effective date unless the class qualifies for immediate Draft correction.
 - A make-up is available for Private classes only. It includes a tutor-confirmed choice of inclusion in the existing fee or an additional charge, stored on the lesson record.
 - Booking leaves prepaid session balances unchanged. An attended lesson deducts one remaining session; the tutor updates the balance if a correction is needed. Prepaid tracking is available for both Fixed Private and Flexible Private classes.
 - Notifications appear in the app with an unread count and links to the relevant records.

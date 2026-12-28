@@ -16,6 +16,7 @@ export type ClassItem = {
   tuitionPolicy: TuitionPolicy;
   tuitionAmount: number | null;
   pendingPrice?: { id: string; amount: number; effectiveFrom: string } | null;
+  nextPriceEffectiveFrom?: string;
   capacity: number | null;
   totalSessions: number | null;
   selfEnrollmentEnabled: boolean;

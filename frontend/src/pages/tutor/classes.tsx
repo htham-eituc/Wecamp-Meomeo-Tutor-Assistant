@@ -39,6 +39,23 @@ const STATUS_BADGE: Record<ClassStatus, { tone: BadgeTone; label: string }> = {
   ARCHIVED: { tone: "warning", label: "Archived" },
 };
 
+const priceDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
+
+function priceChangeHint(cls: ClassItem, amount: string): string {
+  const date = cls.nextPriceEffectiveFrom ?? cls.pendingPrice?.effectiveFrom;
+  const timing = date ? `New price takes effect on ${priceDate.format(new Date(date))} (Vietnam time).` : "";
+  const history = cls.tuitionPolicy === "FIXED_MONTHLY"
+    ? "Earlier billing months keep their existing price."
+    : cls.tuitionPolicy === "FIXED_COURSE_FEE" || cls.tuitionPolicy === "ONE_TIME_WORKSHOP_FEE"
+      ? "Existing enrollments keep their frozen fee."
+      : "Lessons that already have a frozen rate keep that rate.";
+  const pending = cls.pendingPrice;
+  const pendingHint = pending && amount === String(pending.amount)
+    ? `A price is already scheduled for ${priceDate.format(new Date(pending.effectiveFrom))}. Editing it replaces that price.`
+    : "";
+  return [pendingHint, timing, history].filter(Boolean).join(" ");
+}
+
 const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: "", label: "All statuses" },
   { value: "DRAFT", label: "Draft" },
@@ -213,7 +230,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
       return;
     }
     const pending = editingClass?.pendingPrice;
-    if (priceChanged && pending && !window.confirm(`Replace the price scheduled for ${pending.effectiveFrom}?`)) return;
+    if (priceChanged && pending && !window.confirm(`Replace the price scheduled for ${priceDate.format(new Date(pending.effectiveFrom))}?`)) return;
 
     setSaving(true);
     setFormErrors({});
@@ -595,9 +612,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
             error={formErrors.tuitionAmount}
             onChange={(e) => setForm((p) => ({ ...p, tuitionAmount: e.target.value }))}
             placeholder="e.g. 500000"
-            hint={editingClass?.pendingPrice
-              ? `Scheduled price effective ${editingClass.pendingPrice.effectiveFrom}.`
-              : editingClass ? (form.tuitionPolicy === "FIXED_MONTHLY" ? "A new price starts on the first day of next month." : "A new price starts tomorrow.") : undefined}
+            hint={editingClass ? priceChangeHint(editingClass, form.tuitionAmount) : undefined}
           />
           {showCapacity && (
             <TextField

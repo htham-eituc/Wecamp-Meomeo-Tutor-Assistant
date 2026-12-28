@@ -51,6 +51,21 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+it("shows the server's effective date and explains that frozen lesson rates stay in place", async () => {
+  vi.mocked(classService.fetchClasses).mockResolvedValue([{
+    ...BASE_CLASS,
+    tuitionPolicy: "PER_SCHEDULED_SESSION",
+    nextPriceEffectiveFrom: "2027-01-11",
+  }]);
+
+  render(<ClassesPage />);
+  await userEvent.setup().click(await screen.findByText(BASE_CLASS.name));
+
+  expect(await screen.findByText(
+    "New price takes effect on 11 January 2027 (Vietnam time). Lessons that already have a frozen rate keep that rate.",
+  )).toBeTruthy();
+});
+
 describe("ClassesPage cover image", () => {
   it("renders default cover for classes without a custom cover and public URL for classes with one", async () => {
     vi.mocked(classService.fetchClasses).mockResolvedValue([
