@@ -201,6 +201,21 @@ it("sends formatted text using Enter and renders it as rich text", async () => {
   await waitFor(() => expect(region.querySelector(".msg-rich strong")?.textContent).toBe("Formatted hello"));
 });
 
+it("continues bullet lists with Enter and sends all items with Ctrl+Enter", async () => {
+  const user = freshUser();
+  const send = vi.spyOn(getMessagingService(user), "sendMessage");
+  const region = await openDirect(user);
+  const box = screen.getByRole("textbox", { name: "Message" });
+  await userEvent.type(box, "First item");
+  await userEvent.click(screen.getByRole("button", { name: "Bullet list" }));
+  await userEvent.keyboard("{Enter}Second item{Enter}Third item");
+  expect(send).not.toHaveBeenCalled();
+  expect(Array.from(box.querySelectorAll("li")).map(li => li.textContent)).toEqual(["First item", "Second item", "Third item"]);
+  await userEvent.keyboard("{Control>}{Enter}{/Control}");
+  await waitFor(() => expect(region.querySelectorAll(".msg-rich li")).toHaveLength(3));
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
 it("keeps Shift+Enter and composing Enter in the draft", async () => {
   const user = freshUser();
   const send = vi.spyOn(getMessagingService(user), "sendMessage");

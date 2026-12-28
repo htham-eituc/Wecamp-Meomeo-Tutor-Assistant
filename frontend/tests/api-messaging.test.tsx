@@ -37,3 +37,25 @@ it('falls back to persistent HTTP sends when the socket is disconnected', async 
   await service.sendMessage(input);
   expect(authedRequest).toHaveBeenCalledWith('/api/chat/send',{method:'POST',body:input});
 });
+
+it('shares overlapping conversation requests and fetches fresh data after they finish', async () => {
+  const request = vi.mocked(authedRequest);
+  let resolve!: (items: unknown[]) => void;
+  request.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  const service = createApiMessagingService();
+  const first = service.listConversations();
+  const second = service.listConversations();
+  expect(request).toHaveBeenCalledTimes(1);
+  resolve([]);
+  await Promise.all([first,second]);
+  request.mockResolvedValueOnce([]);
+  await service.listConversations();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('searches messages on the server without downloading thread histories', async () => {
+  const request = vi.mocked(authedRequest);
+  request.mockResolvedValueOnce([]);
+  await createApiMessagingService().searchMessages('hello teacher', 'GROUPS');
+  expect(request).toHaveBeenCalledExactlyOnceWith('/api/chat/search', {method:'POST',body:{query:'hello teacher',filter:'GROUPS'}});
+});

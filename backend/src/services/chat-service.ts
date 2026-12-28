@@ -10,10 +10,10 @@ export function chatBody(value: unknown) {
   if (!value.startsWith('meomeo-rich-v1:')) return value.trim();
   return 'meomeo-rich-v1:' + sanitize(value.slice(15), { allowedTags: ['p','br','strong','em','s','u','ul','ol','li','a'], allowedAttributes: { a: ['href','title'] }, allowedSchemes: ['http','https','mailto'] });
 }
-const include = { sender: { select: { fullName: true } }, attachments: { where: { deletedAt: null } } } satisfies Prisma.MessageInclude;
+const include = { sender: { select: { fullName: true, avatarPath: true } }, attachments: { where: { deletedAt: null } } } satisfies Prisma.MessageInclude;
 export function messageDto(m: Prisma.MessageGetPayload<{ include: typeof include }>) {
   const a = m.attachments[0];
-  return { id: m.id, conversationId: m.conversationId, clientRequestId: m.clientRequestId, senderId: m.senderUserId, senderName: m.sender.fullName, body: m.body ?? '', createdAt: m.sentAt.toISOString(), attachment: a ? { id: a.id, fileName: a.originalName, mimeType: a.contentType } : null };
+  return { id: m.id, conversationId: m.conversationId, clientRequestId: m.clientRequestId, senderId: m.senderUserId, senderName: m.sender.fullName, senderAvatarPath: m.sender.avatarPath, body: m.body ?? '', createdAt: m.sentAt.toISOString(), attachment: a ? { id: a.id, fileName: a.originalName, mimeType: a.contentType } : null };
 }
 export function createChatService(db = prisma) {
   async function member(userId: string, conversationId: string, tx: Prisma.TransactionClient = db) {

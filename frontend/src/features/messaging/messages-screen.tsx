@@ -187,7 +187,6 @@ export function MessagesScreen({ currentUser }: Props) {
           </>
         ) : (
           <>
-            {status === "loading" && <p role="status">Loading conversations...</p>}
             {status === "error" && (
               <Banner
                 tone="danger"

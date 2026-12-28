@@ -1,4 +1,4 @@
-import { Button } from "../../components/ui";
+import { Avatar, Button } from "../../components/ui";
 import { AttachmentImage } from "./attachment-image";
 import { richHtml } from "./rich-message";
 import { formatMessageTime } from "./messages";
@@ -6,6 +6,7 @@ import type { MessagingService } from "./messaging-service";
 import type { ConversationKind, MessageAttachment } from "./types";
 
 export type BubbleData = {
+  senderAvatarPath?: string | null;
   key: string;
   messageId: string | null;
   system: boolean;
@@ -36,6 +37,7 @@ export function MessageBubble({ data, kind, service, onRetry }: Props) {
   }
   return (
     <li className={`msg-item ${data.mine ? "msg-item--mine" : "msg-item--theirs"}`}>
+      <Avatar name={data.senderName} avatarPath={data.senderAvatarPath} size="sm" className="msg-message-avatar" />
       <div className="msg-bubble" data-message-id={data.messageId ?? undefined} tabIndex={-1}>
         {showSender && <p className="msg-sender">{data.mine ? "You" : data.senderName}</p>}
         {data.attachment && (

@@ -21,7 +21,7 @@ export function ConversationList({ conversations, selectedId, onSelect }: Props)
               aria-current={conversation.id === selectedId ? "true" : undefined}
               onClick={() => onSelect(conversation.id)}
             >
-              <Avatar name={conversation.name} />
+              <Avatar name={conversation.name} avatarPath={conversation.avatarPath} />
               <span className="msg-row__main">
                 <span className={`msg-row__name${unread ? " msg-row__name--unread" : ""}`}>{conversation.name}</span>
                 <span className="msg-row__kind">{kindLabel(conversation.kind)}</span>

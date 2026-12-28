@@ -9,6 +9,7 @@ export type ConversationKind = "CLASS" | "DIRECT" | "GROUP";
 export type ConversationFilter = "ALL" | "UNREAD" | "GROUPS";
 
 export type ConversationMember = {
+  avatarPath?: string | null;
   id: string;
   name: string;
   role: "TUTOR" | "STUDENT";
@@ -17,12 +18,14 @@ export type ConversationMember = {
 export type AttachmentStatus = "UPLOADING" | "READY" | "FAILED";
 
 export type CurrentUser = {
+  avatarPath?: string | null;
   id: string;
   name: string;
   role: "TUTOR" | "STUDENT";
 };
 
 export type Conversation = {
+  avatarPath?: string | null;
   id: string;
   kind: ConversationKind;
   /** Class name for a class thread, the other person's name for a direct one, the group name for a group chat. */
@@ -46,6 +49,7 @@ export type MessageAttachment = {
 };
 
 export type Message = {
+  senderAvatarPath?: string | null;
   id: string;
   conversationId: string;
   /** Client-generated id; the same id is never stored twice. */

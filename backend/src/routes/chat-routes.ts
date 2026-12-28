@@ -7,6 +7,8 @@ import { env } from '../config/env.js';
 import { createSocketIdentity } from '../services/socket-identity.js';
 import { createChatService, messageDto } from '../services/chat-service.js';
 import { chatEvents } from '../services/chat-events.js';
+import { listChatConversations } from '../services/chat-conversations.js';
+import { searchChatMessages } from '../services/chat-search.js';
 
 export const chatRouter = Router();
 const chat = createChatService();
@@ -28,22 +30,9 @@ chatRouter.all('/api/chat/:action', async (req, res) => {
       res.json((await students()).map(s => ({ id: s.id, name: s.fullName, linked: s.access.length > 0 }))); return;
     }
     if (action === 'conversations' && req.method === 'GET') {
-      // Class threads are created once, from real class enrollment access.
-      const classes = await db.class.findMany({ where: { status: { not: 'ARCHIVED' }, OR: [{ tutorId: userId }, { enrollments: { some: { student: { access: { some: { userId, accessType: 'SELF' } } } } } }] }, include: { enrollments: { where: { endsOn: null }, include: { student: { include: { access: { where: { accessType: 'SELF' } } } } } } } });
-      for (const c of classes) {
-        const conversation = await db.$transaction(async tx => {
-          await tx.$queryRaw`SELECT id FROM classes WHERE id = ${c.id}::uuid FOR UPDATE`;
-          return await tx.conversation.findFirst({ where: { kind: 'CLASS', classId: c.id } }) ?? await tx.conversation.create({ data: { kind: 'CLASS', classId: c.id, name: c.name } });
-        });
-        const ids = [...new Set([c.tutorId, ...c.enrollments.flatMap(e => e.student.access.map(a => a.userId))])];
-        await db.conversationMember.createMany({ data: ids.map(id => ({ conversationId: conversation.id, userId: id })), skipDuplicates: true });
-      }
-      const rows = await db.conversation.findMany({ where: { members: { some: { userId, leftAt: null } }, OR: [{ kind: { not: 'CLASS' } }, { classId: { in: classes.map(c => c.id) } }] }, include: { members: { where: { leftAt: null }, include: { user: true } }, messages: { orderBy: { sentAt: 'desc' }, take: 1 } } });
-      res.json(await Promise.all(rows.map(async c => {
-        const me = c.members.find(m => m.userId === userId)!;
-        return { id: c.id, kind: c.kind, classId: c.classId, name: c.kind === 'DIRECT' ? c.members.find(m => m.userId !== userId)?.user.fullName ?? 'Conversation' : c.name ?? 'Group chat', members: c.members.map(m => ({ id: m.userId, name: m.user.fullName, role: m.user.role })), lastMessagePreview: c.messages[0]?.body ?? '', lastMessageAt: c.messages[0]?.sentAt ?? null, lastReadAt: me.lastReadAt, unreadCount: await db.message.count({ where: { conversationId: c.id, senderUserId: { not: userId }, sentAt: { gt: me.lastReadAt ?? new Date(0) } } }) };
-      }))); return;
+      res.json(await listChatConversations(userId)); return;
     }
+    if (action === 'search' && req.method === 'POST') { res.json(await searchChatMessages(userId, b.query, b.filter)); return; }
     if (action === 'create' && req.method === 'POST') {
       if (profile?.role !== 'TUTOR' || !Array.isArray(b.studentIds) || !b.studentIds.length || b.studentIds.length > 50) throw new Error();
       const selected = (await students()).filter(s => b.studentIds.includes(s.id));
@@ -79,7 +68,7 @@ chatRouter.all('/api/chat/:action', async (req, res) => {
     if (action === 'read' && req.method === 'POST') { res.json(await chat.read(userId, b.id)); return; }
     if (action === 'media' && req.method === 'POST') {
       await chat.member(userId, b.id);
-      const rows = await db.message.findMany({ where: { conversationId: b.id, attachments: { some: { deletedAt: null, status: 'ATTACHED' } } }, take: 100, orderBy: { sentAt: 'desc' }, include: { sender: { select: { fullName: true } }, attachments: { where: { deletedAt: null } } } });
+      const rows = await db.message.findMany({ where: { conversationId: b.id, attachments: { some: { deletedAt: null, status: 'ATTACHED' } } }, take: 100, orderBy: { sentAt: 'desc' }, include: { sender: { select: { fullName: true, avatarPath: true } }, attachments: { where: { deletedAt: null } } } });
       res.json(rows.map(messageDto).map(m => ({ messageId: m.id, attachment: m.attachment, senderName: m.senderName, createdAt: m.createdAt }))); return;
     }
     if (action === 'upload' && req.method === 'POST' || action === 'image' && req.method === 'POST') {

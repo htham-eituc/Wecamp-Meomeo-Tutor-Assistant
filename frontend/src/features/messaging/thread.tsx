@@ -43,6 +43,7 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
       system: m.system === true,
       mine: m.senderId === currentUser.id,
       senderName: m.senderName,
+      senderAvatarPath: m.senderAvatarPath ?? conversation.members.find(member => member.id === m.senderId)?.avatarPath,
       body: m.body,
       attachment: m.attachment,
       createdAt: m.createdAt,
@@ -54,6 +55,7 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
       system: false,
       mine: true,
       senderName: currentUser.name,
+      senderAvatarPath: currentUser.avatarPath,
       body: p.body,
       attachment: p.attachment,
       createdAt: p.createdAt,
@@ -84,7 +86,7 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
             Back
           </Button>
         )}
-        <Avatar name={conversation.name} size="sm" />
+        <Avatar name={conversation.name} avatarPath={conversation.avatarPath} size="sm" />
         <div className="msg-thread__title">
           <h2 className="msg-thread__name" ref={heading} tabIndex={-1}>
             {conversation.name}
@@ -104,7 +106,6 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
       </header>
 
       <div className="msg-thread__scroll" ref={scroller} role="region" aria-label="Messages" tabIndex={0}>
-        {status === "loading" && <p role="status">Loading messages...</p>}
         {status === "error" && (
           <Banner
             tone="danger"

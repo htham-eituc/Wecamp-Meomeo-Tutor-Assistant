@@ -53,6 +53,9 @@ export function Composer({ service, onSend, conversationId }: Props) {
       attributes: { role: "textbox", "aria-label": "Message", "aria-multiline": "true", "data-placeholder": "Write a message" },
       handleKeyDown: (view, event) => {
         if (event.key !== "Enter" || event.shiftKey || event.isComposing || view.composing || event.keyCode === 229) return false;
+        const { $from } = view.state.selection;
+        const inList = Array.from({ length: $from.depth }, (_, index) => $from.node(index + 1).type.name).includes("listItem");
+        if (inList && !event.ctrlKey && !event.metaKey) return false;
         event.preventDefault();
         form.current?.requestSubmit();
         return true;
@@ -188,7 +191,7 @@ export function Composer({ service, onSend, conversationId }: Props) {
           </div>
         </div>
       </div>
-      <p className="msg-hint">Enter to send · Shift+Enter for a new line · Drop or paste a photo</p>
+      <p className="msg-hint">{editor?.isActive("listItem") ? "Enter for next item · Ctrl/Cmd+Enter to send" : "Enter to send · Shift+Enter for a new line"} · Drop or paste a photo</p>
     </form>
   );
 }

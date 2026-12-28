@@ -2,8 +2,7 @@ import { io } from 'socket.io-client';
 import { authClient } from '../../lib/supabase';
 import { authedRequest } from '../../services/authed';
 import type { MessagingService } from './messaging-service';
-import type { Conversation, ConversationFilter, Message, UploadedImage } from './types';
-import { runSearch } from './search';
+import type { Conversation, ConversationFilter, Message, SearchHit, UploadedImage } from './types';
 import { messageText } from './rich-message';
 
 export function createApiMessagingService(): MessagingService {
@@ -13,10 +12,15 @@ export function createApiMessagingService(): MessagingService {
   } });
   const listeners = new Map<string, Set<() => void>>();
   const notify = () => listeners.forEach(set => set.forEach(fn => fn()));
-  socket.on('chat:message', notify);
-  socket.on('chat:read', notify);
-  socket.on('chat:refresh', notify);
-  socket.on('chat:revoked', notify);
+  let notificationTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleNotify = () => {
+    if (notificationTimer !== undefined) return;
+    notificationTimer = setTimeout(() => { notificationTimer = undefined; notify(); }, 50);
+  };
+  socket.on('chat:message', scheduleNotify);
+  socket.on('chat:read', scheduleNotify);
+  socket.on('chat:refresh', scheduleNotify);
+  socket.on('chat:revoked', scheduleNotify);
   socket.on('connect', () => {
     for (const id of listeners.keys()) if (id !== '*') socket.emit('chat:join', id, () => undefined);
     notify(); // Cursor catch-up after every reconnect.
@@ -30,8 +34,16 @@ export function createApiMessagingService(): MessagingService {
       else resolve(result.data as T);
     });
   });
-  const conversations = async () => (await call<Conversation[]>('conversations')).map(c => ({ ...c, lastMessagePreview: messageText(c.lastMessagePreview) }));
+  let pendingConversations: Promise<Conversation[]> | null = null;
+  const conversations = () => {
+    pendingConversations ??= call<Conversation[]>('conversations')
+      .then(items => items.map(c => ({ ...c, lastMessagePreview: messageText(c.lastMessagePreview) })))
+      .finally(() => { pendingConversations = null; });
+    return pendingConversations;
+  };
   const getConversation = async (id: string) => {
+    // A mutation must not reuse a list request started before it was saved.
+    if (pendingConversations) await pendingConversations.catch(() => undefined);
     const c = (await conversations()).find(c => c.id === id);
     if (!c) throw new Error('Conversation unavailable.');
     return c;
@@ -63,22 +75,11 @@ export function createApiMessagingService(): MessagingService {
     renameConversation: async (id, name) => { await call('rename', { id, name }); return getConversation(id); },
     addMembers: async (id, studentIds) => { await call('add', { id, studentIds }); return getConversation(id); },
     leaveConversation: async id => { await call('leave', { id }); },
-    searchMessages: async (query: string, filter: ConversationFilter = 'ALL') => {
-      const items = await conversations();
-      return runSearch(await Promise.all(items.map(async conversation => {
-        const messages: Message[] = [];
-        let before: string | null = null;
-        do {
-          const page: {items: Message[]; nextCursor: string | null} = await call('history', {id: conversation.id, before});
-          messages.unshift(...page.items); before = page.nextCursor;
-        } while (before);
-        return {conversation, messages};
-      })), query, filter);
-    },
+    searchMessages: (query: string, filter: ConversationFilter = 'ALL') => call<SearchHit[]>('search', {query, filter}),
     subscribe: (id, listener) => {
       const set = listeners.get(id) ?? new Set(); set.add(listener); listeners.set(id, set);
       if (!socket.connected) socket.connect(); else if (id !== '*') socket.emit('chat:join', id, () => undefined);
-      return () => { set.delete(listener); if (!set.size) { listeners.delete(id); if (id !== '*') socket.emit('chat:leave', id, () => undefined); } if (!listeners.size) socket.disconnect(); };
+      return () => { set.delete(listener); if (!set.size) { listeners.delete(id); if (id !== '*') socket.emit('chat:leave', id, () => undefined); } if (!listeners.size) { socket.disconnect(); clearTimeout(notificationTimer); notificationTimer = undefined; } };
     },
   };
 }

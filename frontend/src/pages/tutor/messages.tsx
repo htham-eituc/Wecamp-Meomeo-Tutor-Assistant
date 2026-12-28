@@ -7,7 +7,7 @@ export function MessagesPage() {
   return (
     <>
       <PageHeader title="Messages" description="Class groups and direct conversations." />
-      {profile && <MessagesScreen currentUser={{ id: profile.id, name: profile.fullName, role: "TUTOR" }} />}
+      {profile && <MessagesScreen currentUser={{ id: profile.id, name: profile.fullName, avatarPath: profile.avatarPath, role: "TUTOR" }} />}
     </>
   );
 }

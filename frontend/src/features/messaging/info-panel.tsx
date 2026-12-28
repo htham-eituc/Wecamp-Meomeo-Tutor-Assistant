@@ -140,7 +140,7 @@ export function InfoPanel({ service, conversation, currentUser, onBack, onClose,
       </header>
       <div className="msg-info__body">
         <div className="msg-info__identity">
-          <Avatar name={conversation.name} size="lg" />
+          <Avatar name={conversation.name} avatarPath={conversation.avatarPath} size="lg" />
           <p className="msg-info__name">{conversation.name}</p>
           <p className="msg-hint">{kindLabel(conversation.kind)}</p>
         </div>
@@ -173,7 +173,7 @@ export function InfoPanel({ service, conversation, currentUser, onBack, onClose,
           <ul className="msg-members">
             {conversation.members.map((member) => (
               <li key={member.id} className="msg-members__row">
-                <Avatar name={member.name} size="sm" />
+                <Avatar name={member.name} avatarPath={member.avatarPath} size="sm" />
                 <span className="msg-members__name">
                   {member.name}
                   {member.id === currentUser.id && " (you)"}
