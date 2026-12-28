@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, expect, it } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
@@ -12,6 +12,10 @@ beforeAll(() => {
     matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined,
   })) as unknown as typeof window.matchMedia;
   window.HTMLElement.prototype.scrollTo = () => undefined;
+  window.HTMLElement.prototype.scrollIntoView = () => undefined;
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  document.elementFromPoint = () => document.body;
 });
 afterEach(cleanup);
 
@@ -57,7 +61,7 @@ it("rejects an empty send and a wrong file type", async () => {
   await userEvent.click(await screen.findByRole("button", { name: /Maths revision/ }));
   expect(await screen.findByText("No messages yet")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Send" }));
-  expect(await screen.findByText("Write a message or attach an image to send.")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
 
   const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
   await userEvent.upload(picker, new File(["x"], "notes.pdf", { type: "application/pdf" }), { applyAccept: false });
@@ -153,8 +157,62 @@ it("does nothing when Send is pressed with empty text", async () => {
   const send = vi.spyOn(getMessagingService(user), "sendMessage");
   await openDirect(user);
   await userEvent.click(screen.getByRole("button", { name: "Send" }));
-  expect(await screen.findByText("Write a message or attach an image to send.")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
   expect(send).not.toHaveBeenCalled();
+});
+
+it("accepts a dropped photo, shows guidance, and sends it without text", async () => {
+  const user = freshUser();
+  const send = vi.spyOn(getMessagingService(user), "sendMessage");
+  await openDirect(user);
+  const form = screen.getByRole("textbox", { name: "Message" }).closest("form")!;
+  const file = new File(["image"], "drop.png", { type: "image/png" });
+  const dataTransfer = { types: ["Files"], files: [file] };
+  fireEvent.dragEnter(form, { dataTransfer });
+  expect(screen.getByText("Drop a photo to attach")).toBeTruthy();
+  fireEvent.drop(form, { dataTransfer });
+  expect(screen.queryByText("Drop a photo to attach")).toBeNull();
+  await screen.findByText("Ready");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(send.mock.calls[0][0].attachmentId).toBeTruthy();
+  expect(send.mock.calls[0][0].body).toBe("");
+});
+
+it("pastes a photo and rejects multiple files without replacing the draft", async () => {
+  await openDirect(freshUser());
+  const box = screen.getByRole("textbox", { name: "Message" });
+  const photo = new File(["image"], "paste.png", { type: "image/png" });
+  fireEvent.paste(box, { clipboardData: { files: [photo] } });
+  await screen.findByText("Ready");
+  fireEvent.drop(box.closest("form")!, { dataTransfer: { files: [photo, photo] } });
+  expect(screen.getByText("Attach one photo per message.")).toBeTruthy();
+  expect(screen.getByText("paste.png")).toBeTruthy();
+});
+
+it("sends formatted text using Enter and renders it as rich text", async () => {
+  const user = freshUser();
+  const region = await openDirect(user);
+  await userEvent.type(screen.getByRole("textbox", { name: "Message" }), "Formatted hello");
+  await userEvent.keyboard("{Control>}a{/Control}");
+  await userEvent.click(screen.getByRole("button", { name: "Bold" }));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Message" }).querySelector("strong")?.textContent).toBe("Formatted hello"));
+  await userEvent.keyboard("{ArrowRight}");
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(region.querySelector(".msg-rich strong")?.textContent).toBe("Formatted hello"));
+});
+
+it("keeps Shift+Enter and composing Enter in the draft", async () => {
+  const user = freshUser();
+  const send = vi.spyOn(getMessagingService(user), "sendMessage");
+  await openDirect(user);
+  const box = screen.getByRole("textbox", { name: "Message" });
+  await userEvent.type(box, "First line");
+  await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+  await userEvent.keyboard("Second line");
+  fireEvent.keyDown(box, { key: "Enter", isComposing: true, keyCode: 229 });
+  expect(send).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(send.mock.calls[0][0].body).toBe("First line\nSecond line");
 });
 
 it("shows Sending... and then the message exactly once in the thread", async () => {
@@ -197,16 +255,16 @@ it("blocks Send while an image uploads, then allows it when READY", async () => 
 it("keeps the caption after a failed upload and offers Retry upload and Remove", async () => {
   const user = freshUser();
   await openDirect(user);
-  const box = screen.getByRole("textbox", { name: "Message" }) as HTMLInputElement;
+  const box = screen.getByRole("textbox", { name: "Message" });
   await userEvent.type(box, "My caption");
   await userEvent.upload(fileInput(), new File(["x"], "fail.png", { type: "image/png" }));
   expect(await screen.findByText("Failed")).toBeTruthy();
-  expect(box.value).toBe("My caption");
+  expect(box.textContent).toBe("My caption");
   expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByRole("button", { name: "Retry upload" })).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: /^Remove fail\.png/ }));
   expect(screen.queryByText("Failed")).toBeNull();
-  expect(box.value).toBe("My caption");
+  expect(box.textContent).toBe("My caption");
 });
 
 it("shows Image preview failed and Retry reloads only the URL", async () => {

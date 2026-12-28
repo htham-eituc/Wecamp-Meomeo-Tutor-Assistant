@@ -1,4 +1,5 @@
 import { Avatar } from "../../components/ui";
+import { messageText } from "./rich-message";
 import { formatMessageTime, kindLabel } from "./messages";
 import { makeSnippet } from "./search";
 import type { SearchHit } from "./types";
@@ -34,7 +35,7 @@ export function SearchResults({ hits, query, onOpen }: Props) {
               </span>
               <span className="msg-row__kind">{kindLabel(hit.conversation.kind)}</span>
               <span className="msg-row__preview">
-                {hit.message ? <Highlighted text={hit.message.body} query={query} /> : "Name matches"}
+                {hit.message ? <Highlighted text={messageText(hit.message.body)} query={query} /> : "Name matches"}
               </span>
             </span>
             {hit.message && (

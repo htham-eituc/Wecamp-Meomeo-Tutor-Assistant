@@ -13,11 +13,16 @@
     "pretest": "npm run emails:build"
   },
   "dependencies": {
-    "@wecamp/search": "1.0.0",
     "@supabase/supabase-js": "^2.120.1",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "@wecamp/search": "1.0.0",
+    "dompurify": "^3.5.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7"
+    "react-router-dom": "^7.18.7",
+    "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -1,4 +1,5 @@
 import type { Conversation, ConversationFilter, Message, SearchHit } from "./types";
+import { messageText } from "./rich-message";
 
 /** Lower case and remove accents, one character for one character, so match positions stay valid. */
 export function foldText(text: string): string {
@@ -70,7 +71,7 @@ export function runSearch(
     if (!matchesFilter(conversation, filter)) continue;
     if (findMatch(conversation.name, query)) hits.push({ conversation, message: null });
     const matching = messages
-      .filter((message) => !message.system && findMatch(message.body, query))
+      .filter((message) => !message.system && findMatch(messageText(message.body), query))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
       .slice(0, MAX_MESSAGE_HITS_PER_CONVERSATION);
     for (const message of matching) hits.push({ conversation, message });

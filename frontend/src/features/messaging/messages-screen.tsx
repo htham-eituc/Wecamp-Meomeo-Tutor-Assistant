@@ -81,7 +81,8 @@ export function MessagesScreen({ currentUser }: Props) {
   }, [load]);
 
   // Keep unread counts and previews fresh for threads that are not open.
-  usePolling(refresh, POLL_INTERVAL_MS, status === "ready");
+  usePolling(refresh, service.subscribe ? 30000 : POLL_INTERVAL_MS, status === "ready");
+  useEffect(() => service.subscribe?.('*', refresh), [service, refresh]);
 
   useEffect(() => {
     if (!searching) return;

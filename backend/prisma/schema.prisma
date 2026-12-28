@@ -120,6 +120,7 @@ enum PaymentMethod {
 }
 
 enum ConversationKind {
+  GROUP
   CLASS
   DIRECT
   @@map("conversation_kind")
@@ -495,6 +496,7 @@ model Payment {
 
 // 05 — Messaging
 model Conversation {
+  name      String?
   id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   kind      ConversationKind
   classId   String?          @map("class_id") @db.Uuid

@@ -83,7 +83,8 @@ export function useThread({ service, conversationId, currentUser, onChanged }: O
       });
   }, [service, conversationId, currentUser.id]);
 
-  usePolling(poll, POLL_INTERVAL_MS, status === "ready");
+  usePolling(poll, service.subscribe ? 30000 : POLL_INTERVAL_MS, status === "ready");
+  useEffect(() => service.subscribe?.(conversationId, poll), [service, conversationId, poll]);
 
   const deliver = useCallback(
     (item: PendingMessage) => {

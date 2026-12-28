@@ -133,7 +133,7 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
         {announcement.text && <span key={announcement.id}>{announcement.text}</span>}
       </div>
 
-      <Composer service={service} onSend={send} />
+      <Composer service={service} conversationId={conversation.id} onSend={send} />
     </section>
   );
 }
