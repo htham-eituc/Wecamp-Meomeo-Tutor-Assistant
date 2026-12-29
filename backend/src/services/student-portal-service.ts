@@ -1,4 +1,4 @@
-import { validMakeUps, beforeCutoff, hasHistoricalNote, participates, participationSelect } from "./participation.js";
+import { feedbackEligible, validMakeUps, beforeCutoff, hasHistoricalNote, participates, participationSelect } from "./participation.js";
 import type { AttendanceStatus, BillItemType, LessonStatus, PaymentMethod, Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
 import { ServiceError } from "./service-error.js";
@@ -56,24 +56,31 @@ export function parseRange(from: unknown, to: unknown): { gte?: Date; lt?: Date 
 const lessonInclude = {
   lessonSession: {
     select: {
-      id: true,
+      id: true, tutorId: true,
       classId: true,
       startsAt: true,
       endsAt: true,
       status: true,
       topic: true,
       cancellationReason: true,
-      class: { select: { name: true, tutor: { select: { fullName: true } } } },
+      class: { select: { tutorId: true, name: true, tutor: { select: { fullName: true } } } },
     },
   },
   makeUpFor: { select: { lessonSession: { select: { startsAt: true } } } },
-  enrollment: { select: participationSelect },
+  enrollment: { select: { ...participationSelect, classId: true, student: { select: { tutorId: true, status: true, access: { where: { accessType: "SELF" }, select: { userId: true } } } } } },
   // Only charges and prepaid credits that still count.
   billItems: { where: { voidedAt: null }, select: { id: true } },
   ledgerEntries: { where: { reason: "LESSON_CONSUMPTION", reversals: { none: {} } }, select: { id: true } },
 } satisfies Prisma.LessonParticipantInclude;
 
-type ParticipantRow = Prisma.LessonParticipantGetPayload<{ include: typeof lessonInclude }>;
+type PortalRow = Prisma.LessonParticipantGetPayload<{ include: typeof lessonInclude }>;
+
+type ParticipantRow = Omit<PortalRow, "enrollment" | "lessonSession"> & {
+  enrollment: Pick<PortalRow["enrollment"], keyof typeof participationSelect>;
+  lessonSession: Omit<PortalRow["lessonSession"], "tutorId" | "class"> & {
+    class: Pick<PortalRow["lessonSession"]["class"], "name" | "tutor">;
+  };
+};
 
 /**
  * Lessons are generated ahead of time, so a student can still be on the roster of lessons outside
@@ -83,7 +90,7 @@ type ParticipantRow = Prisma.LessonParticipantGetPayload<{ include: typeof lesso
 export function isStudentLesson(
   row: Pick<
     ParticipantRow,
-    "attendanceStatus" | "note" | "updatedAt" | "billabilityOverride" | "makeUpForParticipantId" | "billItems" | "ledgerEntries"
+    "attendanceStatus" | "note" | "noteUpdatedAt" | "billabilityOverride" | "makeUpForParticipantId" | "billItems" | "ledgerEntries"
   > & {
     enrollment: { startsOn: Date; endsOn: Date | null };
     lessonSession: { startsAt: Date };
@@ -138,7 +145,7 @@ export function toLessonView(row: ParticipantRow): StudentLessonView {
     makeUpFor: row.makeUpFor ? localParts(row.makeUpFor.lessonSession.startsAt).date : null,
     topic: lesson.topic,
     cancellationReason: lesson.status === "CANCELLED" ? lesson.cancellationReason : null,
-    tutorNote: row.note,
+    tutorNote: row.noteUpdatedAt ? row.note : null,
   };
 }
 
@@ -265,8 +272,15 @@ export function createStudentPortalService(db: Db = prisma) {
         include: lessonInclude,
         orderBy: [{ lessonSession: { startsAt: "asc" } }, { id: "asc" }],
       });
-      const valid = await validMakeUps(db, rows, new Date());
-      return { items: rows.filter(row => row.makeUpForParticipantId ? valid.has(row.id) : isStudentLesson(row)).map(toLessonView) };
+      const now = new Date();
+      const valid = await validMakeUps(db, rows, now);
+      return { items: rows.filter(row => row.makeUpForParticipantId ? valid.has(row.id) : isStudentLesson(row)).map(row => {
+        const { enrollment: e, lessonSession: l } = row;
+        const own = row.noteUpdatedAt && e.student.access.some(a => a.userId === userId) && e.classId === l.classId &&
+          e.student.tutorId === l.tutorId && l.class.tutorId === l.tutorId &&
+          feedbackEligible(e, l.startsAt, row, valid, now);
+        return toLessonView(own ? row : { ...row, note: null });
+      }) };
     },
 
     async bills(userId: string, query: { classId?: unknown }) {

@@ -56,12 +56,12 @@ test("detail and PUT forward the authenticated tutor, session and JSON and retur
   const initial = {
     id, classId: "class", className: "English", classType: "FIXED_GROUP", tuitionPolicy: "PER_ATTENDED_SESSION",
     startsAt: new Date("2026-01-01T01:00Z"), endsAt: new Date("2026-01-01T02:00Z"),
-    rosterMode: "CLASS_ROSTER", status: "SCHEDULED", delivered: false, revision: "a".repeat(64),
+    rosterMode: "CLASS_ROSTER", status: "SCHEDULED", delivered: false, revision: "a".repeat(64), attendanceGuard: "c".repeat(64),
     progress: { marked: 0, total: 1 },
     participants: [{
       participantId, enrollmentId: "enrollment", studentId: "student", studentName: "Lan",
       enrollmentStartsOn: "2026-01-01", enrollmentEndsOn: null, confirmedBooking: false,
-      includedMakeUp: false, markLockReason: null, attendanceStatus: "PENDING", note: null, makeUpForParticipantId: null, originalLessonId: null,
+      includedMakeUp: false, markLockReason: null, attendanceStatus: "PENDING", note: null, noteUpdatedAt: null, makeUpForParticipantId: null, originalLessonId: null,
       activeMakeUp: null, makeUpEligible: false, prepaidRemaining: null, prepaidCovered: false,
       billabilityOverride: null, billable: false, unitRateSnapshot: "100", effectiveRate: "100",
     }],

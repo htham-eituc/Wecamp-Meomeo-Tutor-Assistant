@@ -1,3 +1,6 @@
+import { reconcileFeedback, remapDraft } from "../lesson-notes/attendance-feedback";
+import type { NoteStudent } from "../../services/lesson-note-service";
+import { LessonNotes, type NoteGuard } from "../lesson-notes/lesson-notes";
 import { Link } from "react-router-dom";
 import { ApiError } from "../../services/api";
 import { attendanceError } from "./service";
@@ -62,6 +65,8 @@ type Props = {
   studentId?: string;
 };
 export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, studentId }: Props) {
+  const feedback = useRef(new Map<string, NoteStudent>());
+  const noteGuard = useRef<NoteGuard>(null);
   const reason = readOnly(l, now);
   const completed = l.status === "Completed";
   const heading = useRef<HTMLElement>(null);
@@ -100,6 +105,12 @@ export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, s
     notify("");
   }
   function leave(where: "back" | "cancel") {
+    ask(undefined);
+    if ((where === "back" || !completed) && noteGuard.current) {
+      noteGuard.current.request(() => finishLeaving(where));
+    } else finishLeaving(where);
+  }
+  function finishLeaving(where: "back" | "cancel") {
     drafts.delete(l);
     ask(undefined);
     fail("");
@@ -114,7 +125,9 @@ export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, s
     fail("");
     notify("");
     try {
-      const saved = await service.save(l, draft);
+      const current = await reconcileFeedback(service, l, feedback.current);
+      const saved = await service.save(current, remapDraft(l, current, draft));
+      feedback.current.clear();
       drafts.delete(l);
       onSaved(saved);
       setDraft(draftFor(saved));
@@ -172,6 +185,8 @@ export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, s
         </small>
       )}
       {!!l.roster.length && (
+        <LessonNotes lessonId={l.id} guard={noteGuard}
+          onSaved={student => feedback.current.set(student.enrollmentId, student)}>{(status, row) => (
         <Card padding="none">
           <div className="att-between att-pad">
             <strong aria-live="polite">
@@ -191,13 +206,15 @@ export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, s
               </Button>
             )}
           </div>
+          {status && <div className="att-note-tools">{status}</div>}
           {l.roster.toSorted(compareStudents).map((p) => {
             const mark = draft.marks[p.id];
             const link = handoff(l, p);
+            const item = row({ studentId: p.studentId, enrollmentId: p.enrollmentId });
             const label = completed && !editing && p.source ? tuitionLabel(l.policy, p.source) : null;
             return (
+              <div key={p.enrollmentId} className={item.editor ? "feedback-selected" : undefined}>
               <div
-                key={p.id}
                 className="att-person att-pad"
                 tabIndex={-1}
                 ref={studentId === p.studentId ? selectedRow : undefined}
@@ -206,6 +223,7 @@ export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, s
                   <Avatar name={p.name} />
                   <div>
                     <strong>{p.name}</strong>
+                    {item.action}
                     {p.linkedMakeUp && (
                       <small>
                         This absence is linked to a make-up. Resolve that booking before changing it.
@@ -249,16 +267,19 @@ export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, s
                   <div className="att-name">
                     <Badge tone={markTones[mark]}>{mark}</Badge>
                     {!editing && !stale && link && (
-                      <Button variant="secondary" onClick={() => select(link)}>
+                      <Button variant="secondary" onClick={() => noteGuard.current ? noteGuard.current.request(() => select(link)) : select(link)}>
                         Schedule make-up
                       </Button>
                     )}
                   </div>
                 )}
               </div>
+              {item.editor}
+              </div>
             );
           })}
         </Card>
+        )}</LessonNotes>
       )}
       {editable && !completed && (
         <>
@@ -278,7 +299,7 @@ export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, s
         </>
       )}
       {error && <Banner tone="danger">{error}</Banner>}
-      {stale && <Button onClick={reload}>Discard draft and reload latest</Button>}
+      {stale && <Button onClick={() => noteGuard.current ? noteGuard.current.request(reload) : reload()}>Discard draft and reload latest</Button>}
       {!reason && !stale && (
         <div className="att-actions">
           {editable ? (

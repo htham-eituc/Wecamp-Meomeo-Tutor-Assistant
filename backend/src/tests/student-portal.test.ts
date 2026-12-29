@@ -36,7 +36,7 @@ test("date ranges are validated and read as Vietnam days", () => {
 test("lessons carry attendance, make-up and cancellation details", () => {
   const view = toLessonView({
     id: "p1", lessonSessionId: "l1", enrollmentId: "e1", attendanceStatus: "ABSENT", billabilityOverride: null,
-    unitRateSnapshot: null, makeUpForParticipantId: "p0", note: "Sick", createdAt: new Date(), updatedAt: new Date(),
+    unitRateSnapshot: null, makeUpForParticipantId: "p0", note: "Sick", noteUpdatedAt: new Date(), createdAt: new Date(), updatedAt: new Date(),
     lessonSession: {
       id: "l1", classId: CLASS_ID, startsAt: new Date("2026-12-22T12:30:00Z"), endsAt: new Date("2026-12-22T14:00:00Z"),
       status: "CANCELLED", topic: "Fractions", cancellationReason: "Tutor ill",
@@ -60,7 +60,7 @@ function lessonRow(startsAt: string, enrollment: { startsOn: string; endsOn: str
   const start = new Date(startsAt);
   return {
     id: `p-${startsAt}`, lessonSessionId: `l-${startsAt}`, enrollmentId: "e1", attendanceStatus: "PENDING", billabilityOverride: null,
-    unitRateSnapshot: null, makeUpForParticipantId: null, note: null, createdAt: start, updatedAt: start,
+    unitRateSnapshot: null, makeUpForParticipantId: null, note: null, noteUpdatedAt: null, createdAt: start, updatedAt: start,
     lessonSession: {
       id: `l-${startsAt}`, classId: CLASS_ID, startsAt: start, endsAt: new Date(start.getTime() + 3_600_000),
       status: "SCHEDULED", topic: null, cancellationReason: null, class: { name: "Toán 9", tutor: { fullName: "Cô Lan" } },
@@ -87,7 +87,7 @@ test("lessons outside the enrollment dates stay when the tutor recorded somethin
     isStudentLesson(lessonRow("2026-12-25T03:00:00Z", { startsOn: "2026-12-10", endsOn: "2026-12-20" }, overrides));
   assert.equal(shown({}), false);
   for (const attendanceStatus of ["PRESENT", "ABSENT", "NO_SHOW"] as const) assert.equal(shown({ attendanceStatus }), true);
-  assert.equal(shown({ note: "Bring workbook" }), true);
+  assert.equal(shown({ note: "Bring workbook", noteUpdatedAt: new Date("2026-12-25T04:00Z") }), true);
   assert.equal(shown({ billabilityOverride: false }), true);
   assert.equal(shown({ makeUpForParticipantId: "p0" }), true);
   assert.equal(shown({ billItems: [{ id: "i1" }] }), true);

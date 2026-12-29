@@ -1,3 +1,4 @@
+import { lessonNotes } from "../src/services/lesson-note-service";
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -12,7 +13,7 @@ import type { PrismaClient } from "../../backend/src/generated/prisma/client";
 vi.mock("../src/lib/supabase", () => ({
   authClient: () => ({ auth: { getSession: async () => ({ data: { session: { access_token: "test" } } }) } }),
 }));
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.restoreAllMocks(); cleanup(); vi.unstubAllGlobals(); });
 
 const id = crypto.randomUUID(), classId = crypto.randomUUID(), tutorId = crypto.randomUUID();
 const day = new Date("2024-02-29");
@@ -37,6 +38,9 @@ async function detail(): Promise<LessonDto> {
   return JSON.parse(JSON.stringify(await service.detail(tutorId, id)));
 }
 function open(query: string) {
+  // Keep the attendance HTTP assertions independent of the separate feedback GET.
+  vi.spyOn(lessonNotes, "list").mockResolvedValue({ lessonId: id, className: "Math", tutorName: "Tutor",
+    startsAt: day.toISOString(), endsAt: day.toISOString(), topic: null, students: [] });
   render(<MemoryRouter initialEntries={["/tutor/attendance?" + query]}><Attendance service={attendanceApi} /></MemoryRouter>);
   return userEvent.setup();
 }

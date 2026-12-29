@@ -17,6 +17,7 @@ export type ParticipantDto = {
   confirmedBooking: boolean;
   attendanceStatus: Status;
   note: string | null;
+  noteUpdatedAt: string | null;
   markLockReason: "ARCHIVED_STUDENT" | "MAKEUP_CONFLICT" | "FINANCIAL_CONFLICT" | null;
   makeUpForParticipantId: string | null;
   originalLessonId: string | null;
@@ -41,6 +42,7 @@ export type LessonDto = {
   status: keyof typeof lifecycle;
   rosterMode: "CLASS_ROSTER" | "SELECTED_PARTICIPANTS";
   revision: string;
+  attendanceGuard: string;
   delivered: boolean;
   progress: { marked: number; total: number };
   participants: ParticipantDto[];

@@ -15,7 +15,7 @@ function participant(enrollment = member()) {
   return { id: randomUUID(), updatedAt: now, enrollment, enrollmentId: enrollment.id, lessonSessionId: id,
     _count: { ledgerEntries: 0, billItems: 0, makeUps: 0 },
     unitRateSnapshot: 9007199254740993n as bigint | null, billabilityOverride: null as boolean | null,
-    makeUpForParticipantId: null as string | null, attendanceStatus: "PENDING", note: null as string | null,
+    makeUpForParticipantId: null as string | null, attendanceStatus: "PENDING", note: null as string | null, noteUpdatedAt: null as Date | null,
     makeUps: [] as { id: string; lessonSessionId: string; lessonSession: { tutorId: string } }[],
     billItems: [] as { id: string }[], ledgerEntries: [] as { id: string; enrollmentId: string }[] };
 }
@@ -372,6 +372,7 @@ test("completion retains pending history across archival and date edits", async 
     lesson.participants.push(historical);
   }
   p.note = "Existing attendance note";
+  p.noteUpdatedAt = now;
   const archived = participant();
   archived.enrollment.student.status = "ARCHIVED";
   lesson.participants.push(archived);
@@ -482,6 +483,7 @@ test("archive without a participant never adds a learner, archived notes and mar
   p.enrollment.student.status = "ARCHIVED";
   p.enrollment.startsOn = new Date("2026-01-03");
   p.note = "Previously saved";
+  p.noteUpdatedAt = new Date();
   assert.equal((await detail()).participants[0].note, p.note);
   p.attendanceStatus = "ABSENT";
   p.note = null;
@@ -621,4 +623,17 @@ test("only a later Vietnam day can use the original absence beyond a natural end
   assert.equal(allowsMakeUp(member, new Date("2026-02-01"), next), false);
   assert.equal(allowsMakeUp({ ...member, participationEndsAt: next }, original, next), false);
   assert.equal(allowsMakeUp({ ...member, cancelledAt: original }, original, next), false);
+});
+
+test("partial, delivered and corrected attendance cannot clear or overwrite published feedback", async () => {
+  const { p, save } = fixture();
+  p.note = "Published feedback";
+  p.noteUpdatedAt = day;
+  for (const note of [undefined, "", null, "stale text"]) {
+    await save("PRESENT", false, note);
+    await save("PRESENT", true, note);
+    const corrected = await save("ABSENT", true, note);
+    assert.equal(corrected.participants[0].note, "Published feedback");
+    assert.deepEqual(corrected.participants[0].noteUpdatedAt, day);
+  }
 });

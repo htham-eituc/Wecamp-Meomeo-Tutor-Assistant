@@ -302,6 +302,10 @@ test("exact Vietnam noon cutoff excludes the same afternoon, even with a retaine
   const member = await db.enrollment.findUniqueOrThrow({ where: { id: e.id } });
   assert.deepEqual(member.endsOn, date(2));
   assert.deepEqual(member.participationEndsAt, noon);
+  for (const row of await db.lessonSession.findMany({ where: { classId: f.classId, startsAt: { gte: noon } } })) {
+    await assert.rejects(editor(f, row.id), { status: 404 });
+    await assert.rejects(feedback.studentFeedback(f.userId, row.id), { status: 404 });
+  }
   const later = createBillingService(db, () => date(6));
   const preview = await later.preview(f.tutorId, { classId: f.classId, studentId: f.studentId, startsOn: iso(2), endsOn: iso(4) });
   assert.equal(preview.attendancePending, false);
@@ -761,6 +765,8 @@ test("a second enrollment cannot borrow an absence from the same student's old e
     lessonSessionId: lesson.id, enrollmentId: next.id, makeUpForParticipantId: absence.id,
     unitRateSnapshot: 100000n, billabilityOverride: true,
   } });
+  await assert.rejects(editor(f, lesson.id), { status: 404 });
+  await assert.rejects(feedback.studentFeedback(f.userId, lesson.id), { status: 404 });
   assert.equal((await attendance.detail(f.tutorId, lesson.id)).progress.total, 0);
   assert.ok(!(await studentPortalService.lessons(f.userId, {})).items.some(l => l.id === lesson.id));
   const preview = await createBillingService(db).preview(f.tutorId, { classId: f.classId, startsOn: iso(1), endsOn: iso(4) });
@@ -772,7 +778,7 @@ test("unchanged preparation note is not redated by a mark and a correction", asy
   const lesson = await f.lesson(-4, "SCHEDULED", true);
   const prepared = date(-6);
   const row = await db.lessonParticipant.create({ data: {
-    enrollmentId: e.id, lessonSessionId: lesson.id, unitRateSnapshot: 100000n, note: "Before class", updatedAt: prepared,
+    enrollmentId: e.id, lessonSessionId: lesson.id, unitRateSnapshot: 100000n, note: "Before class", noteUpdatedAt: prepared, updatedAt: prepared,
   } });
   for (const mark of ["PRESENT", "PENDING"]) {
     const view = await attendance.detail(f.tutorId, lesson.id);
@@ -780,7 +786,8 @@ test("unchanged preparation note is not redated by a mark and a correction", asy
       participants: [{ participantId: row.id, attendanceStatus: mark }] });
   }
   const saved = await db.lessonParticipant.findUniqueOrThrow({ where: { id: row.id } });
-  assert.deepEqual(saved.updatedAt, prepared);
+  assert.deepEqual(saved.noteUpdatedAt, prepared);
+  assert.ok(saved.updatedAt > prepared);
   assert.equal(saved.note, "Before class");
   assert.equal(await db.attendanceAuditEvent.count({ where: { lessonParticipantId: row.id } }), 2);
 });
@@ -830,4 +837,136 @@ test("cancelled make-up remains in history without a charge or duplicate active 
     requestId: randomUUID(), startsAt: date(3).toISOString(), endsAt: new Date(+date(3) + hour).toISOString(),
   });
   assert.equal((await attendance.detail(f.tutorId, next.id)).participants.length, 1);
+});
+
+const { createLessonNoteService } = await import("../../services/lesson-note-service.js");
+const feedback = createLessonNoteService(db);
+type Owner = Awaited<ReturnType<typeof fixture>>;
+
+async function editor(f: Owner, id: string) {
+  const { revision, participantId, enrollmentId } = (await feedback.read(f.tutorId, id, f.studentId)).students[0];
+  return (text: string) => feedback.save(f.tutorId, id, f.studentId, { text, revision, participantId, enrollmentId });
+}
+
+for (const fee of ["included", "additional"] as const) test("SELF feedback after natural expiry: " + fee, async () => {
+  const { f, original, absence } = await missedLesson();
+  const { id } = await schedulingService.makeup(f.tutorId, original.id, {
+    requestId: randomUUID(), participantId: absence.id, startsAt: date(2).toISOString(),
+    endsAt: new Date(+date(2) + hour).toISOString(), fee, ...(fee === "additional" && { amount: 70000 }),
+  }) as { id: string };
+  const before = await attendance.detail(f.tutorId, id);
+  const other = await fixture();
+  await (await editor(f, id))("Follow up");
+  assert.equal((await feedback.studentFeedback(f.userId, id)).tutorNote, "Follow up");
+  assert.equal((await studentPortalService.lessons(f.userId, {})).items.find(l => l.id === id)?.tutorNote, "Follow up");
+  await assert.rejects(feedback.studentFeedback(other.userId, id), { status: 404 });
+  await assert.rejects(feedback.read(other.tutorId, id), { status: 404 });
+  const after = await attendance.detail(f.tutorId, id);
+  assert.equal(before.attendanceGuard, after.attendanceGuard);
+  assert.deepEqual(after.participants[0], { ...before.participants[0], note: "Follow up", noteUpdatedAt: after.participants[0].noteUpdatedAt });
+  await f.archive();
+  await f.restore();
+  await assert.rejects(feedback.studentFeedback(f.userId, id), { status: 404 });
+  await assert.rejects(editor(f, id), { status: 404 });
+});
+
+test("two provisional writes and two edits each produce one winner without charges or audit", async () => {
+  const f = await fixture();
+  await f.price();
+  const e = await f.enroll(-5);
+  const { id } = await f.lesson(-1);
+  await db.enrollment.update({ where: { id: e.id }, data: { createdAt: date(-4) } });
+  const initial = await attendance.detail(f.tutorId, id);
+  assert.equal(initial.participants[0].participantId, null);
+  for (const prefix of ["create", "edit"]) {
+    const save = await editor(f, id);
+    const results = await Promise.allSettled([save(prefix + " A"), save(prefix + " B")]);
+    const winners = results.filter(r => r.status === "fulfilled");
+    assert.equal(winners.length, 1);
+    assert.equal(results.find(r => r.status === "rejected")?.reason.code, "NOTE_CONFLICT");
+    const winner = winners[0].value.students[0];
+    assert.equal((await feedback.studentFeedback(f.userId, id)).tutorNote, winner.note?.text);
+    await assert.rejects(save("stale"), { code: "NOTE_CONFLICT" });
+    const rows = await db.lessonParticipant.findMany({ where: { lessonSessionId: id },
+      include: { billItems: true, ledgerEntries: true } });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].attendanceStatus, "PENDING");
+    assert.equal(rows[0].unitRateSnapshot, 100000n);
+    assert.deepEqual(rows[0].billItems, []);
+    assert.deepEqual(rows[0].ledgerEntries, []);
+    assert.equal(await db.attendanceAuditEvent.count({ where: { lessonSessionId: id } }), 0);
+    assert.equal((await attendance.detail(f.tutorId, id)).attendanceGuard, initial.attendanceGuard);
+  }
+});
+
+test("feedback races delivery, survives a correction and stays independent of audit", async () => {
+  const { f, original, absence } = await missedLesson();
+  const id = original.id;
+  const save = await editor(f, id);
+  const mark = (revision: string) => attendance.save(f.tutorId, id, {
+    revision, delivered: true, participants: [{ participantId: absence.id, attendanceStatus: "PRESENT" }],
+  });
+  const initial = await attendance.detail(f.tutorId, id);
+  const results = await Promise.allSettled([save("Attempt"), mark(initial.revision)]);
+  assert.ok(results.some(r => r.status === "fulfilled"));
+  for (const result of results) if (result.status === "rejected") assert.equal(result.reason.status, 409);
+  if (results[0].status === "rejected") await (await editor(f, id))("Attempt");
+  const before = await feedback.studentFeedback(f.userId, id);
+  assert.equal(before.tutorNote, "Attempt");
+  await assert.rejects(mark(initial.revision), { code: "STALE_REVISION" });
+  await mark((await attendance.detail(f.tutorId, id)).revision);
+  assert.deepEqual(await feedback.studentFeedback(f.userId, id), before);
+  await (await editor(f, id))("Corrected");
+  assert.equal((await feedback.studentFeedback(f.userId, id)).tutorNote, "Corrected");
+  assert.equal(await db.attendanceAuditEvent.count({ where: { lessonSessionId: id } }), 1);
+  await f.archive();
+  assert.equal((await feedback.studentFeedback(f.userId, id)).tutorNote, "Corrected");
+});
+
+test("archive racing late enrollment feedback closes future access even after restore", async () => {
+  const f = await fixture();
+  await f.price();
+  const { id } = await f.lesson(2);
+  await f.enroll(-1);
+  const save = await editor(f, id);
+  const [archived, write] = await Promise.allSettled([f.archive(), save("Preparation")]);
+  if (archived.status === "rejected") throw archived.reason;
+  if (write.status === "rejected") assert.ok([404, 409].includes(write.reason.status));
+  await f.restore();
+  await assert.rejects(editor(f, id), { status: 404 });
+  await assert.rejects(feedback.studentFeedback(f.userId, id), { status: 404 });
+  assert.ok(!(await studentPortalService.lessons(f.userId, {})).items.some(row => row.id === id));
+});
+
+test("feedback transaction rollback preserves the previous note and timestamp", async () => {
+  const { f, original } = await missedLesson();
+  const { id } = original;
+  await (await editor(f, id))("Original");
+  const before = await feedback.studentFeedback(f.userId, id);
+  const { revision, participantId, enrollmentId } = (await feedback.read(f.tutorId, id)).students[0];
+  let observed = false;
+  const failing = createLessonNoteService({
+    $transaction: (run: (tx: unknown) => Promise<unknown>) => db.$transaction(async tx => {
+      await run(tx);
+      observed = (await tx.lessonParticipant.findUniqueOrThrow({ where: { id: participantId! } })).note === "Rollback";
+      throw new Error("Rollback probe");
+    }, { isolationLevel: "Serializable" }),
+  } as unknown as typeof db);
+  await assert.rejects(failing.save(f.tutorId, id, f.studentId,
+    { revision, participantId, enrollmentId, text: "Rollback" }), { status: 503 });
+  assert.ok(observed);
+  assert.deepEqual(await feedback.studentFeedback(f.userId, id), before);
+});
+
+test("legacy notes and historical attendance alone cannot publish via Student Portal", async () => {
+  const { f, original, absence, e } = await missedLesson();
+  const portal = async () => (await studentPortalService.lessons(f.userId, {})).items.find(l => l.id === original.id);
+  await db.lessonParticipant.update({ where: { id: absence.id }, data: { note: "Undated" } });
+  assert.equal((await portal())?.tutorNote, null);
+  assert.equal((await feedback.studentFeedback(f.userId, original.id)).tutorNote, null);
+  await (await editor(f, original.id))("Published");
+  assert.equal((await portal())?.tutorNote, "Published");
+  await db.enrollment.update({ where: { id: e.id }, data: { endsOn: date(-6) } });
+  assert.equal((await portal())?.tutorNote, null);
+  await assert.rejects(feedback.studentFeedback(f.userId, original.id), { status: 404 });
 });

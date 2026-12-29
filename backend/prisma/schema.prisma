@@ -379,6 +379,7 @@ model LessonParticipant {
   unitRateSnapshot       BigInt?          @map("unit_rate_snapshot")
   makeUpForParticipantId String?          @map("make_up_for_participant_id") @db.Uuid
   note                   String?
+  noteUpdatedAt          DateTime?        @map("note_updated_at") @db.Timestamptz(6)
   createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 

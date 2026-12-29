@@ -1,4 +1,4 @@
-import { validMakeUps, eligibleParticipant, beforeCutoff, hasHistoricalNote, participates, participationSelect, writeConflict } from "./participation.js";
+import { mayExpand, validMakeUps, eligibleParticipant, beforeCutoff, hasHistoricalNote, participates, participationSelect, writeConflict } from "./participation.js";
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import { localDay } from "./scheduling-plan.js";
@@ -41,17 +41,8 @@ function hasHistory(p: Participant, start: Date) {
     p.makeUpForParticipantId !== null || p._count.billItems > 0 || p._count.ledgerEntries > 0 || p._count.makeUps > 0;
 }
 
-function mayExpand(lesson: Lesson, now: Date) {
-  if (lesson.status !== "SCHEDULED") return false;
-  if (lesson.startsAt > now) return true;
-  // Do not backfill a started lesson after marks or financial activity.
-  return !lesson.participants.some(p =>
-    p.attendanceStatus !== "PENDING" || p._count.billItems > 0 || p._count.ledgerEntries > 0);
-}
-
 function roster(lesson: Lesson, now: Date, valid: Set<string>) {
   const cls = lesson.class;
-  const automatic = lesson.rosterMode === "CLASS_ROSTER" && cls.classType !== "FLEXIBLE_PRIVATE";
   const rows: { member: Member; participant?: Participant }[] = [];
   const existing = new Set<string>();
   for (const p of lesson.participants) {
@@ -67,7 +58,7 @@ function roster(lesson: Lesson, now: Date, valid: Set<string>) {
         (!p.makeUpForParticipantId && lesson.startsAt <= now && hasHistory(p, lesson.startsAt)))
       rows.push({ member: p.enrollment, participant: p });
   }
-  if (automatic && mayExpand(lesson, now)) {
+  if (mayExpand(lesson, now)) {
     for (const e of cls.enrollments) {
       if (e.student.tutorId === lesson.tutorId && e.classId === lesson.classId && !existing.has(e.id) &&
           e.student.status === "ACTIVE" && participates(e, lesson.startsAt) && e.createdAt < lesson.startsAt)
@@ -120,7 +111,7 @@ function represent(lesson: Lesson, balances: Map<string, number>, now: Date, val
       enrollmentEndsOn: member.endsOn ? fromDbDate(member.endsOn) : null,
       confirmedBooking: classType === "FLEXIBLE_PRIVATE" && lesson.availabilitySlotId != null && !!p,
       includedMakeUp: !!p?.makeUpForParticipantId && override === false,
-      studentName: member.student.fullName, attendanceStatus, markLockReason, note: p?.note ?? null,
+      studentName: member.student.fullName, attendanceStatus, markLockReason, note: p?.note ?? null, noteUpdatedAt: p?.noteUpdatedAt ?? null,
       makeUpForParticipantId: p?.makeUpForParticipantId ?? null, originalLessonId: p?.makeUpFor?.lessonSessionId ?? null,
       activeMakeUp: linked ? { lessonId: linked.lessonSessionId, participantId: linked.id } : null,
       makeUpEligible: delivered && endsAt <= now && attendanceStatus === "ABSENT" && !linked && !p?.makeUpForParticipantId &&
@@ -136,16 +127,28 @@ function represent(lesson: Lesson, balances: Map<string, number>, now: Date, val
   // Exclude wall-clock eligibility and credits purchased for other sessions from the revision.
   const state = rows.map(({ p, member, rate, consumption }) => [
     member.id, member.student.id, member.student.status, member.startsOn, member.endsOn, member.participationEndsAt, member.cancelledAt,
-    p?.id, p?.updatedAt, p?.attendanceStatus, p?.note, p?.billabilityOverride, p?.makeUpForParticipantId,
+    p?.id, p?.updatedAt, p?.attendanceStatus, p?.note, p?.noteUpdatedAt, p?.billabilityOverride, p?.makeUpForParticipantId,
     p?.makeUps.map(m => m.id), p?.unitRateSnapshot?.toString(), rate?.toString(), consumption,
     p?.billItems.map(item => item.id).sort(), p?._count.billItems, p?._count.ledgerEntries, p?._count.makeUps,
   ]);
-  const revision = createHash("sha256").update(JSON.stringify([id, classId, classType, tuitionPolicy,
-    lesson.class.status, startsAt, endsAt, status, rosterMode, lesson.availabilitySlotId, updatedAt, state])).digest("hex");
+  const header = [id, classId, classType, tuitionPolicy, lesson.class.status, startsAt, endsAt,
+    status, rosterMode, lesson.availabilitySlotId, updatedAt];
+  const digest = (fields: unknown[]) => createHash("sha256").update(JSON.stringify([header, fields])).digest("hex");
+  const revision = digest(state);
+  // A second comparison token protects hidden state during feedback reconciliation.
+  // Normalize only an empty participant becoming a priced pending row. The client
+  // separately verifies IDs, note text, timestamps and every exposed DTO field.
+  const attendanceGuard = digest(rows.map(({ member, p, consumption, rate }) => [
+    member.id, member.student.id, member.student.status, member.startsOn, member.endsOn,
+    member.participationEndsAt, member.cancelledAt, p?.attendanceStatus ?? "PENDING",
+    p?.billabilityOverride, p?.makeUpForParticipantId, p?.makeUps.map(m => m.id) ?? [],
+    rate?.toString(), consumption, p?.billItems.map(item => item.id).sort() ?? [],
+    p?._count.billItems ?? 0, p?._count.ledgerEntries ?? 0, p?._count.makeUps ?? 0,
+  ]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
   const participants = rows.map(r => r.value);
   const marked = participants.filter(p => p.attendanceStatus !== "PENDING").length;
   return { lesson, rows, result: { id, classId, className: name, classType, tuitionPolicy, startsAt, endsAt,
-    status, rosterMode, delivered, revision, participants, progress: { marked, total: participants.length } } };
+    status, rosterMode, delivered, revision, attendanceGuard, participants, progress: { marked, total: participants.length } } };
 }
 
 async function read(tx: Tx, tutorId: string, where: Prisma.LessonSessionWhereInput, now: Date) {
@@ -177,7 +180,9 @@ async function write(tx: Tx, tutorId: string, id: string, input: ReturnType<type
     const mark = input.marks.get(p?.id ?? "new:" + member.id);
     if (!mark || input.marks.size !== rows.length)
       throw new ServiceError(400, "INVALID_ROSTER", "Submit the complete current roster.");
-    const note = mark.note === undefined ? value.note : mark.note;
+    // Legacy clients can seed an empty tutor note, never replace or publish
+    // feedback. Student-visible edits require the dedicated revision-checked PUT.
+    const note = value.note === null ? mark.note?.trim() || undefined : undefined;
     const changed = mark.attendanceStatus !== value.attendanceStatus;
     if (changed && mark.attendanceStatus === "PENDING" && (member.participationEndsAt || member.student.status === "ARCHIVED"))
       conflict("A closed enrollment cannot return to pending attendance.", "ARCHIVED_STUDENT");
@@ -188,7 +193,7 @@ async function write(tx: Tx, tutorId: string, id: string, input: ReturnType<type
     const consume = (completing || (changed && result.delivered)) && mark.attendanceStatus === "PRESENT" &&
       !consumption && (value.prepaidRemaining ?? 0) > 0 && value.billabilityOverride !== false;
     const reverse = changed && consumption && mark.attendanceStatus !== "PRESENT";
-    const update = !p || changed || note !== value.note;
+    const update = !p || changed || note !== undefined;
     if ((!p || changed || completing) && needsRate(result.tuitionPolicy)) {
       requirePrice(rate);
     }
@@ -204,7 +209,7 @@ async function write(tx: Tx, tutorId: string, id: string, input: ReturnType<type
   const events: Prisma.AttendanceAuditEventCreateManyInput[] = [];
   for (const { p, member, mark, previous, note, consume, reverse, consumption, update, rate } of changes) {
     let participantId = p?.id;
-    const data = { attendanceStatus: mark.attendanceStatus, note };
+    const data = { attendanceStatus: mark.attendanceStatus, ...(note && { note }) };
     if (!p) {
       const created = await tx.lessonParticipant.create({ data: {
         ...data, lessonSessionId: id, enrollmentId: member.id, unitRateSnapshot: rate,
@@ -213,9 +218,6 @@ async function write(tx: Tx, tutorId: string, id: string, input: ReturnType<type
     } else if (update || (completing && p.unitRateSnapshot === null && rate !== null)) {
       await tx.lessonParticipant.update({ where: { id: p.id, lessonSessionId: id }, data: {
         ...data,
-        // Do not promote an unchanged preparation note to historical evidence
-        // through a mark or snapshot-only write. The lesson revision still advances.
-        ...(p.note && p.note === note && p.updatedAt < lesson.startsAt && { updatedAt: p.updatedAt }),
         ...((completing || mark.attendanceStatus !== p.attendanceStatus) && p.unitRateSnapshot === null && rate !== null && { unitRateSnapshot: rate }),
       } });
     }

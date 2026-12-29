@@ -32,7 +32,7 @@ try {
     assert.equal(row.makeUpForParticipantId, null);
     assert.equal(row.billabilityOverride, null);
   }
-  const save = (lesson: typeof lessons[number], note: string) => service.save(tutor, lesson.id, {
+  const save = (lesson: typeof lessons[number], note?: string) => service.save(tutor, lesson.id, {
     revision: lesson.revision, delivered: true, participants: [
       { participantId: lesson.participants[0].participantId, attendanceStatus: "PRESENT", note },
     ],
@@ -73,7 +73,7 @@ try {
   }), error => error === failure);
   assert.deepEqual(await snapshot(db), before);
 
-  const results = await Promise.all(lessons.map(l => save(l, "present")));
+  const results = await Promise.all(lessons.map(l => save(l)));
   assert.equal(results.filter(l => l.participants[0].prepaidCovered).length, 1);
   assert.equal(results.filter(l => l.participants[0].billable).length, 1);
   const fresh = await service.detail(tutor, ids[0]);

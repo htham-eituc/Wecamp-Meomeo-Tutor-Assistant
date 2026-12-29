@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
+import * as feedback from "../src/services/lesson-note-service";
 import { useAuth } from "../src/auth/auth-context";
 import { Header } from "../src/components/layout/header";
 import { LinkPrompt } from "../src/features/student-portal/link-prompt";
@@ -262,6 +263,27 @@ describe("StudentSchedulePage", () => {
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Great work")).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Open class" })).toBeTruthy();
+  });
+
+  it("shows one read-only feedback panel for a saved lesson with a portal note", async () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    api.lessons = [lesson({ id, attendance: "PRESENT", lessonStatus: "COMPLETED", tutorNote: "Earlier feedback" })];
+    const read = vi.spyOn(feedback, "getStudentFeedback").mockResolvedValue({
+      id, tutorNote: "Latest feedback", noteUpdatedAt: null, className: "Math", tutorName: "Lan",
+      topic: null, startsAt: "2026-07-01T10:00:00Z", endsAt: "2026-07-01T11:00:00Z",
+    });
+    try {
+      render(<MemoryRouter><StudentSchedulePage /></MemoryRouter>);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: /19:30.*Present/ }));
+      const dialog = within(screen.getByRole("dialog"));
+      expect(await dialog.findByText("Latest feedback")).toBeTruthy();
+      expect(dialog.queryByText("Earlier feedback")).toBeNull();
+      expect(dialog.queryByRole("textbox")).toBeNull();
+      expect(read.mock.calls[0][0]).toBe(id);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it("shows no-show as its own status in the week, month and lesson details", async () => {

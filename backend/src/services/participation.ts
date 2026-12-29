@@ -24,8 +24,8 @@ export function beforeCutoff(member: Membership, start: Date) {
 }
 
 // Outside enrollment dates, a preparation note alone is not evidence of attendance.
-export function hasHistoricalNote(row: { note: string | null; updatedAt: Date }, start: Date) {
-  return row.note !== null && row.updatedAt >= start;
+export function hasHistoricalNote(row: { note: string | null; noteUpdatedAt: Date | null }, start: Date) {
+  return row.note !== null && row.noteUpdatedAt !== null && row.noteUpdatedAt >= start;
 }
 
 export function participates(member: Membership, start: Date) {
@@ -130,4 +130,25 @@ export async function syncFutureRoster(tx: Tx, tutorId: string,
     lessonSessionId: l.id, enrollmentId: id, attendanceStatus: "PENDING",
     unitRateSnapshot: rate ? requirePrice(resolvePrice(terms, pricingDay(l.startsAt), id)) : null,
   })), skipDuplicates: true });
+}
+
+export function mayExpand(lesson: {
+  startsAt: Date; status: string; rosterMode: string; availabilitySlotId: string | null;
+  class: { classType: string };
+  participants: { attendanceStatus: string; makeUpForParticipantId: string | null;
+    _count: { billItems: number; ledgerEntries: number } }[];
+}, now: Date) {
+  if (lesson.status !== "SCHEDULED" || lesson.rosterMode !== "CLASS_ROSTER" ||
+      lesson.class.classType === "FLEXIBLE_PRIVATE" || lesson.availabilitySlotId ||
+      lesson.participants.some(p => p.makeUpForParticipantId)) return false;
+  if (lesson.startsAt > now) return true;
+  // Do not backfill a started lesson after marks or financial activity.
+  return !lesson.participants.some(p =>
+    p.attendanceStatus !== "PENDING" || p._count.billItems > 0 || p._count.ledgerEntries > 0);
+}
+
+export function feedbackEligible(member: Membership & { student: { status: string } },
+  start: Date, row: Link | undefined, valid: Set<string>, now: Date) {
+  if (member.student.status !== "ACTIVE" && start > now) return false;
+  return row ? eligibleParticipant(member, start, row, valid) : participates(member, start);
 }
