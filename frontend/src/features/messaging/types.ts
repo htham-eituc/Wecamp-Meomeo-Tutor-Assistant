@@ -55,6 +55,8 @@ export type Message = {
   /** Client-generated id; the same id is never stored twice. */
   clientRequestId: string;
   senderId: string;
+  /** Included by the API so historical student messages remain eligible for AI drafts. */
+  senderRole?: 'TUTOR' | 'STUDENT';
   senderName: string;
   body: string;
   attachment: MessageAttachment | null;

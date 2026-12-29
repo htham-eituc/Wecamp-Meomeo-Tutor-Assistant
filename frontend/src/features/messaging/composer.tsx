@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { InlineFormula, BlockFormula } from './formula-shortcuts';
+import { documentText, katexOptions, type DocumentNode } from '@wecamp/messaging';
 import { encodeMessage } from "./rich-message";
+import { FormulaDialog, type FormulaDraft } from './formula-dialog';
+import { AiReplyDialog } from './ai-reply-dialog';
 
-import { Badge, Banner, Button, type BadgeTone } from "../../components/ui";
+import { Badge, Banner, Button, ConfirmDialog, type BadgeTone } from "../../components/ui";
 import { validateImage } from "./attachment-validation";
 import { ALLOWED_IMAGE_TYPES } from "./constants";
 import { checkCanSend } from "./messages";
@@ -28,13 +32,15 @@ type Props = {
   conversationId?: string;
   service: MessagingService;
   onSend: (body: string, attachment: MessageAttachment | null) => void;
+  aiMessageId?: string | null;
+  onCloseAi?: () => void;
 };
 
 function previewFor(file: File): string {
   return typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : "";
 }
 
-export function Composer({ service, onSend, conversationId }: Props) {
+export function Composer({ service, onSend, conversationId, aiMessageId, onCloseAi }: Props) {
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [notice, setNotice] = useState("");
@@ -44,14 +50,27 @@ export function Composer({ service, onSend, conversationId }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const tokens = useRef(0);
   const previewUrl = draft?.previewUrl ?? "";
+  const [formula, setFormula] = useState<FormulaDraft | null>(null);
+  const [replacement, setReplacement] = useState<DocumentNode | null>(null);
   const editor = useEditor({
     shouldRerenderOnTransaction: true,
     extensions: [StarterKit.configure({ heading: false, blockquote: false, code: false, codeBlock: false, horizontalRule: false,
-      link: { openOnClick: false } })],
-    onUpdate: ({ editor }) => setText(editor.getText({ blockSeparator: "\n" })),
+      link: { openOnClick: false } }), InlineFormula.configure({
+        katexOptions: { ...katexOptions, throwOnError: false },
+        onClick: (node, pos) => setFormula({ latex: node.attrs.latex, block: false, pos, to: pos + node.nodeSize }),
+      }), BlockFormula.configure({
+        katexOptions: { ...katexOptions, throwOnError: false },
+        onClick: (node, pos) => setFormula({ latex: node.attrs.latex, block: true, pos, to: pos + node.nodeSize }),
+      })],
+    onUpdate: ({ editor }) => setText(documentText(editor.getJSON() as DocumentNode)),
     editorProps: {
       attributes: { role: "textbox", "aria-label": "Message", "aria-multiline": "true", "data-placeholder": "Write a message" },
       handleKeyDown: (view, event) => {
+        if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'm') {
+          event.preventDefault();
+          setFormula({ latex: view.state.doc.textBetween(view.state.selection.from, view.state.selection.to), block: false, to: view.state.selection.to });
+          return true;
+        }
         if (event.key !== "Enter" || event.shiftKey || event.isComposing || view.composing || event.keyCode === 229) return false;
         const { $from } = view.state.selection;
         const inList = Array.from({ length: $from.depth }, (_, index) => $from.node(index + 1).type.name).includes("listItem");
@@ -114,15 +133,24 @@ export function Composer({ service, onSend, conversationId }: Props) {
       setNotice(check.reason);
       return;
     }
-    onSend(encodeMessage(editor?.getHTML() ?? "", text), draft?.attachment ?? null);
+    try { onSend(encodeMessage(editor?.getHTML() ?? "", text, editor?.getJSON() as DocumentNode), draft?.attachment ?? null); }
+    catch (e) { setNotice(e instanceof Error ? e.message : 'Check the message formulas.'); return; }
     editor?.commands.clearContent();
     setText("");
     setDraft(null);
     setNotice("");
   }
 
+  function insertReply(doc: DocumentNode) {
+    editor?.commands.setContent(doc);
+    setText(documentText(doc));
+    setReplacement(null);
+    onCloseAi?.();
+    editor?.commands.focus('end');
+  }
+
   return (
-    <form ref={form} className="msg-composer" data-dragging={dragging} onSubmit={submit} noValidate
+    <><form ref={form} className="msg-composer" data-dragging={dragging} onSubmit={submit} noValidate
       onDragEnter={event => {
         if (!Array.from(event.dataTransfer.types).includes("Files")) return;
         event.preventDefault(); dragDepth.current += 1; setDragging(true);
@@ -179,7 +207,8 @@ export function Composer({ service, onSend, conversationId }: Props) {
         <div className="msg-composer__field">
           <EditorContent editor={editor} className="msg-editor" data-empty={!text.trim()} />
           <div className="msg-composer__footer">
-          <div className="msg-formatting" role="group" aria-label="Message formatting">
+          <div className="msg-formatting" role="group" aria-label="Message formatting" onMouseDown={event => { if (event.button === 0) event.preventDefault(); }}>
+            <Button variant="ghost" size="sm" onClick={() => setFormula({ latex: '', block: false, to: editor?.state.selection.to })}>Formula</Button>
             <Button variant="ghost" size="sm" title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed={editor?.isActive("bold") ?? false} onClick={() => editor?.chain().focus().toggleBold().run()}><strong>B</strong></Button>
             <Button variant="ghost" size="sm" title="Italic (Ctrl+I)" aria-label="Italic" aria-pressed={editor?.isActive("italic") ?? false} onClick={() => editor?.chain().focus().toggleItalic().run()}><em>I</em></Button>
             <Button variant="ghost" size="sm" title="Bullet list" aria-label="Bullet list" aria-pressed={editor?.isActive("bulletList") ?? false} onClick={() => editor?.chain().focus().toggleBulletList().run()}>• List</Button>
@@ -192,6 +221,22 @@ export function Composer({ service, onSend, conversationId }: Props) {
         </div>
       </div>
       <p className="msg-hint">{editor?.isActive("listItem") ? "Enter for next item · Ctrl/Cmd+Enter to send" : "Enter to send · Shift+Enter for a new line"} · Drop or paste a photo</p>
+      <p className="msg-hint">{'Math: type $x^2$ inline or $$x^2$$ on its own line. Ctrl/Cmd+Shift+M opens the formula editor.'}</p>
     </form>
+    {formula && <FormulaDialog initial={formula} onClose={() => setFormula(null)} onSave={(latex, block) => {
+      if (!editor) return;
+      const from = formula.pos ?? editor.state.selection.from;
+      editor.chain().focus().insertContentAt({ from, to: formula.to ?? from }, { type: block ? 'blockMath' : 'inlineMath', attrs: { latex } }).run();
+      setFormula(null);
+    }} onDelete={() => {
+      if (formula.pos !== undefined) editor?.chain().focus().deleteRange({ from: formula.pos, to: formula.to! }).run();
+      setFormula(null);
+    }} />}
+    {aiMessageId && conversationId && <AiReplyDialog key={aiMessageId} open={!replacement} service={service} conversationId={conversationId} messageId={aiMessageId} onClose={() => onCloseAi?.()} onInsert={doc => {
+      if (editor && (!editor.isEmpty || draft)) setReplacement(doc);
+      else insertReply(doc);
+    }} />}
+    {replacement && <ConfirmDialog open title="Replace your message draft?" body="This replaces the text and formulas in your current draft. Any attached photo is kept. You can edit the AI reply before sending." confirmLabel="Replace draft" onCancel={() => setReplacement(null)} onConfirm={() => insertReply(replacement)} />}
+    </>
   );
 }

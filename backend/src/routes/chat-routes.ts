@@ -9,9 +9,21 @@ import { createChatService, messageDto } from '../services/chat-service.js';
 import { chatEvents } from '../services/chat-events.js';
 import { listChatConversations } from '../services/chat-conversations.js';
 import { searchChatMessages } from '../services/chat-search.js';
+import { createAiReplyService } from '../services/ai-reply-service.js';
+import { ServiceError } from '../services/service-error.js';
 
 export const chatRouter = Router();
 const chat = createChatService();
+const generateAiReply = createAiReplyService({ download: async (path, signal) => {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) throw new ServiceError(503, 'AI_STORAGE', 'Question image storage is not configured on the server.');
+  const storage = createClient(env.supabaseUrl, key, { auth: { persistSession: false }, global: {
+    fetch: (input, init) => fetch(input, { ...init, signal }),
+  } }).storage.from('chat-images');
+  const { data, error } = await storage.download(path);
+  if (error || !data || data.size > 5 * 1024 * 1024) throw new ServiceError(502, 'AI_IMAGE', 'A question image could not be loaded. Try again.');
+  return new Uint8Array(await data.arrayBuffer());
+} });
 const verify = createSocketIdentity(token => supabase.auth.getClaims(token), `${env.supabaseUrl.replace(/\/$/, '')}/auth/v1`);
 chatRouter.use('/api/chat', async (req, res, next) => {
   try { res.locals.chatUser = (await verify(req.headers.authorization?.replace(/^Bearer /, '') ?? '')).userId; next(); }
@@ -23,6 +35,14 @@ chatRouter.all('/api/chat/:action', async (req, res) => {
   const b = req.body ?? {};
   const action = req.params.action;
   try {
+    if (action === 'ai-reply' && req.method === 'POST') {
+      const controller = new AbortController();
+      const abort = () => { if (!res.writableEnded) controller.abort(); };
+      res.on('close', abort);
+      try { res.json(await generateAiReply(userId, b, controller.signal)); }
+      finally { res.off('close', abort); }
+      return;
+    }
     const profile = ['students','create','rename','add'].includes(String(action)) ? await db.appUser.findUniqueOrThrow({ where: { id: userId } }) : null;
     const students = () => db.student.findMany({ where: { tutorId: userId, status: 'ACTIVE' }, include: { access: { where: { accessType: 'SELF' } } } });
     if (action === 'students' && req.method === 'GET') {
@@ -68,7 +88,7 @@ chatRouter.all('/api/chat/:action', async (req, res) => {
     if (action === 'read' && req.method === 'POST') { res.json(await chat.read(userId, b.id)); return; }
     if (action === 'media' && req.method === 'POST') {
       await chat.member(userId, b.id);
-      const rows = await db.message.findMany({ where: { conversationId: b.id, attachments: { some: { deletedAt: null, status: 'ATTACHED' } } }, take: 100, orderBy: { sentAt: 'desc' }, include: { sender: { select: { fullName: true, avatarPath: true } }, attachments: { where: { deletedAt: null } } } });
+      const rows = await db.message.findMany({ where: { conversationId: b.id, attachments: { some: { deletedAt: null, status: 'ATTACHED' } } }, take: 100, orderBy: { sentAt: 'desc' }, include: { sender: { select: { fullName: true, avatarPath: true, role: true } }, attachments: { where: { deletedAt: null } } } });
       res.json(rows.map(messageDto).map(m => ({ messageId: m.id, attachment: m.attachment, senderName: m.senderName, createdAt: m.createdAt }))); return;
     }
     if (action === 'upload' && req.method === 'POST' || action === 'image' && req.method === 'POST') {
@@ -95,5 +115,12 @@ chatRouter.all('/api/chat/:action', async (req, res) => {
       res.json({ id, fileName: String(b.fileName).slice(0,200), mimeType: type, status: 'READY' }); return;
     }
     res.status(404).json({ error: 'Unknown chat operation.' });
-  } catch { res.status(403).json({ error: 'Chat request unavailable. Check access and try again.' }); }
+  } catch (error) {
+    if (action === 'ai-reply' && error instanceof ServiceError) {
+      if (error.status === 429) res.setHeader('Retry-After', '60');
+      res.status(error.status).json({ error: { code: error.code, message: error.message } });
+      return;
+    }
+    res.status(403).json({ error: 'Chat request unavailable. Check access and try again.' });
+  }
 });

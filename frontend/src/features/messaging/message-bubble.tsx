@@ -1,6 +1,6 @@
 import { Avatar, Button } from "../../components/ui";
 import { AttachmentImage } from "./attachment-image";
-import { richHtml } from "./rich-message";
+import { MessageContent } from './message-content';
 import { formatMessageTime } from "./messages";
 import type { MessagingService } from "./messaging-service";
 import type { ConversationKind, MessageAttachment } from "./types";
@@ -23,11 +23,11 @@ type Props = {
   kind: ConversationKind;
   service: MessagingService;
   onRetry: (key: string) => void;
+  onAiReply?: (id: string) => void;
 };
 
-export function MessageBubble({ data, kind, service, onRetry }: Props) {
+export function MessageBubble({ data, kind, service, onRetry, onAiReply }: Props) {
   const showSender = kind !== "DIRECT";
-  const html = richHtml(data.body);
   if (data.system) {
     return (
       <li className="msg-system" data-message-id={data.messageId ?? undefined}>
@@ -43,7 +43,7 @@ export function MessageBubble({ data, kind, service, onRetry }: Props) {
         {data.attachment && (
           <AttachmentImage service={service} attachmentId={data.attachment.id} fileName={data.attachment.fileName} />
         )}
-        {data.body && (html === null ? <p className="msg-body">{data.body}</p> : <div className="msg-body msg-rich" dangerouslySetInnerHTML={{ __html: html }} />)}
+        {data.body && <MessageContent body={data.body} />}
         <p className="msg-meta">
           <time dateTime={data.createdAt}>{formatMessageTime(data.createdAt)}</time>
           {data.sendState === "SENDING" && <span>Sending...</span>}
@@ -57,6 +57,7 @@ export function MessageBubble({ data, kind, service, onRetry }: Props) {
           )}
         </p>
       </div>
+      {onAiReply && data.messageId && <Button className="msg-ai-action" variant="ghost" size="sm" onClick={() => onAiReply(data.messageId!)}>AI Reply</Button>}
     </li>
   );
 }

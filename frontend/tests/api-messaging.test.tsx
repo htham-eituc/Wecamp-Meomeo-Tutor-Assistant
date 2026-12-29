@@ -10,6 +10,14 @@ beforeEach(() => {
   mock.socket.on.mockImplementation((name, handler) => { mock.handlers.set(name, handler); return mock.socket; });
   mock.socket.timeout.mockReturnValue(mock.socket);
 });
+it('generates AI drafts over a separate authenticated HTTP endpoint with cancellation', async () => {
+  vi.mocked(authedRequest).mockResolvedValue({ blocks: [] });
+  const options = { conversationId: 'c', messageId: 'm', strategy: 'hint' as const, detail: 'brief' as const, instructions: '' };
+  const signal = new AbortController().signal;
+  await createApiMessagingService().generateReply!(options, signal);
+  expect(authedRequest).toHaveBeenCalledExactlyOnceWith('/api/chat/ai-reply', { method: 'POST', body: options, signal });
+  expect(mock.socket.emit).not.toHaveBeenCalled();
+});
 it('uses acknowledged socket sends with the original retry identifier', async () => {
   const service = createApiMessagingService();
   const input = {conversationId:'room', clientRequestId:'stable', body:'Hi', attachmentId:null};

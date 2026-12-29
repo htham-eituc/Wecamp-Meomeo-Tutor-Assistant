@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { EmptyState } from "../../components/common/empty-state";
 import { Avatar, Banner, Button } from "../../components/ui";
@@ -31,6 +31,9 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
   });
   const heading = useRef<HTMLHeadingElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const [aiMessageId, setAiMessageId] = useState<string | null>(null);
+  const memberRoles = new Map(conversation.members.map(member => [member.id, member.role]));
+  const studentMessageIds = new Set(messages.filter(m => !m.system && (m.senderRole ?? memberRoles.get(m.senderId)) === 'STUDENT').map(m => m.id));
 
   useEffect(() => {
     heading.current?.focus();
@@ -123,7 +126,8 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
         {status === "ready" && bubbles.length > 0 && (
           <ul className="msg-messages">
             {bubbles.map((bubble) => (
-              <MessageBubble key={bubble.key} data={bubble} kind={conversation.kind} service={service} onRetry={retry} />
+              <MessageBubble key={bubble.key} data={bubble} kind={conversation.kind} service={service} onRetry={retry}
+                onAiReply={currentUser.role === 'TUTOR' && bubble.messageId && studentMessageIds.has(bubble.messageId) ? setAiMessageId : undefined} />
             ))}
           </ul>
         )}
@@ -134,7 +138,7 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
         {announcement.text && <span key={announcement.id}>{announcement.text}</span>}
       </div>
 
-      <Composer service={service} conversationId={conversation.id} onSend={send} />
+      <Composer service={service} conversationId={conversation.id} onSend={send} aiMessageId={aiMessageId} onCloseAi={() => setAiMessageId(null)} />
     </section>
   );
 }

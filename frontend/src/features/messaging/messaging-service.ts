@@ -4,6 +4,7 @@ import { fetchClasses } from "../../services/class-service";
 import { listStudents } from "../students/student-service";
 import { listStudentClasses } from "../student-portal/student-portal-service";
 import type { Directory } from "./fixtures";
+import type { Reply, ReplyOptions } from '@wecamp/messaging';
 import type {
   Conversation,
   ConversationFilter,
@@ -23,6 +24,7 @@ import type {
  * Rejections carry a message that is safe to show to the user.
  */
 export interface MessagingService {
+  generateReply?(options: ReplyOptions, signal?: AbortSignal): Promise<Reply>;
   subscribe?(id: string, listener: () => void): () => void;
   uploadImageForConversation?(id: string, file: File): Promise<UploadedImage>;
   listConversations(): Promise<Conversation[]>;

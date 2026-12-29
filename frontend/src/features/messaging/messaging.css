@@ -186,3 +186,20 @@
 @media (max-width: 640px) {
   .msg-info__header { padding: var(--space-3); }
 }
+.msg-math--block { display: block; overflow-x: auto; margin: .75rem 0; }
+.msg-math .katex { font-size: 1.1em; }
+.msg-body .katex-display { margin: .5rem 0; }
+.msg-body, .msg-ai-preview, .msg-formula-preview { overflow-wrap: anywhere; min-width: 0; }
+.msg-ai-preview, .msg-formula-preview { padding: 1rem; border: 1px solid var(--color-border, #ddd); border-radius: .5rem; max-height: 45vh; overflow: auto; }
+.msg-ai-options { display: flex; flex-wrap: wrap; gap: 1rem; }
+.msg-ai-field { display: flex; flex: 1; flex-direction: column; gap: .4rem; margin-bottom: 1rem; }
+.msg-ai-field textarea, .msg-ai-field select { font: inherit; padding: .6rem; border: 1px solid var(--color-border, #ccc); border-radius: .4rem; }
+.msg-ai-field textarea { min-height: 6rem; resize: vertical; }
+.msg-editor .tiptap-mathematics-render--editable { cursor: pointer; }
+.msg-editor .tiptap-mathematics-render[data-type="block-math"] { overflow-x: auto; }
+.msg-ai-loading .logo-loader { min-height: 0; padding: 1.5rem 1rem; }
+.msg-ai-action { opacity: 0; pointer-events: none; align-self: center; flex-shrink: 0; transition: opacity .15s ease; }
+.msg-item:hover .msg-ai-action, .msg-item:focus-within .msg-ai-action { opacity: 1; pointer-events: auto; }
+.msg-item:has(.msg-ai-action) .msg-bubble { max-width: min(calc(100% - 120px), 480px); }
+@media (hover: none) { .msg-ai-action { opacity: 1; pointer-events: auto; } }
+@media (prefers-reduced-motion: reduce) { .msg-ai-action { transition: none; } }

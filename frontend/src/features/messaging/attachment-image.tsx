@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "../../components/ui";
 import type { MessagingService } from "./messaging-service";
+import { cachedImageUrl, invalidateImageUrl, loadImageUrl } from './media-cache';
 
 type Props = {
   service: MessagingService;
@@ -14,16 +15,15 @@ type Props = {
 
 /** Loads a signed URL. A failure here never touches the message; Retry only asks for the URL again. */
 export function AttachmentImage({ service, attachmentId, fileName, onOpen, large }: Props) {
-  const [state, setState] = useState<{ status: "loading" | "ready" | "error"; url: string }>({
-    status: "loading",
-    url: "",
+  const [state, setState] = useState<{ status: "loading" | "ready" | "error"; url: string }>(() => {
+    const url = cachedImageUrl(service, attachmentId);
+    return { status: url ? 'ready' : 'loading', url: url ?? '' };
   });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    service
-      .getAttachmentUrl(attachmentId)
+    loadImageUrl(service, attachmentId, attempt > 0)
       .then((url) => {
         if (!cancelled) setState({ status: "ready", url });
       })
@@ -60,7 +60,7 @@ export function AttachmentImage({ service, attachmentId, fileName, onOpen, large
       className={`msg-image${large ? " msg-image--large" : ""}`}
       src={state.url}
       alt={onOpen ? "" : fileName}
-      onError={() => setState({ status: "error", url: "" })}
+      onError={() => { invalidateImageUrl(service, attachmentId); setState({ status: "error", url: "" }); }}
     />
   );
   if (!onOpen) return image;

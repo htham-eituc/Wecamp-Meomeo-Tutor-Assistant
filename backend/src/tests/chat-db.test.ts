@@ -5,6 +5,7 @@ import { prisma } from '../config/prisma.js';
 import { createChatService } from '../services/chat-service.js';
 import { listChatConversations } from '../services/chat-conversations.js';
 import { searchChatMessages } from '../services/chat-search.js';
+import { MATH_PREFIX, documentText, parseDocument } from '@wecamp/messaging';
 
 test('database messaging persists rich text/photos, deduplicates, and enforces membership; all writes roll back', { skip: process.env.CHAT_DB_TEST !== '1' }, async () => {
   const rollback = new Error('ROLLBACK_TEST');
@@ -20,6 +21,16 @@ test('database messaging persists rich text/photos, deduplicates, and enforces m
       assert.equal((await service.send(user.id, input)).id, message.id);
       assert.equal(await tx.message.count({where: {conversationId:c.id}}),1);
       assert.equal((await service.history(user.id,c.id)).items[0].body,input.body);
+      const mathBody = MATH_PREFIX + JSON.stringify({ type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Consider ', marks: [{ type: 'bold' }] }, { type: 'inlineMath', attrs: { latex: 'x^2' } }] },
+        { type: 'blockMath', attrs: { latex: 'x^2=4' } },
+      ] });
+      const mathInput = { conversationId: c.id, clientRequestId: randomUUID(), body: mathBody, attachmentId: null };
+      const math = await service.send(user.id, mathInput);
+      assert.equal((await service.send(user.id, mathInput)).id, math.id);
+      assert.equal((await service.history(user.id, c.id)).items.find(m => m.id === math.id)?.body, mathBody);
+      assert.match(documentText(parseDocument(math.body)!), /x\^2=4/);
+      await assert.rejects(service.send(user.id, { ...mathInput, clientRequestId: randomUUID(), body: MATH_PREFIX + '{' }));
       const db = tx as unknown as typeof prisma;
       const searchable = await service.send(user.id, {conversationId: c.id, clientRequestId: randomUUID(), body: 'meomeo-rich-v1:<p>Chào <strong>thầy</strong> quantumnebula greeting</p>', attachmentId: null});
       type Hit = {conversation:{id:string}; message:{id:string} | null};

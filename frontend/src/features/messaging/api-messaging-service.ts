@@ -49,6 +49,7 @@ export function createApiMessagingService(): MessagingService {
     return c;
   };
   return {
+    generateReply: (options, signal) => authedRequest('/api/chat/ai-reply', { method: 'POST', body: options, signal }),
     listConversations: conversations,
     listMessages: async (id, since) => {
       const result: Message[] = [];

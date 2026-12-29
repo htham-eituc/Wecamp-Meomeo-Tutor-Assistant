@@ -20,6 +20,7 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@supabase/supabase-js": "^2.120.1",
+    "@wecamp/messaging": "^1.0.0",
     "@wecamp/search": "1.0.0",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
