@@ -107,12 +107,11 @@ async function load(db: Db, token: string) {
 
 async function describe(db: Db, invitation: Loaded, viewer: Viewer): Promise<{ state: InvitationState; invitation: ReturnType<typeof toView> }> {
   const tutorId = invitation.student.tutorId;
-  const [studentLinked, elsewhere] = await Promise.all([
-    db.studentAccess.count({ where: { studentId: invitation.studentId } }),
-    db.studentAccess.count({
+  // This helper also runs inside acceptance/correction transactions on one connection.
+  const studentLinked = await db.studentAccess.count({ where: { studentId: invitation.studentId } });
+  const elsewhere = await db.studentAccess.count({
       where: { userId: viewer.userId, student: { tutorId, id: { not: invitation.studentId } } },
-    }),
-  ]);
+    });
   const state = invitationState(
     invitation,
     { email: viewer.email, studentLinked: studentLinked > 0, accountLinkedElsewhere: elsewhere > 0 },
