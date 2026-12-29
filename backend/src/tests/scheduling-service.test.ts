@@ -58,6 +58,22 @@ test('AC-08.01 rescheduling one occurrence updates only its ID', async () => {
   assert.equal(notices[0].body, 'English conversation: Lessons rescheduled. 04/01/2090, 09:00 – 04/01/2090, 10:00.');
   assert.equal(notices[0].resourcePath, '/student/schedule');
 });
+test('transaction conflict checks never overlap queries on the same connection', async () => {
+  const f = fixture();
+  let active = false;
+  const calls: string[] = [];
+  const query = async (name: string): Promise<never[]> => {
+    assert.equal(active, false, 'A transaction query is already running');
+    active = true; calls.push(name);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    active = false; return [];
+  };
+  f.tx.lessonSession.findMany = () => query('lessons');
+  f.tx.tutorAvailabilitySlot.findMany = () => query('slots');
+  await f.service.reschedule(tutor, lessonId, { ...interval, requestId });
+  assert.deepEqual(calls, ['lessons', 'slots']);
+  assert.ok(f.writes.some(write => write.kind === 'update'));
+});
 test('AC-08.02 cancellation writes no finance; request replay changes nothing twice', async () => {
   const f = fixture();
   const input = { reason: 'Tutor unavailable', requestId };

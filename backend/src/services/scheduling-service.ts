@@ -67,10 +67,9 @@ async function conflicts(tx: Tx, tutorId: string, intervals: Interval[], exclude
     if (intervals.slice(i + 1).some(other => overlaps(intervals[i], other))) throw new SchedulingError(409, 'SCHEDULE_CONFLICT', 'Proposed lessons overlap.');
   }
   const conditions = intervals.map(i => ({ startsAt: { lt: i.endsAt }, endsAt: { gt: i.startsAt } }));
-  const [lessons, slots] = await Promise.all([
-    tx.lessonSession.findMany({ where: { tutorId, status: { not: 'CANCELLED' }, id: { notIn: exclude }, OR: conditions }, select: { id: true, startsAt: true, endsAt: true } }),
-    tx.tutorAvailabilitySlot.findMany({ where: { tutorId, isOpen: true, id: { notIn: slotIds }, OR: conditions }, select: { id: true, startsAt: true, endsAt: true } }),
-  ]);
+  // An interactive transaction owns one pg connection; its queries must not overlap.
+  const lessons = await tx.lessonSession.findMany({ where: { tutorId, status: { not: 'CANCELLED' }, id: { notIn: exclude }, OR: conditions }, select: { id: true, startsAt: true, endsAt: true } });
+  const slots = await tx.tutorAvailabilitySlot.findMany({ where: { tutorId, isOpen: true, id: { notIn: slotIds }, OR: conditions }, select: { id: true, startsAt: true, endsAt: true } });
   return [...lessons, ...slots];
 }
 async function noConflicts(tx: Tx, tutorId: string, intervals: Interval[], exclude: string[] = [], slots: string[] = []) {
