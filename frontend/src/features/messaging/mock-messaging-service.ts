@@ -195,6 +195,8 @@ export function createMockMessagingService(options: MockOptions): MessagingServi
       classId: conversation.classId,
       members: activeMembers(conversation),
       lastMessagePreview: last ? messageText(last.body) || "Sent an image" : "",
+      lastMessageSenderName: last?.senderName ?? null,
+      lastMessageHasAttachment: !!last?.attachment,
       lastMessageAt: last?.createdAt ?? null,
       lastReadAt: conversation.lastReadAt,
       unreadCount: countUnread(thread, conversation.lastReadAt, user.id),

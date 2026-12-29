@@ -308,7 +308,7 @@ it("has exactly the filters All, Unread and Groups, and arrow keys move between 
   await userEvent.keyboard("{ArrowRight}");
   expect(screen.getByRole("tab", { name: /^Groups/ }).getAttribute("aria-selected")).toBe("true");
   const list = screen.getByRole("list", { name: "Conversations" });
-  expect(list.textContent).not.toContain("Linh Tran");
+  expect(within(list).queryByRole('button', {name:/^Linh Tran, Direct/})).toBeNull();
 });
 
 it("traps focus in the New chat dialog, lists students only, and closes with Escape", async () => {
