@@ -167,6 +167,7 @@ model AppUser {
   messages          Message[]
   attachments       MessageAttachment[]
   notifications     Notification[]
+  attendanceAuditEvents AttendanceAuditEvent[]
 
   @@map("app_users")
 }
@@ -286,6 +287,8 @@ model Enrollment {
   studentId        String    @map("student_id") @db.Uuid
   startsOn         DateTime  @map("starts_on") @db.Date
   endsOn           DateTime? @map("ends_on") @db.Date
+  participationEndsAt DateTime? @map("participation_ends_at") @db.Timestamptz(6)
+  cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz(6)
   fixedFeeSnapshot BigInt?   @map("fixed_fee_snapshot")
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -360,6 +363,7 @@ model LessonSession {
   recurringSchedule RecurringSchedule? @relation(fields: [recurringScheduleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   availabilitySlot  TutorAvailabilitySlot? @relation(fields: [availabilitySlotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   participants      LessonParticipant[]
+  attendanceAuditEvents AttendanceAuditEvent[]
 
   @@unique([recurringScheduleId, recurringOccurrenceAt])
   @@index([classId, startsAt])
@@ -376,6 +380,7 @@ model LessonParticipant {
   unitRateSnapshot       BigInt?          @map("unit_rate_snapshot")
   makeUpForParticipantId String?          @map("make_up_for_participant_id") @db.Uuid
   note                   String?
+  noteUpdatedAt          DateTime?        @map("note_updated_at") @db.Timestamptz(6)
   createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -385,11 +390,30 @@ model LessonParticipant {
   makeUps       LessonParticipant[] @relation("ParticipantMakeUp")
   ledgerEntries PrepaidSessionLedger[]
   billItems     BillItem[]
+  attendanceAuditEvents AttendanceAuditEvent[]
 
   @@unique([lessonSessionId, enrollmentId])
   @@index([enrollmentId])
   @@index([makeUpForParticipantId])
   @@map("lesson_participants")
+}
+
+model AttendanceAuditEvent {
+  id                       String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  lessonSessionId          String           @map("lesson_session_id") @db.Uuid
+  lessonParticipantId      String           @map("lesson_participant_id") @db.Uuid
+  changedByUserId          String           @map("changed_by_user_id") @db.Uuid
+  previousAttendanceStatus AttendanceStatus @map("previous_attendance_status")
+  newAttendanceStatus      AttendanceStatus @map("new_attendance_status")
+  changedAt                DateTime         @default(dbgenerated("clock_timestamp()")) @map("changed_at") @db.Timestamptz(6)
+
+  lessonSession     LessonSession     @relation(fields: [lessonSessionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  lessonParticipant LessonParticipant @relation(fields: [lessonParticipantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  changedBy         AppUser           @relation(fields: [changedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([lessonParticipantId, changedAt], map: "attendance_audit_participant_history")
+  @@index([lessonSessionId, changedAt], map: "attendance_audit_lesson_history")
+  @@map("attendance_audit_events")
 }
 
 model PrepaidSessionLedger {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { Badge, Banner, Button, Card, DatePicker, Dialog, Select, StatusBadge, type StatusName } from "../../components/ui";
-import { formatDMY, parseISO, toISO } from "../../lib/date";
+import { formatDMY, parseISO } from "../../lib/date";
 import {
   createEnrollment,
   listClassOptions,
@@ -27,7 +27,7 @@ function formatDate(iso: string): string {
 }
 
 function statusOf(enrollment: Enrollment, today: string): StatusName {
-  if (enrollment.endsOn && enrollment.endsOn < today) return "ended";
+  if (enrollment.participationEndsAt || (enrollment.endsOn && enrollment.endsOn < today)) return "ended";
   if (enrollment.startsOn > today) return "upcoming";
   return "active";
 }
@@ -48,7 +48,7 @@ type EnrollmentsDialogProps = {
 };
 
 export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) {
-  const today = toISO(new Date());
+  const [today] = useState(() => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10));
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
@@ -110,7 +110,7 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
     if (saving || view.kind === "list") return;
 
     const editingId = view.kind === "add" ? null : view.enrollment.id;
-    const others = enrollments.filter((e) => e.id !== editingId);
+    const others = enrollments.filter((e) => !e.cancelledAt && e.id !== editingId);
     const nextErrors = validateEnrollment(values, others);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
@@ -139,7 +139,7 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
 
   // The invite links the student to every class they are still in, not just one.
   const inviteClassNames = enrollments
-    .filter((e) => !e.endsOn || e.endsOn >= today)
+    .filter((e) => !e.cancelledAt && !e.participationEndsAt && (!e.endsOn || e.endsOn >= today))
     .map((e) => className(e.classId));
   const inviteBadge = INVITE_BADGES[inviteState];
 
@@ -250,13 +250,14 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
                   <div style={{ display: "grid", gap: "var(--space-2)" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: "var(--space-3)" }}>
                       <strong>{className(enrollment.classId)}</strong>
-                      <StatusBadge status={enrollmentStatus} />
+                      {enrollment.cancelledAt ? <Badge tone="neutral">Cancelled</Badge> : <StatusBadge status={enrollmentStatus} />}
                     </div>
                     <span>
                       {enrollment.endsOn
                         ? `${formatDate(enrollment.startsOn)} – ${formatDate(enrollment.endsOn)}`
                         : `From ${formatDate(enrollment.startsOn)}`}
                     </span>
+                    {student.status === "ACTIVE" && !enrollment.cancelledAt && !enrollment.participationEndsAt && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
                       <Button
                         variant="secondary"
@@ -277,7 +278,7 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
                           End
                         </Button>
                       )}
-                    </div>
+                    </div>)}
                   </div>
                 </Card>
               );

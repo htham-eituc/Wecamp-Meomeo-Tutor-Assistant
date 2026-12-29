@@ -7,7 +7,7 @@ export type EnrollmentInput = {
   endsOn: string | null;
 };
 
-export type Enrollment = EnrollmentInput & { id: string; studentId: string; className: string };
+export type Enrollment = EnrollmentInput & { id: string; participationEndsAt?: string | null; cancelledAt?: string | null; studentId: string; className: string };
 
 export type ClassOption = { id: string; name: string };
 

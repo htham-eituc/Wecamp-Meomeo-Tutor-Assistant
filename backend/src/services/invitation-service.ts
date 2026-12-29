@@ -1,5 +1,7 @@
 import { InvitationStatus, StudentStatus, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
+import { pricingDay } from "./pricing-service.js";
+import { openMemberships } from "./participation.js";
 import { fromDbDate } from "./enrollment-rules.js";
 import {
   MAX_CORRECTION_NOTE,
@@ -17,13 +19,11 @@ import { findOwnedStudent } from "./student-service.js";
 type Db = Prisma.TransactionClient;
 type Viewer = { userId: string; email: string | null };
 
-const today = () => new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
-const stillGoing = (day: Date): Prisma.EnrollmentWhereInput => ({ OR: [{ endsOn: null }, { endsOn: { gte: day } }] });
 
 /** Names of the classes an invitation links the student to: every enrollment that has not ended. */
 async function currentClassNames(db: Db, studentId: string): Promise<string[]> {
   const rows = await db.enrollment.findMany({
-    where: { studentId, ...stillGoing(today()) },
+    where: { studentId, ...openMemberships(pricingDay()) },
     include: { class: { select: { name: true } } },
     orderBy: { startsOn: "asc" },
   });
@@ -170,6 +170,8 @@ export async function acceptInvitation(viewer: Viewer, token: string) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${first.student.tutorId}:${viewer.userId}`}, 0))`;
       const invitation = (await load(tx, token))!;
 
+      if (invitation.student.status !== StudentStatus.ACTIVE)
+        throw new ServiceError(409, "STUDENT_ARCHIVED", "This profile is archived. Contact your tutor.");
       const { state } = await describe(tx, invitation, viewer);
       if (state !== "valid") return refuse(state);
 

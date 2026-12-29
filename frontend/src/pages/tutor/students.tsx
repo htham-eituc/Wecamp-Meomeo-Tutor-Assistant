@@ -1,3 +1,5 @@
+import { ApiError, type BlockingLesson } from "../../services/api";
+import { ArchiveBlockedDialog } from "../../features/students/archive-blocked-dialog";
 import { fuzzySearch } from "@wecamp/search";
 import { useCallback, useEffect, useState } from "react";
 
@@ -155,7 +157,14 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
     setEditing(null);
   }
 
+  const [protectedLesson, setProtectedLesson] = useState<BlockingLesson>();
+  const [savingStatus, setSavingStatus] = useState<string>();
+  const [blocked, setBlocked] = useState<{ student: Student; lessons: BlockingLesson[] }>();
+
   async function toggleArchived(student: Student) {
+    if (savingStatus) return;
+    setSavingStatus(student.id);
+    setProtectedLesson(undefined);
     setActionError("");
     try {
       const updated = await setStudentStatus(student.id, student.status === "ACTIVE" ? "ARCHIVED" : "ACTIVE");
@@ -165,7 +174,13 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
         { id: Date.now(), tone: "success", title: updated.status === "ARCHIVED" ? "Student archived" : "Student restored" },
       ]);
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "Could not update the student.");
+      if (error instanceof ApiError && (error.code === "BOOKING_CONFLICT" || error.code === "PRIVATE_LESSON_CONFLICT")) {
+        setProtectedLesson(error.lessons?.[0]);
+        setActionError(error.message);
+      } else if (error instanceof ApiError && error.lessons?.length) setBlocked({ student, lessons: error.lessons });
+      else setActionError(error instanceof Error ? error.message : "Could not update the student.");
+    } finally {
+      setSavingStatus(undefined);
     }
   }
 
@@ -295,6 +310,12 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
           {actionError && (
             <Banner tone="danger" title="Could not update the student">
               {actionError}
+              {protectedLesson && <p>
+                <a href={"/tutor/calendar?" + new URLSearchParams({
+                  lessonId: protectedLesson.lessonId,
+                  calendarDate: new Date(Date.parse(protectedLesson.startsAt) + 7 * 3600000).toISOString().slice(0, 10),
+                })}>Review {protectedLesson.className} in Calendar</a>
+              </p>}
             </Banner>
           )}
           <Table<Student>
@@ -311,8 +332,8 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
                 <Button variant="secondary" size="sm" onClick={() => setEnrolling(student)}>
                   Classes
                 </Button>
-                <Button variant="secondary" size="sm" onClick={() => toggleArchived(student)}>
-                  {student.status === "ACTIVE" ? "Archive" : "Restore"}
+                <Button variant="secondary" size="sm" aria-disabled={!!savingStatus} aria-busy={savingStatus === student.id} onClick={() => toggleArchived(student)}>
+                  {savingStatus === student.id ? "Saving…" : student.status === "ACTIVE" ? "Archive" : "Restore"}
                 </Button>
                 {student.status === "ARCHIVED" && (
                   <Button
@@ -351,6 +372,8 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
           onClose={() => setEditing(null)}
         />
       )}
+
+      {blocked && <ArchiveBlockedDialog {...blocked} onClose={() => setBlocked(undefined)} />}
 
       {deleting && (
         <Dialog

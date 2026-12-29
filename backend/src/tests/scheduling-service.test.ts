@@ -28,11 +28,11 @@ function fixture() {
       createManyAndReturn: async ({ data }: { data: Record<string, unknown>[] }) => { batches.push({ kind: 'lessons', data }); for (const row of data) writes.push({kind: 'create', data: row}); return data; },
       create: async ({ data }: { data: unknown }) => { writes.push({ kind: 'create', data }); return { id: 'created', ...data as object }; },
       update: async ({ data, where }: { data: object; where: object }) => { writes.push({ kind: 'update', data }); return { ...where, ...data }; },
-      updateMany: async ({ data }: { data: unknown }) => { writes.push({ kind: 'cancel', data }); return { count: 1 }; },
+      updateMany: async ({ where, data }: { where: { id: { in: string[] } }; data: unknown }) => { writes.push({ kind: 'cancel', data }); return { count: where.id.in.length }; },
     },
     recurringSchedule: { create: async () => ({ id: 'series' }), createMany: async ({data}: {data: Record<string, unknown>[]}) => { batches.push({kind: 'series', data}); return {count: data.length}; } },
     tutorAvailabilitySlot: { createManyAndReturn: async ({data}: {data: Record<string, unknown>[]}) => { batches.push({kind: 'slots', data}); for (const row of data) writes.push({kind:'slot', data:row}); return data; }, findMany: async () => [], create: async ({ data }: { data: unknown }) => { writes.push({ kind: 'slot', data }); return { id: 'slot', ...data as object }; } },
-    enrollment: { findMany: async () => [{ id: 'enrolled', startsOn: new Date('2089-01-01T00:00Z'), endsOn: null as Date | null }] },
+    enrollment: { findFirst: async () => ({ startsOn: new Date('2019-01-01'), endsOn: null, cancelledAt: null, participationEndsAt: null }), findMany: async () => [{ id: 'enrolled', startsOn: new Date('2089-01-01T00:00Z'), endsOn: null as Date | null }] },
     pricingTerm: { findMany: async () => [{ enrollmentId: null as string | null, amount: 100000n, effectiveFrom: new Date('2089-01-01'), effectiveTo: null as Date | null }] },
     lessonParticipant: { count: async () => 0, createMany: async ({data}: {data: Record<string, unknown>[]}) => { batches.push({kind:'participants', data}); return {count:data.length}; } },
     studentAccess: { findMany: async () => [{ userId: 'affected' }, { userId: 'affected' }] },
@@ -247,7 +247,7 @@ test('UC08 future scope selects all weekdays from the confirmed recurring schedu
 test('calendar reload preserves class/student details, shared recurring series and slot class', async () => {
   const queries: Record<string, unknown>[] = [];
   const lessons = [
-    { id: lessonId, recurringScheduleId: 'monday', class: { name: 'Private Math', classType: 'FIXED_PRIVATE' }, participants: [{ id: participantId, enrollment: { student: { id: 'student', fullName: 'An Nguyen' } }, makeUpFor: { lessonSessionId: 'original' } }] },
+    { id: lessonId, startsAt: new Date('2090-01-02'), recurringScheduleId: 'monday', class: { name: 'Private Math', classType: 'FIXED_PRIVATE' }, participants: [{ id: participantId, enrollment: { startsOn: new Date('2089-01-01'), endsOn: null, student: { status: 'ACTIVE', id: 'student', fullName: 'An Nguyen' } }, makeUpFor: { lessonSessionId: 'original' } }] },
     { id: 'other-occurrence', recurringScheduleId: 'wednesday', class: { name: 'Private Math', classType: 'FIXED_PRIVATE' }, participants: [] },
     { id: 'legacy-lesson', recurringScheduleId: 'legacy-series', class: { name: 'Old class', classType: 'FIXED_GROUP' }, participants: [] },
   ];
@@ -270,7 +270,7 @@ test('calendar reload preserves class/student details, shared recurring series a
   assert.deepEqual(result.items.map(item => item.seriesId), ['creation-event', 'creation-event', 'legacy-series']);
   assert.deepEqual(result.availability.map(slot => slot.classId), [classId, null]);
   const include = queries.find(query => query.kind === 'lessons')!.include;
-  assert.deepEqual(include, { class: { select: { name: true, classType: true, status: true } }, participants: { include: { enrollment: { select: { student: { select: { id: true, fullName: true, access: { where: { accessType: 'SELF' }, take: 1, select: { user: { select: { avatarPath: true } } } } } } } }, makeUpFor: { select: { lessonSessionId: true, lessonSession: { select: { startsAt: true } } } } } } });
+  assert.deepEqual(include, { class: { select: { name: true, classType: true, status: true } }, participants: { include: { enrollment: { select: { startsOn: true, endsOn: true, cancelledAt: true, participationEndsAt: true, student: { select: { status: true, id: true, fullName: true, access: { where: { accessType: 'SELF' }, take: 1, select: { user: { select: { avatarPath: true } } } } } } } }, makeUpFor: { select: { lessonSessionId: true, lessonSession: { select: { startsAt: true } } } } } } });
   const where = { tutorId: tutor, startsAt: { lt: new Date('2090-01-31T17:00Z') }, endsAt: { gt: new Date('2089-12-31T17:00Z') } };
   assert.deepEqual(queries.find(query => query.kind === 'lessons')!.where, where);
   assert.deepEqual(queries.find(query => query.kind === 'availability')!.where, { ...where, isOpen: true });

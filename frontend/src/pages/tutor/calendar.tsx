@@ -253,6 +253,7 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
       <TextField label="Cancellation reason (optional)" multiline value={reason} onChange={(event) => setReason(event.target.value)} />
       <Card tone="sunken" padding="sm" className="pw-radios" role="status">
         <p><strong>{affected.length} {affected.length === 1 ? "lesson will" : "lessons will"} be cancelled</strong></p>
+        {selected.bookedSlot && <p>Cancelling this booking makes the time available again. The original booking stays in your history.</p>}
         <p>Lessons stay in the calendar history. Cancelled lessons create no new tuition charge or prepaid session deduction.</p>
       </Card>
       <Table caption="Lessons to cancel" rowKey="id" rows={affected} columns={[

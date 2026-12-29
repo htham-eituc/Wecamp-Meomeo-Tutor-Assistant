@@ -1,3 +1,4 @@
+import { validMakeUps, allowsMakeUp, eligibleParticipant, beforeCutoff, hasHistoricalNote, participates, participationSelect, writeConflict } from "./participation.js";
 import { createHash, randomUUID } from 'node:crypto';
 import { prisma } from '../config/prisma.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -8,7 +9,15 @@ type Tx = Prisma.TransactionClient;
 type Change = { scope?: 'one' | 'future'; reason?: string; requestId: string };
 type Move = Change & { startsAt: string; endsAt: string };
 type Makeup = Move & { participantId: string; fee: 'included' | 'additional'; amount?: number };
-function scheduleNotice(className: string, change: string, lessons: Interval[]) {
+export async function cancelUpcoming(tx: Tx, ids: string[], reason: string) {
+  const result = await tx.lessonSession.updateMany({
+    where: { id: { in: ids }, status: "SCHEDULED", startsAt: { gt: new Date() } },
+    data: { status: "CANCELLED", cancellationReason: reason },
+  });
+  if (result.count !== ids.length) throw new SchedulingError(409, "SCHEDULE_CONFLICT", "The lesson changed. Refresh and try again.");
+}
+
+export function scheduleNotice(className: string, change: string, lessons: Interval[]) {
   const format = (date: Date) => new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -68,7 +77,7 @@ async function noConflicts(tx: Tx, tutorId: string, intervals: Interval[], exclu
   if ((await conflicts(tx, tutorId, intervals, exclude, slots)).length) throw new SchedulingError(409, 'SCHEDULE_CONFLICT', 'Tutor already has a lesson or open slot at this time.');
 }
 async function recipients(tx: Tx, enrollmentIds: string[]) {
-  const access = await tx.studentAccess.findMany({ where: { student: { enrollments: { some: { id: { in: enrollmentIds } } } } }, select: { userId: true } });
+  const access = await tx.studentAccess.findMany({ where: { student: { enrollments: { some: { cancelledAt: null, participationEndsAt: null, id: { in: enrollmentIds } } } } }, select: { userId: true } });
   return [...new Set(access.map(a => a.userId))];
 }
 export function createSchedulingService(db = prisma) {
@@ -104,9 +113,9 @@ export function createSchedulingService(db = prisma) {
         await deliver(saved.id); return saved.result;
       } catch (error) {
         const code = (error as { code?: string }).code;
-        if ((code === 'P2034' || code === 'P2002') && attempt < 2) continue;
+        if ((writeConflict(error) || code === 'P2002') && attempt < 2) continue;
         if (code === 'P2028') throw new SchedulingError(503, 'SCHEDULE_TIMEOUT', 'Saving the schedule timed out. Retry to confirm the same request.');
-        if (code === 'P2034' || code === 'P2002' || code === 'P2004') throw new SchedulingError(409, 'SCHEDULE_CONFLICT', 'Schedule changed concurrently. Refresh and retry.');
+        if (writeConflict(error) || code === 'P2002' || code === 'P2004') throw new SchedulingError(409, 'SCHEDULE_CONFLICT', 'Schedule changed concurrently. Refresh and retry.');
         throw error;
       }
     }
@@ -180,8 +189,8 @@ export function createSchedulingService(db = prisma) {
         const firstDay = parseDate(localDay(intervals[0].startsAt));
         const lastDay = parseDate(localDay(intervals[intervals.length - 1].startsAt));
         const enrollments = await tx.enrollment.findMany({
-          where: { classId, startsOn: { lte: lastDay }, OR: [{ endsOn: null }, { endsOn: { gte: firstDay } }] },
-          select: { id: true, startsOn: true, endsOn: true },
+          where: { classId, cancelledAt: null, student: { tutorId, status: 'ACTIVE' }, startsOn: { lte: lastDay }, OR: [{ endsOn: null }, { endsOn: { gte: firstDay } }] },
+          select: { id: true, ...participationSelect },
         });
         const participants: Prisma.LessonParticipantCreateManyInput[] = [];
         const prices = await loadSchedulePrices(tx, cls.tuitionPolicy, classId, enrollments.map(row => row.id), firstDay, lastDay);
@@ -189,7 +198,7 @@ export function createSchedulingService(db = prisma) {
           const id = randomUUID();
           const day = parseDate(localDay(interval.startsAt));
           for (const enrollment of enrollments) {
-            if (enrollment.startsOn <= day && (!enrollment.endsOn || enrollment.endsOn >= day)) {
+            if (participates(enrollment, interval.startsAt)) {
               participants.push({ lessonSessionId: id, enrollmentId: enrollment.id, unitRateSnapshot: snapshot(cls.tuitionPolicy, prices, day, enrollment.id) });
             }
           }
@@ -209,7 +218,7 @@ export function createSchedulingService(db = prisma) {
       const range = { startsAt: new Date(from + 'T00:00:00+07:00'), endsAt: new Date(to + 'T00:00:00+07:00') };
       const where = { tutorId, startsAt: { lt: range.endsAt }, endsAt: { gt: range.startsAt } };
       const [items, availability] = await Promise.all([
-        db.lessonSession.findMany({ where, orderBy: [{ startsAt: 'asc' }, { id: 'asc' }], include: { class: { select: { name: true, classType: true, status: true } }, participants: { include: { enrollment: { select: { student: { select: { id: true, fullName: true, access: { where: { accessType: "SELF" }, take: 1, select: { user: { select: { avatarPath: true } } } } } } } }, makeUpFor: { select: { lessonSessionId: true, lessonSession: { select: { startsAt: true } } } } } } } }),
+        db.lessonSession.findMany({ where, orderBy: [{ startsAt: 'asc' }, { id: 'asc' }], include: { class: { select: { name: true, classType: true, status: true } }, participants: { include: { enrollment: { select: { ...participationSelect, student: { select: { status: true, id: true, fullName: true, access: { where: { accessType: "SELF" }, take: 1, select: { user: { select: { avatarPath: true } } } } } } } }, makeUpFor: { select: { lessonSessionId: true, lessonSession: { select: { startsAt: true } } } } } } } }),
         db.tutorAvailabilitySlot.findMany({ where: { ...where, isOpen: true }, orderBy: [{ startsAt: 'asc' }, { id: 'asc' }] }),
       ]);
       // Creation events keep multi-weekday series and tutor-owned availability
@@ -224,8 +233,46 @@ export function createSchedulingService(db = prisma) {
           if (payload.result?.kind === 'availability' && payload.classId) slotClasses.set(item.id, payload.classId);
         }
       }
+      const unresolved = new Set(availability.filter(slot => !slotClasses.has(slot.id)).map(slot => slot.id));
+      if (unresolved.size) {
+        const cancellations = await db.notificationOutbox.findMany({
+          where: { eventType: 'LESSONS_CANCELLED', dedupeKey: { startsWith: `schedule:${tutorId}:` },
+            OR: [...unresolved].map(id => ({ payload: { path: ['result', 'replacement', 'id'], equals: id } })) },
+          select: { payload: true },
+        });
+        // The event binds the replacement ID to its predecessor. Only the
+        // cancelled lesson can establish the class, never a coincident time.
+        const links = new Map<string, string | null>();
+        for (const event of cancellations) {
+          const result = (event.payload as { result?: { ids?: string[]; replacement?: { id: string } } } | null)?.result;
+          const slot = result?.replacement?.id;
+          const old = result?.ids?.[0];
+          if (slot && unresolved.has(slot) && Array.isArray(result?.ids) && result.ids.length === 1 &&
+              typeof old === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(old))
+            links.set(slot, links.has(slot) ? null : old);
+        }
+        const ids = [...links.values()].filter((id): id is string => !!id);
+        if (ids.length) {
+          const sources = await db.lessonSession.findMany({
+            where: { id: { in: ids }, tutorId, status: "CANCELLED", availabilitySlotId: { not: null },
+              class: { tutorId, classType: "FLEXIBLE_PRIVATE" } }, select: { id: true, classId: true },
+          });
+          const classes = new Map(sources.map(row => [row.id, row.classId]));
+          for (const [slot, old] of links) {
+            const classId = old && classes.get(old);
+            if (classId) slotClasses.set(slot, classId);
+          }
+        }
+      }
+      const now = new Date();
+      const valid = await validMakeUps(db, items.flatMap(item => item.participants), now);
       return {
-        items: items.map(item => ({ ...item, seriesId: item.recurringScheduleId ? series.get(item.recurringScheduleId) ?? item.recurringScheduleId : null })),
+        items: items.map(item => ({ ...item, participants: item.participants.filter(p =>
+          beforeCutoff(p.enrollment, item.startsAt) &&
+          (item.startsAt <= now || p.enrollment.student.status === "ACTIVE") &&
+          (eligibleParticipant(p.enrollment, item.startsAt, p, valid) ||
+            (!p.makeUpForParticipantId && item.startsAt <= now && (p.attendanceStatus !== "PENDING" || hasHistoricalNote(p, item.startsAt)))))
+          .map(p => ({ ...p, enrollment: { student: p.enrollment.student } })), seriesId: item.recurringScheduleId ? series.get(item.recurringScheduleId) ?? item.recurringScheduleId : null })),
         availability: availability.map(slot => ({ ...slot, classId: slotClasses.get(slot.id) ?? null })),
       };
     },
@@ -236,6 +283,15 @@ export function createSchedulingService(db = prisma) {
         const shift = +interval.startsAt - +lesson.startsAt;
         const moved = lessons.map(l => ({ ...l, startsAt: new Date(+l.startsAt + shift), endsAt: new Date(+l.startsAt + shift + +interval.endsAt - +interval.startsAt) }));
         moved.forEach(future);
+        const selectedRows = moved.filter(l => l.rosterMode === "SELECTED_PARTICIPANTS")
+          .flatMap(l => l.participants.map(p => ({ ...p, start: l.startsAt })));
+        if (selectedRows.length) {
+          const valid = await validMakeUps(tx, selectedRows, new Date(), new Map(selectedRows.map(p => [p.id, p.start])));
+          const members = await tx.enrollment.findMany({ where: { id: { in: selectedRows.map(p => p.enrollmentId) },
+            classId: lesson.classId, student: { tutorId, status: "ACTIVE" } }, select: { id: true, ...participationSelect } });
+          if (selectedRows.some(p => !members.some(m => m.id === p.enrollmentId && eligibleParticipant(m, p.start, p, valid))))
+            invalid("The participant is not eligible at the proposed time.");
+        }
         await noConflicts(tx, tutorId, moved, lessons.map(l => l.id), lessons.flatMap(l => l.availabilitySlotId ? [l.availabilitySlotId] : []));
         const enrollmentIds = lessons.flatMap(l => l.participants.map(p => p.enrollmentId));
         const result = [];
@@ -244,18 +300,18 @@ export function createSchedulingService(db = prisma) {
         if (fixed.length) {
           const days = fixed.map(item => localDay(item.startsAt)).sort();
           const enrollments = await tx.enrollment.findMany({
-            where: { classId: lesson.classId, startsOn: { lte: parseDate(days[days.length - 1]) }, OR: [{ endsOn: null }, { endsOn: { gte: parseDate(days[0]) } }] },
-            select: { id: true, startsOn: true, endsOn: true },
+            where: { classId: lesson.classId, cancelledAt: null, student: { tutorId, status: 'ACTIVE' }, startsOn: { lte: parseDate(days[days.length - 1]) }, OR: [{ endsOn: null }, { endsOn: { gte: parseDate(days[0]) } }] },
+            select: { id: true, ...participationSelect },
           });
           const removedIds: string[] = [];
           const newParticipants: { lessonSessionId: string; enrollmentId: string; day: Date }[] = [];
           for (const item of fixed) {
             const day = parseDate(localDay(item.startsAt));
-            const eligible = enrollments.filter(enrollment => enrollment.startsOn <= day && (!enrollment.endsOn || enrollment.endsOn >= day));
+            const eligible = enrollments.filter(enrollment => participates(enrollment, item.startsAt));
             const eligibleIds = new Set(eligible.map(enrollment => enrollment.id));
             const existingIds = new Set(item.participants.map(participant => participant.enrollmentId));
             enrollmentIds.push(...eligibleIds);
-            removedIds.push(...item.participants.filter(participant => !eligibleIds.has(participant.enrollmentId)).map(participant => participant.id));
+            removedIds.push(...item.participants.filter(p => !eligibleIds.has(p.enrollmentId)).map(p => p.id));
             for (const enrollment of eligible) {
               if (!existingIds.has(enrollment.id)) newParticipants.push({ lessonSessionId: item.id, enrollmentId: enrollment.id, day });
             }
@@ -265,10 +321,11 @@ export function createSchedulingService(db = prisma) {
           const additions = newParticipants.map(({ lessonSessionId, enrollmentId, day }) => ({
             lessonSessionId, enrollmentId, unitRateSnapshot: snapshot(lesson.class.tuitionPolicy, prices, day, enrollmentId),
           }));
-          if (removedIds.length) {
-            if (await tx.lessonParticipant.count({ where: { id: { in: removedIds }, OR: [{ billItems: { some: {} } }, { ledgerEntries: { some: {} } }, { makeUps: { some: {} } }] } })) throw new SchedulingError(409, 'RECORD_IN_USE', 'A roster change would remove participants with saved history. Correct those records first.');
-            await tx.lessonParticipant.deleteMany({ where: { id: { in: removedIds } } });
-          }
+
+          // Keep the original history guard, and retain even provisional rows for later date corrections.
+          if (removedIds.length && await tx.lessonParticipant.count({ where: { id: { in: removedIds },
+            OR: [{ billItems: { some: {} } }, { ledgerEntries: { some: {} } }, { makeUps: { some: {} } }] } }))
+            throw new SchedulingError(409, 'RECORD_IN_USE', 'A roster change would remove participants with saved history. Correct those records first.');
           if (additions.length) await tx.lessonParticipant.createMany({ data: additions, skipDuplicates: true });
         }
         for (const item of moved) {
@@ -282,8 +339,38 @@ export function createSchedulingService(db = prisma) {
       if (typeof input.reason !== 'string' || !input.reason.trim() || input.reason.length > 2000) invalid('Cancellation reason is required (max 2000 characters).');
       return mutate(tutorId, input.requestId, 'LESSONS_CANCELLED', { lessonId, ...input }, async tx => {
         const { lesson, lessons } = await selected(tx, tutorId, lessonId, input.scope);
-        await tx.lessonSession.updateMany({ where: { id: { in: lessons.map(l => l.id) } }, data: { status: 'CANCELLED', cancellationReason: input.reason!.trim() } });
-        return { result: { ids: lessons.map(l => l.id), status: 'CANCELLED' }, enrollmentIds: lessons.flatMap(l => l.participants.map(p => p.enrollmentId)), history: lessons, body: scheduleNotice(lesson.class.name, 'Lessons cancelled', lessons) };
+        const { availabilitySlotId, classId, startsAt, endsAt } = lesson;
+        if (!availabilitySlotId && lesson.participants.some(p => p.makeUpForParticipantId) &&
+            await tx.lessonParticipant.findFirst({ where: { lessonSessionId: lesson.id, OR: [
+              { billItems: { some: {} } }, { ledgerEntries: { some: {} } },
+              { attendanceAuditEvents: { some: {} } }, { makeUps: { some: {} } },
+            ] }, select: { id: true } }))
+          throw new SchedulingError(409, "INVALID_STATE", "Review the linked attendance and financial history before cancelling this make-up.");
+        if (availabilitySlotId) {
+          // Keep the unique source link on the cancelled lesson. Never reopen
+          // that row, even on a replay after the new time has been booked.
+          const slots = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM tutor_availability_slots WHERE id = ${availabilitySlotId}::uuid
+              AND tutor_id = ${tutorId}::uuid AND NOT is_open
+              AND starts_at = ${startsAt} AND ends_at = ${endsAt} FOR UPDATE`;
+          if (slots.length !== 1 || lesson.class.classType !== "FLEXIBLE_PRIVATE" || lessons.length !== 1)
+            throw new SchedulingError(409, "SCHEDULE_CONFLICT", "The reserved slot changed. Refresh the calendar before cancelling.");
+          const protectedRow = await tx.lessonParticipant.findFirst({
+            where: { lessonSessionId: lesson.id, OR: [
+              { makeUpForParticipantId: { not: null } }, { makeUps: { some: {} } },
+              { billItems: { some: {} } }, { ledgerEntries: { some: {} } },
+              { attendanceAuditEvents: { some: {} } },
+            ] }, select: { id: true },
+          });
+          if (protectedRow) throw new SchedulingError(409, "INVALID_STATE", "This booking has attendance, financial or make-up history. Review it before cancelling.");
+          await noConflicts(tx, tutorId, [lesson], [lesson.id]);
+        }
+        await cancelUpcoming(tx, lessons.map(l => l.id), input.reason!.trim());
+        const replacement = availabilitySlotId ? await tx.tutorAvailabilitySlot.create({
+          data: { tutorId, startsAt, endsAt }, select: { id: true },
+        }) : null;
+        return { result: { ids: lessons.map(l => l.id), status: 'CANCELLED',
+          ...(replacement && { replacement: { id: replacement.id, classId } }) }, enrollmentIds: lessons.flatMap(l => l.participants.map(p => p.enrollmentId)), history: lessons, body: scheduleNotice(lesson.class.name, 'Lessons cancelled', lessons) };
       });
     },
     async makeup(tutorId: string, lessonId: string, input: Makeup) {
@@ -299,6 +386,8 @@ export function createSchedulingService(db = prisma) {
         if (input.fee === 'additional' && (!RATE_POLICIES.includes(original.class.tuitionPolicy) || original.class.tuitionPolicy === 'PER_SESSION')) throw new SchedulingError(409, 'INVALID_STATE', 'This tuition policy allows included make-ups only.');
         const absence = original.participants.find(p => p.id === input.participantId && p.attendanceStatus === 'ABSENT');
         if (!absence || original.status === 'CANCELLED' || original.endsAt > new Date() || localDay(interval.startsAt) <= localDay(original.startsAt)) invalid('Select a recorded absence and a later make-up date.');
+        const member = await tx.enrollment.findFirst({ where: { id: absence.enrollmentId, classId: original.classId, student: { status: "ACTIVE", tutorId } } });
+        if (!member || absence.makeUpForParticipantId || !allowsMakeUp(member, original.startsAt, interval.startsAt)) invalid("This enrollment is closed.");
         if (await tx.lessonParticipant.count({ where: { makeUpForParticipantId: absence.id, lessonSession: { status: { not: 'CANCELLED' } } } })) throw new SchedulingError(409, 'INVALID_STATE', 'This absence already has a make-up.');
         await noConflicts(tx, tutorId, [interval]);
         const result = await tx.lessonSession.create({ data: { classId: original.classId, tutorId, ...interval, rosterMode: 'SELECTED_PARTICIPANTS', participants: { create: { enrollmentId: absence.enrollmentId, makeUpForParticipantId: absence.id, billabilityOverride: input.fee === 'additional', unitRateSnapshot: RATE_POLICIES.includes(original.class.tuitionPolicy) ? (input.fee === 'additional' ? BigInt(input.amount!) : 0n) : null } } } });

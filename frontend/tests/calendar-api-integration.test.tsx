@@ -37,6 +37,7 @@ beforeEach(() => {
       return new Response(JSON.stringify({ items: stored }), { status: 201 });
     }
     if (failReads) throw new Error("Server unavailable");
+    if (path === `/api/sessions/${lessonId}/notes`) return Response.json({ lessonId, students: [] });
     if (path === "/api/classes") return Response.json({ items: [savedClass] });
     if (path === "/api/scheduling/lessons") return Response.json({ items: stored, availability: [] });
     if (path.endsWith("/history")) return Response.json({ items: [] });
@@ -50,29 +51,31 @@ async function openCreate(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Schedule lessons" }));
   expect(screen.getByRole("combobox", { name: "Class" })).toHaveProperty("value", classId);
   expect(screen.queryByRole("option", { name: "Math 9" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Preview & check conflicts" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Preview & check conflicts" }));
 }
 
 it("persists Calendar creation, rescheduling and cancellation through the API across page remounts", async () => {
   const user = userEvent.setup();
   let page = render(<CalendarPage />);
   await openCreate(user);
-  await user.click(screen.getByRole("button", { name: "Confirm 1 lesson(s)" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm 1 lesson(s)" }));
   await screen.findByRole("button", { name: "Manage Real Private Piano on 2090-01-02" });
   expect(writes[0].path).toBe(`/api/scheduling/classes/${classId}/lessons`);
   expect(writes[0].body).toMatchObject({ date: "2090-01-02", start: "16:00", end: "17:30", requestId: expect.any(String) });
   page.unmount();
   page = render(<CalendarPage />);
   await user.click(await screen.findByRole("button", { name: "Manage Real Private Piano on 2090-01-02" }));
-  await user.click(screen.getByRole("button", { name: "Reschedule lesson" }));
-  await user.click(screen.getByRole("button", { name: "Preview & check conflicts" }));
-  await user.click(screen.getByRole("button", { name: "Confirm 1 lesson(s)" }));
+  const details = within(screen.getByRole("dialog", { name: "Real Private Piano" }));
+  expect(details.getByRole("link", { name: "Open attendance" }).getAttribute("href")).toContain("lessonId=" + lessonId);
+  await user.click(details.getByRole("button", { name: "Reschedule lesson" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Preview & check conflicts" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm 1 lesson(s)" }));
   await waitFor(() => expect(writes).toHaveLength(2));
   expect(writes[1].path).toBe(`/api/scheduling/lessons/${lessonId}/reschedule`);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await user.click(await screen.findByRole("button", { name: "Manage Real Private Piano on 2090-01-02" }));
-  await user.click(screen.getByRole("button", { name: "Cancel lesson" }));
-  await user.click(screen.getByRole("button", { name: "Confirm cancellation" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel lesson" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm cancellation" }));
   await waitFor(() => expect(stored[0].status).toBe("CANCELLED"));
   page.unmount(); render(<CalendarPage />);
   const manage = await screen.findByRole("button", { name: "Manage Real Private Piano on 2090-01-02" });

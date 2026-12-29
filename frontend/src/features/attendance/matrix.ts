@@ -45,7 +45,7 @@ export function matrix(lessons: Lesson[], classId: string, range: ReturnType<typ
         students.set(p.studentId, p.name);
         participants.set(p.studentId, p);
       }
-      const marked = lesson.roster.filter((p) => p.mark !== "Pending").length;
+      const marked = lesson.source?.progress.marked ?? lesson.roster.filter((p) => p.mark !== "Pending").length;
       const blocked =
         lesson.status === "Canceled" ? "Canceled" : upcoming(lesson, now) ? "Upcoming" : undefined;
       function cell(studentId: string): Cell {

@@ -5,6 +5,7 @@ export class ServiceError extends Error {
     public code: string,
     message: string,
     public fields?: Record<string, string>,
+    public lessons?: { lessonId: string; className: string; startsAt: Date; endsAt: Date; ongoing: boolean }[],
   ) {
     super(message);
   }

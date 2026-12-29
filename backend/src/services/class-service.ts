@@ -1,3 +1,4 @@
+import { openMemberships } from "./participation.js";
 import { ClassStatus, ClassType, TuitionPolicy, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
 import { ALLOWED_POLICIES } from "../constants/class-rules.js";
@@ -190,7 +191,7 @@ async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, c
       }
     } else if (input.capacity != null) {
       const activeEnrollments = await tx.enrollment.count({
-        where: { classId, endsOn: null },
+        where: { classId, ...openMemberships(pricingDay()) },
       });
       if (input.capacity < activeEnrollments) {
         fields.capacity = `Capacity cannot be less than current active enrollment count (${activeEnrollments}).`;
@@ -316,7 +317,7 @@ export async function listClasses(tutorId: string, status?: ClassStatus) {
   return prisma.class.findMany({
     where: { tutorId, ...(status ? { status } : {}) },
     orderBy: [{ updatedAt: "desc" }],
-    include: { _count: { select: { enrollments: true } }, pricingTerms: defaultPriceTerms(pricingDay()) },
+    include: { _count: { select: { enrollments: { where: openMemberships(pricingDay()) } } }, pricingTerms: defaultPriceTerms(pricingDay()) },
   });
 }
 

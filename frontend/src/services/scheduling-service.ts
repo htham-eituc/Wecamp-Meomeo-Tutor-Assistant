@@ -15,6 +15,7 @@ type Participant = {
 export type SavedLesson = {
   id: string; classId: string; startsAt: string; endsAt: string; status: string;
   recurringScheduleId: string | null; seriesId?: string | null;
+  availabilitySlotId?: string | null;
   cancellationReason?: string | null;
   class: { name: string; classType: ClassType; status: string };
   participants: Participant[];
@@ -40,13 +41,14 @@ export function toCalendarLesson(item: SavedLesson): Lesson {
   const amount = makeup ? Number(makeup.unitRateSnapshot ?? 0) : undefined;
   return {
     id: item.id, classId: item.classId, classType: item.class.classType,
+    bookedSlot: Boolean(item.availabilitySlotId),
     readOnly: item.class.status === "ARCHIVED" || item.class.status === "COMPLETED",
     date: start.date, start: start.time, end: end.time,
     student: makeup ? names[0] ?? item.class.name : item.class.name,
     subject: item.class.name,
     status: item.status === "CANCELLED" ? "cancelled" : item.status === "COMPLETED" ? "completed" : makeup ? "makeup" : "scheduled",
     seriesId: item.seriesId ?? item.recurringScheduleId ?? undefined,
-    students: names, participants: item.participants.map(p => ({ id: p.id, studentName: p.enrollment.student.fullName, avatarPath: p.enrollment.student.access?.[0]?.user.avatarPath ?? null })),
+    students: names, participants: item.participants.map(p => ({ id: p.id, attendanceStatus: p.attendanceStatus, studentName: p.enrollment.student.fullName, avatarPath: p.enrollment.student.access?.[0]?.user.avatarPath ?? null })),
     absentStudents: item.participants.filter(p => p.attendanceStatus === "ABSENT").map(p => p.enrollment.student.fullName),
     presentStudents: item.participants.filter(p => p.attendanceStatus === "PRESENT").map(p => p.enrollment.student.fullName),
     originalId: makeup?.makeUpFor?.lessonSessionId,
