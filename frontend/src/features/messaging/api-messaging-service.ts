@@ -49,6 +49,7 @@ export function createApiMessagingService(): MessagingService {
     return c;
   };
   return {
+    hasUnreadMessages: async () => (await call<{unread: boolean}>('unread')).unread,
     generateReply: (options, signal) => authedRequest('/api/chat/ai-reply', { method: 'POST', body: options, signal }),
     listConversations: conversations,
     listMessages: async (id, since) => {

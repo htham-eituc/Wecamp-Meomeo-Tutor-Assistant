@@ -1,5 +1,21 @@
 import { prisma } from '../config/prisma.js';
 
+export async function hasUnreadChatMessages(userId: string, db = prisma) {
+  const [result] = await db.$queryRaw<{unread:boolean}[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM conversation_members me JOIN conversations c ON c.id = me.conversation_id
+      LEFT JOIN classes cl ON cl.id = c.class_id
+      WHERE me.user_id = ${userId}::uuid AND me.left_at IS NULL
+      AND (c.kind <> 'CLASS' OR (cl.status <> 'ARCHIVED' AND (cl.tutor_id = ${userId}::uuid OR EXISTS (
+        SELECT 1 FROM enrollments e JOIN student_access a ON a.student_id = e.student_id
+        WHERE e.class_id = c.class_id AND e.ends_on IS NULL AND a.user_id = ${userId}::uuid AND a.access_type = 'SELF'
+      ))))
+      AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.sender_user_id <> ${userId}::uuid
+        AND m.sent_at > coalesce(me.last_read_at, '-infinity'::timestamptz))
+    ) AS unread`;
+  return result.unread;
+}
+
 // Constant database round trips, regardless of the number of classes or chats.
 export async function listChatConversations(userId: string, db = prisma) {
   await db.$executeRaw`

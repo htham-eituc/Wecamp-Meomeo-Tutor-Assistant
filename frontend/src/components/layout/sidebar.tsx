@@ -10,6 +10,7 @@ type SidebarProps = {
   brandTo?: string;
   isOpen: boolean;
   onClose: () => void;
+  hasUnreadMessages?: boolean;
 };
 
 export function Sidebar({
@@ -17,6 +18,7 @@ export function Sidebar({
   brandTo = "/tutor/dashboard",
   isOpen,
   onClose,
+  hasUnreadMessages = false,
 }: SidebarProps) {
   return (
     <>
@@ -40,7 +42,10 @@ export function Sidebar({
                   }
                   onClick={onClose}
                 >
-                  <Icon name={item.icon} size={20} />
+                  <span className="pw-nav__icon">
+                    <Icon name={item.icon} size={20} />
+                    {hasUnreadMessages && item.to.endsWith('/messages') && <span className="pw-nav__unread-dot" role="img" aria-label="Unread messages" />}
+                  </span>
                   <span className="pw-nav__label">{item.label}</span>
                 </NavLink>
               </li>

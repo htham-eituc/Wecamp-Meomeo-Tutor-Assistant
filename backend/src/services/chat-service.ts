@@ -68,6 +68,8 @@ export function createChatService(db = prisma) {
     await member(userId, id);
     const at = new Date();
     await db.conversationMember.update({ where: { conversationId_userId: { conversationId: id, userId } }, data: { lastReadAt: at } });
-    return { conversationId: id, userId, lastReadAt: at.toISOString() };
+    const read = { conversationId: id, userId, lastReadAt: at.toISOString() };
+    chatEvents.emit('read', read);
+    return read;
   } };
 }

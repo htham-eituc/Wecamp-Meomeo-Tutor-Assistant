@@ -7,7 +7,7 @@ import { env } from '../config/env.js';
 import { createSocketIdentity } from '../services/socket-identity.js';
 import { createChatService, messageDto } from '../services/chat-service.js';
 import { chatEvents } from '../services/chat-events.js';
-import { listChatConversations } from '../services/chat-conversations.js';
+import { hasUnreadChatMessages, listChatConversations } from '../services/chat-conversations.js';
 import { searchChatMessages } from '../services/chat-search.js';
 import { createAiReplyService } from '../services/ai-reply-service.js';
 import { ServiceError } from '../services/service-error.js';
@@ -52,6 +52,7 @@ chatRouter.all('/api/chat/:action', async (req, res) => {
     if (action === 'conversations' && req.method === 'GET') {
       res.json(await listChatConversations(userId)); return;
     }
+    if (action === 'unread' && req.method === 'GET') { res.json({unread: await hasUnreadChatMessages(userId)}); return; }
     if (action === 'search' && req.method === 'POST') { res.json(await searchChatMessages(userId, b.query, b.filter)); return; }
     if (action === 'create' && req.method === 'POST') {
       if (profile?.role !== 'TUTOR' || !Array.isArray(b.studentIds) || !b.studentIds.length || b.studentIds.length > 50) throw new Error();

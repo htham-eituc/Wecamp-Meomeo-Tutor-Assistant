@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../config/prisma.js';
 import { createChatService } from '../services/chat-service.js';
-import { listChatConversations } from '../services/chat-conversations.js';
+import { hasUnreadChatMessages, listChatConversations } from '../services/chat-conversations.js';
 import { searchChatMessages } from '../services/chat-search.js';
 import { MATH_PREFIX, documentText, parseDocument } from '@wecamp/messaging';
 
@@ -63,6 +63,8 @@ test('database messaging persists rich text/photos, deduplicates, and enforces m
       assert.ok(teacherChats.some(item => item.id === direct.id));
       const greeting = { conversationId: direct.id, clientRequestId: randomUUID(), body: 'Hello teacher', attachmentId: null };
       await service.send(studentUser.id, greeting);
+      assert.equal(await hasUnreadChatMessages(tutor.id, db), true);
+      assert.equal(await hasUnreadChatMessages(randomUUID(), db), false);
       assert.ok((await service.history(tutor.id,direct.id)).items.some(m => m.body === greeting.body));
       await assert.rejects(service.send(randomUUID(), {...greeting, clientRequestId:randomUUID()}));
       assert.equal((await listChatConversations(studentUser.id, db) as Chat[]).filter(item => item.id === direct.id).length,1);

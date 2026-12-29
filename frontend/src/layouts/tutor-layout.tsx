@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useUnreadMessages } from '../features/messaging/use-unread-messages';
 import { Outlet } from "react-router-dom";
 
 import { Footer } from "../components/layout/footer";
@@ -8,12 +9,14 @@ import { Sidebar } from "../components/layout/sidebar";
 import "./layouts.css";
 
 export function TutorLayout() {
+  const hasUnreadMessages = useUnreadMessages();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   return (
     <div className="app-layout">
       <Sidebar
         items={tutorNavItems}
+        hasUnreadMessages={hasUnreadMessages}
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
       />
