@@ -1,0 +1,26 @@
+services:
+  ocr:
+    build: .
+    environment:
+      OCR_DEVICE: ${OCR_DEVICE:-cpu}
+      OCR_CPU_THREADS: ${OCR_CPU_THREADS:-4}
+      OCR_CPU_MIN_AVAILABLE_GB: ${OCR_CPU_MIN_AVAILABLE_GB:-10}
+      OCR_ALLOW_SWAP: ${OCR_ALLOW_SWAP:-false}
+      OCR_SERVICE_TOKEN: ${OCR_SERVICE_TOKEN:?Set an internal OCR service token}
+      OCR_INFERENCE_TIMEOUT_SECONDS: ${OCR_INFERENCE_TIMEOUT_SECONDS:-120}
+    volumes:
+      - paddle-models:/home/ocr/.paddlex
+      - huggingface-models:/home/ocr/.cache/huggingface
+    expose:
+      - "8001"
+    # No published port. Attach the backend to this network and use http://ocr:8001.
+    # Egress is needed only to download pretrained weights on first initialization.
+    networks: [ocr-private]
+    mem_limit: 16g
+    restart: unless-stopped
+networks:
+  ocr-private:
+    name: wecamp-ocr-private
+volumes:
+  paddle-models:
+  huggingface-models:

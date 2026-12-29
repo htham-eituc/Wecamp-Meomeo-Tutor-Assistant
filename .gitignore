@@ -10,6 +10,12 @@ build/
 coverage/
 .npm-cache/
 npm-debug.log*
+.venv/
+__pycache__/
+.pytest_cache/
+.ocr-cache/
+services/ocr/evaluation/generated/
+services/ocr/evaluation/runs/
 
 # Local editor and operating system files
 .vscode/
