@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSidebarCollapse } from "../hooks/use-sidebar-collapse";
 import { useUnreadMessages } from '../features/messaging/use-unread-messages';
 import { Outlet } from "react-router-dom";
 
@@ -11,13 +12,16 @@ import "./layouts.css";
 
 export function StudentLayout() {
   const hasUnreadMessages = useUnreadMessages();
+  const { collapsed, toggle } = useSidebarCollapse();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   return (
-    <div className="app-layout">
+    <div className={`app-layout${collapsed ? " app-layout--sidebar-collapsed" : ""}`}>
       <Sidebar
         items={studentNavItems}
         hasUnreadMessages={hasUnreadMessages}
+        collapsed={collapsed}
+        onToggleCollapse={toggle}
         brandTo="/student/schedule"
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
