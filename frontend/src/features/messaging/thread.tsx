@@ -8,6 +8,7 @@ import { kindLabel, unconfirmed } from "./messages";
 import type { MessagingService } from "./messaging-service";
 import type { Conversation, CurrentUser } from "./types";
 import { useThread } from "./use-thread";
+import { TutorProfileButton } from '../profile/tutor-profile-button';
 
 type Props = {
   service: MessagingService;
@@ -33,6 +34,7 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
   const scroller = useRef<HTMLDivElement>(null);
   const [aiMessageId, setAiMessageId] = useState<string | null>(null);
   const memberRoles = new Map(conversation.members.map(member => [member.id, member.role]));
+  const directTutor = currentUser.role === 'STUDENT' && conversation.kind === 'DIRECT' ? conversation.members.find(member => member.role === 'TUTOR') : undefined;
   const studentMessageIds = new Set(messages.filter(m => !m.system && (m.senderRole ?? memberRoles.get(m.senderId)) === 'STUDENT').map(m => m.id));
 
   useEffect(() => {
@@ -43,6 +45,7 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
     ...messages.map((m): BubbleData => ({
       key: m.clientRequestId,
       messageId: m.id,
+      tutorProfileId: currentUser.role === 'STUDENT' && (m.senderRole ?? memberRoles.get(m.senderId)) === 'TUTOR' ? m.senderId : undefined,
       system: m.system === true,
       mine: m.senderId === currentUser.id,
       senderName: m.senderName,
@@ -89,7 +92,7 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
             Back
           </Button>
         )}
-        <Avatar name={conversation.name} avatarPath={conversation.avatarPath} size="sm" />
+        {directTutor ? <TutorProfileButton tutorId={directTutor.id} name={directTutor.name} avatarPath={directTutor.avatarPath ?? conversation.avatarPath} avatarOnly /> : <Avatar name={conversation.name} avatarPath={conversation.avatarPath} size="sm" />}
         <div className="msg-thread__title">
           <h2 className="msg-thread__name" ref={heading} tabIndex={-1}>
             {conversation.name}

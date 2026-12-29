@@ -3,7 +3,8 @@ import { useNavigate, useParams } from "react-router-dom";
 
 import { EmptyState } from "../../components/common/empty-state";
 import { PageHeader } from "../../components/common/page-header";
-import { Avatar, Banner, Button, Card, StatCard, StatusBadge, Tabs } from "../../components/ui";
+import { Banner, Button, Card, StatCard, StatusBadge, Tabs } from "../../components/ui";
+import { TutorProfileButton } from '../../features/profile/tutor-profile-button';
 import { BillCard } from "../../features/student-portal/bill-card";
 import { RemainingCard } from "../../features/student-portal/remaining-card";
 import { AttendanceHistoryTable, LessonScheduleTable } from "../../features/student-portal/lesson-lists";
@@ -106,8 +107,7 @@ export function StudentClassDetailPage() {
 
       <div className="student-section">
         <div className="student-class-head">
-          <Avatar name={cls.tutorName} size="sm" />
-          <span>{cls.tutorName}</span>
+          <TutorProfileButton tutorId={cls.tutorId} name={cls.tutorName} avatarPath={cls.tutorAvatarPath} label />
           <span aria-hidden="true">·</span>
           <span>{cls.scheduleSummary}</span>
           {enrollment && <StatusBadge status={enrollment === "ACTIVE" ? "active" : enrollment === "UPCOMING" ? "upcoming" : "ended"} />}

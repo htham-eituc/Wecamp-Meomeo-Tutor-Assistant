@@ -661,3 +661,6 @@
 .notifications-panel .pw-dialog__body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .notifications-panel .pw-dialog__head, .notifications-panel .pw-dialog__foot { flex-shrink: 0; }
 .notification-badge { pointer-events: none; }
+.class-card__chat { position: absolute; top: var(--space-2); right: var(--space-2); }
+.class-card__chat-button { position: relative; width: 36px; height: 36px; padding: 0; background: var(--surface); box-shadow: var(--shadow-sm); }
+.class-card__chat-unread { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-strong); }

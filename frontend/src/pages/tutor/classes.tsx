@@ -441,6 +441,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
                   <div className="class-card__status">
                     <Badge tone={badge.tone}>{badge.label}</Badge>
                   </div>
+                  <div className="class-card__chat"><ClassChatLink classId={cls.id} iconOnly /></div>
                 </div>
                 <div className="class-card__header">
                   <span className="class-card__type-tag">{CLASS_TYPE_LABELS[cls.classType]}</span>
@@ -492,9 +493,6 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
                         Open
                       </span>
                     ))}
-                </div>
-                <div className="msg-class-link-row">
-                  <ClassChatLink classId={cls.id} />
                 </div>
               </Card>
             );

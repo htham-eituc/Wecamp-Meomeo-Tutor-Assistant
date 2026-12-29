@@ -8,6 +8,7 @@ import type { MessagingService } from "./messaging-service";
 import { StudentPicker } from "./student-picker";
 import { studentProfilePath } from "./student-profile-path";
 import type { Conversation, CurrentUser, SelectableStudent } from "./types";
+import { TutorProfileButton } from '../profile/tutor-profile-button';
 
 type Props = {
   service: MessagingService;
@@ -173,11 +174,13 @@ export function InfoPanel({ service, conversation, currentUser, onBack, onClose,
           <ul className="msg-members">
             {conversation.members.map((member) => (
               <li key={member.id} className="msg-members__row">
+                {!isTutor && member.role === 'TUTOR' ? <TutorProfileButton tutorId={member.id} name={member.name} avatarPath={member.avatarPath} label /> : <>
                 <Avatar name={member.name} avatarPath={member.avatarPath} size="sm" />
                 <span className="msg-members__name">
                   {member.name}
                   {member.id === currentUser.id && " (you)"}
                 </span>
+                </>}
                 <span className="msg-hint">{member.role === "TUTOR" ? "Tutor" : "Student"}</span>
                 {isTutor && member.role === "STUDENT" && (
                   <Link to={studentProfilePath(member.id)} className="msg-members__link" aria-label={`View profile of ${member.name}`}>

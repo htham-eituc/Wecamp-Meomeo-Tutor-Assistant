@@ -17,7 +17,7 @@ function useOptionalProfile() {
 }
 
 /** A "Messages" link from a class to its group thread, with the unread count as text. */
-export function ClassChatLink({ classId }: { classId: string }) {
+export function ClassChatLink({ classId, iconOnly = false }: { classId: string; iconOnly?: boolean }) {
   const profile = useOptionalProfile();
   const [unread, setUnread] = useState(0);
   const userId = profile?.id;
@@ -41,9 +41,9 @@ export function ClassChatLink({ classId }: { classId: string }) {
 
   if (!role) return null;
   return (
-    <Link to={classChatPath(role, classId)} className="pw-btn pw-btn--secondary pw-btn--sm">
+    <Link to={classChatPath(role, classId)} className={`pw-btn pw-btn--secondary pw-btn--sm${iconOnly ? ' pw-btn--icon-only class-card__chat-button' : ''}`} aria-label={unread > 0 ? `Messages, ${unread} unread` : 'Messages'} title={unread > 0 ? `Messages, ${unread} unread` : 'Messages'}>
       <Icon name="message" size={16} />
-      <span>{unread > 0 ? `Messages, ${unread} unread` : "Messages"}</span>
+      {iconOnly ? unread > 0 && <span className="class-card__chat-unread" aria-hidden="true" /> : <span>{unread > 0 ? `Messages, ${unread} unread` : "Messages"}</span>}
     </Link>
   );
 }

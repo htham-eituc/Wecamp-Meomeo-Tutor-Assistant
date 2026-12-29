@@ -4,8 +4,10 @@ import { MessageContent } from './message-content';
 import { formatMessageTime } from "./messages";
 import type { MessagingService } from "./messaging-service";
 import type { ConversationKind, MessageAttachment } from "./types";
+import { TutorProfileButton } from '../profile/tutor-profile-button';
 
 export type BubbleData = {
+  tutorProfileId?: string;
   senderAvatarPath?: string | null;
   key: string;
   messageId: string | null;
@@ -37,7 +39,7 @@ export function MessageBubble({ data, kind, service, onRetry, onAiReply }: Props
   }
   return (
     <li className={`msg-item ${data.mine ? "msg-item--mine" : "msg-item--theirs"}`}>
-      <Avatar name={data.senderName} avatarPath={data.senderAvatarPath} size="sm" className="msg-message-avatar" />
+      {data.tutorProfileId ? <TutorProfileButton tutorId={data.tutorProfileId} name={data.senderName} avatarPath={data.senderAvatarPath} avatarOnly /> : <Avatar name={data.senderName} avatarPath={data.senderAvatarPath} size="sm" className="msg-message-avatar" />}
       <div className="msg-bubble" data-message-id={data.messageId ?? undefined} tabIndex={-1}>
         {showSender && <p className="msg-sender">{data.mine ? "You" : data.senderName}</p>}
         {data.attachment && (
