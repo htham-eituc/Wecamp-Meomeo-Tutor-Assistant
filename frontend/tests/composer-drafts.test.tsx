@@ -1,0 +1,54 @@
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Composer } from '../src/features/messaging/composer';
+import type { MessagingService } from '../src/features/messaging/messaging-service';
+import type { UploadedImage } from '../src/features/messaging/types';
+beforeAll(() => {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  document.elementFromPoint = () => document.body;
+  window.HTMLElement.prototype.scrollIntoView = () => undefined;
+});
+afterEach(cleanup);
+it('restores separate rich-text drafts per conversation and clears only the sent draft', async () => {
+  const service = {} as MessagingService;
+  const send = vi.fn();
+  const open = (id: string) => render(<Composer conversationId={id} service={service} onSend={send} />);
+  let view = open('one');
+  await userEvent.type(screen.getByRole('textbox', {name:'Message'}), 'First draft');
+  await userEvent.keyboard('{Control>}a{/Control}');
+  await userEvent.click(screen.getByRole('button', {name:'Bold'}));
+  view.unmount(); view = open('two');
+  expect(screen.getByRole('textbox', {name:'Message'}).textContent).toBe('');
+  await userEvent.type(screen.getByRole('textbox', {name:'Message'}), 'Second draft');
+  view.unmount(); view = open('one');
+  expect(screen.getByRole('textbox', {name:'Message'}).querySelector('strong')?.textContent).toBe('First draft');
+  await userEvent.click(screen.getByRole('button', {name:'Send'}));
+  expect(send).toHaveBeenCalledOnce();
+  view.unmount(); view = open('one');
+  expect(screen.getByRole('textbox', {name:'Message'}).textContent).toBe('');
+  view.unmount(); open('two');
+  expect(screen.getByRole('textbox', {name:'Message'}).textContent).toBe('Second draft');
+});
+it('retains a photo and its upload completion while viewing another conversation', async () => {
+  let resolve!: (image: UploadedImage) => void;
+  const service = {uploadImage: () => new Promise<UploadedImage>(done => {resolve = done;})} as MessagingService;
+  let view = render(<Composer conversationId="photo" service={service} onSend={() => {}} />);
+  await userEvent.upload(view.container.querySelector('input[type=file]')!, new File(['png'], 'draft.png', {type:'image/png'}));
+  view.unmount();
+  view = render(<Composer conversationId="other" service={service} onSend={() => {}} />);
+  resolve({id:'photo',fileName:'draft.png',mimeType:'image/png',status:'READY'});
+  expect(screen.queryByText('draft.png')).toBeNull();
+  view.unmount();
+  render(<Composer conversationId="photo" service={service} onSend={() => {}} />);
+  expect(screen.getByText('draft.png')).toBeTruthy();
+  await waitFor(() => expect(screen.getByText('Ready')).toBeTruthy());
+});
+it('does not share drafts across account services', async () => {
+  const view = render(<Composer conversationId="same" service={{} as MessagingService} onSend={() => {}} />);
+  await userEvent.type(screen.getByRole('textbox', {name:'Message'}), 'Private draft');
+  view.unmount();
+  render(<Composer conversationId="same" service={{} as MessagingService} onSend={() => {}} />);
+  expect(screen.getByRole('textbox', {name:'Message'}).textContent).toBe('');
+});

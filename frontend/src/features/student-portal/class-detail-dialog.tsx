@@ -1,7 +1,8 @@
 import { useState, type SyntheticEvent } from "react";
 
 import defaultCover from "../../assets/class-cover-default.webp";
-import { Avatar, Badge, Banner, Button, Dialog } from "../../components/ui";
+import { Badge, Banner, Button, Dialog } from "../../components/ui";
+import { TutorProfileButton } from '../profile/tutor-profile-button';
 import { ClassChatLink } from "../messaging/class-chat-link";
 import { formatDMY, parseISO } from "../../lib/date";
 import { formatVND } from "../../lib/format";
@@ -121,8 +122,7 @@ export function ClassDetailDialog({
         <dl className="student-detail__list">
           <dt>Tutor</dt>
           <dd className="student-detail__tutor">
-            <Avatar avatarPath={item.tutorAvatarPath} name={item.tutorName} size="sm" />
-            <span>{item.tutorName}</span>
+            <TutorProfileButton tutorId={item.tutorId} avatarPath={item.tutorAvatarPath} name={item.tutorName} label />
           </dd>
           <dt>Schedule</dt>
           <dd>{item.scheduleSummary}</dd>

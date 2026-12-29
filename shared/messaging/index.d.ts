@@ -1,0 +1,13 @@
+export type DocumentNode = { type: string; text?: string; attrs?: Record<string, unknown>; marks?: { type: string; attrs?: Record<string, unknown> }[]; content?: DocumentNode[] };
+export type ReplySegment = { type: 'text' | 'math'; value: string };
+export type Reply = { blocks: { type: 'paragraph' | 'step' | 'math' | 'clarification'; content: ReplySegment[] }[] };
+export type ReplyOptions = { conversationId: string; messageId: string; strategy: 'hint' | 'solution' | 'explanation'; detail: 'brief' | 'standard' | 'detailed'; instructions: string };
+export const MATH_PREFIX: string;
+export const katexOptions: { trust: false; throwOnError: true; maxExpand: number; maxSize: number; strict: 'ignore' };
+export const replySchema: Record<string, unknown>;
+export function normalizeLatex(value: unknown): string;
+export function validateDocument(value: unknown): DocumentNode;
+export function documentText(doc: DocumentNode): string;
+export function parseDocument(body: string): DocumentNode | null;
+export function validateReply(value: unknown): Reply;
+export function replyToDocument(reply: Reply): DocumentNode;

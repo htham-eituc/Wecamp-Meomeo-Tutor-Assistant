@@ -1,0 +1,11 @@
+.tutor-profile-trigger { display: inline-flex; align-items: center; gap: .5rem; padding: .25rem; border: 0; border-radius: .5rem; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tutor-profile-trigger:hover { background: var(--accent-soft); }
+.tutor-profile-trigger:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tutor-profile-trigger__label { color: var(--ink-muted); font: var(--text-caption); }
+.tutor-profile { display: grid; justify-items: center; gap: 1rem; font-size: 1.125rem; line-height: 1.65; }
+.tutor-profile h3, .tutor-profile h4, .tutor-profile p { margin: 0; }
+.tutor-profile h3 { font-size: 1.625rem; line-height: 1.3; text-align: center; }
+.tutor-profile h4 { font-size: 1.25rem; line-height: 1.4; }
+.tutor-profile section { display: grid; gap: .5rem; width: 100%; }
+.tutor-profile section p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tutor-profile__role { color: var(--ink-muted); text-align: center; }

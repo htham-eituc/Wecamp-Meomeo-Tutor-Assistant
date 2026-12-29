@@ -1,4 +1,10 @@
-import type { AttachmentStatus, ConversationKind, Message, PendingMessage } from "./types";
+import type { AttachmentStatus, Conversation, ConversationKind, Message, PendingMessage } from "./types";
+
+export function conversationPreview(conversation: Conversation): string {
+  const preview = conversation.lastMessagePreview.trim() || (conversation.lastMessageHasAttachment || conversation.lastMessageAt ? 'Sent an image' : 'No messages yet');
+  return conversation.kind !== 'DIRECT' && conversation.lastMessageSenderName
+    ? `${conversation.lastMessageSenderName}: ${preview}` : preview;
+}
 
 /** Messages from other people that arrived after the user last read the thread. */
 export function countUnread(

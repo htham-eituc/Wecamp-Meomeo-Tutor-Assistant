@@ -11,9 +11,10 @@ test("student responses include the linked profile picture or null", () => {
 });
 
 test("class responses expose the tutor picture without exposing the tutor profile", () => {
-  const row = { id: "class", tutor: { fullName: "Tutor", avatarPath: "tutor/picture.webp" }, recurringSchedules: [], pricingTerms: [] } as unknown as Parameters<typeof serializeStudentClass>[0];
+  const row = { id: "class", tutorId: 'tutor', tutor: { fullName: "Tutor", avatarPath: "tutor/picture.webp" }, recurringSchedules: [], pricingTerms: [] } as unknown as Parameters<typeof serializeStudentClass>[0];
   const result = serializeStudentClass(row, 0, null, new Date("2026-12-26"));
   assert.equal(result.tutorAvatarPath, "tutor/picture.webp");
+  assert.equal(result.tutorId, 'tutor');
   assert.equal("tutor" in result, false);
   assert.equal(serializeStudentClass({ ...row, tutor: { fullName: "Tutor", avatarPath: null } }, 0, null, new Date("2026-12-26")).tutorAvatarPath, null);
 });

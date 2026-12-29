@@ -158,6 +158,8 @@
 .pw-nav__item:hover { background: var(--surface-sunken); }
 .pw-nav__item.is-active { background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .pw-nav__label { flex: 1; min-width: 0; }
+.pw-nav__icon { position: relative; display: inline-flex; flex-shrink: 0; }
+.pw-nav__unread-dot { position: absolute; top: -4px; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: #dc2626; }
 .pw-nav__badge { min-width: 22px; height: 22px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); background: var(--ink); color: var(--paper); font: 700 12px/1 var(--font-sans); }
 .pw-nav__item.is-active .pw-nav__badge { background: var(--on-accent); color: var(--accent); }
 .pw-nav__footer { margin-top: auto; padding-top: var(--space-4); border-top: 1px solid var(--line); }
@@ -661,3 +663,6 @@
 .notifications-panel .pw-dialog__body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .notifications-panel .pw-dialog__head, .notifications-panel .pw-dialog__foot { flex-shrink: 0; }
 .notification-badge { pointer-events: none; }
+.class-card__chat { position: absolute; top: var(--space-2); right: var(--space-2); }
+.class-card__chat-button { position: relative; width: 36px; height: 36px; padding: 0; background: var(--surface); box-shadow: var(--shadow-sm); }
+.class-card__chat-unread { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-strong); }

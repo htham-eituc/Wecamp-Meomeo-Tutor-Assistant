@@ -9,6 +9,7 @@ export type ConversationKind = "CLASS" | "DIRECT" | "GROUP";
 export type ConversationFilter = "ALL" | "UNREAD" | "GROUPS";
 
 export type ConversationMember = {
+  avatarPath?: string | null;
   id: string;
   name: string;
   role: "TUTOR" | "STUDENT";
@@ -17,12 +18,14 @@ export type ConversationMember = {
 export type AttachmentStatus = "UPLOADING" | "READY" | "FAILED";
 
 export type CurrentUser = {
+  avatarPath?: string | null;
   id: string;
   name: string;
   role: "TUTOR" | "STUDENT";
 };
 
 export type Conversation = {
+  avatarPath?: string | null;
   id: string;
   kind: ConversationKind;
   /** Class name for a class thread, the other person's name for a direct one, the group name for a group chat. */
@@ -32,6 +35,8 @@ export type Conversation = {
   /** People still in the thread. Someone who left is not listed. */
   members: ConversationMember[];
   lastMessagePreview: string;
+  lastMessageSenderName?: string | null;
+  lastMessageHasAttachment?: boolean;
   /** ISO time of the last message, null when the thread is empty. */
   lastMessageAt: string | null;
   /** ISO time the current user last opened the thread, null when never. */
@@ -46,11 +51,14 @@ export type MessageAttachment = {
 };
 
 export type Message = {
+  senderAvatarPath?: string | null;
   id: string;
   conversationId: string;
   /** Client-generated id; the same id is never stored twice. */
   clientRequestId: string;
   senderId: string;
+  /** Included by the API so historical student messages remain eligible for AI drafts. */
+  senderRole?: 'TUTOR' | 'STUDENT';
   senderName: string;
   body: string;
   attachment: MessageAttachment | null;

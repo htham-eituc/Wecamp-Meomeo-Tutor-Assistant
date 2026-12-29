@@ -77,6 +77,7 @@ export function serializeStudentClass(cls: ClassRow, enrollmentCount: number, mi
     // The code is only shown to people who already have it or are enrolled.
     publicCode: mine ? cls.publicCode : null,
     tutorName: cls.tutor.fullName,
+    tutorId: cls.tutorId,
     tutorAvatarPath: cls.tutor.avatarPath,
     scheduleSummary: summarizeSchedule(cls.classType, cls.recurringSchedules),
     enrollment: mine

@@ -4,6 +4,7 @@ import { Banner, Button, Dialog } from "../../components/ui";
 import { AttachmentImage } from "./attachment-image";
 import type { MessagingService } from "./messaging-service";
 import type { MediaItem } from "./types";
+import { cachedMedia, loadMedia } from './media-cache';
 
 type Props = {
   service: MessagingService;
@@ -13,15 +14,14 @@ type Props = {
 };
 
 export function MediaGrid({ service, conversationId, version }: Props) {
-  const [items, setItems] = useState<MediaItem[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [items, setItems] = useState<MediaItem[]>(() => cachedMedia(service, conversationId, version) ?? []);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(() => cachedMedia(service, conversationId, version) ? 'ready' : 'loading');
   const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState<MediaItem | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    service
-      .listMediaForConversation(conversationId)
+    loadMedia(service, conversationId, version, attempt > 0)
       .then((data) => {
         if (cancelled) return;
         setItems(data);

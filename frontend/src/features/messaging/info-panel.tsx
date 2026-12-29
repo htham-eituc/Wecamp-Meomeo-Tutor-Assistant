@@ -8,6 +8,7 @@ import type { MessagingService } from "./messaging-service";
 import { StudentPicker } from "./student-picker";
 import { studentProfilePath } from "./student-profile-path";
 import type { Conversation, CurrentUser, SelectableStudent } from "./types";
+import { TutorProfileButton } from '../profile/tutor-profile-button';
 
 type Props = {
   service: MessagingService;
@@ -140,7 +141,7 @@ export function InfoPanel({ service, conversation, currentUser, onBack, onClose,
       </header>
       <div className="msg-info__body">
         <div className="msg-info__identity">
-          <Avatar name={conversation.name} size="lg" />
+          <Avatar name={conversation.name} avatarPath={conversation.avatarPath} size="lg" />
           <p className="msg-info__name">{conversation.name}</p>
           <p className="msg-hint">{kindLabel(conversation.kind)}</p>
         </div>
@@ -173,11 +174,13 @@ export function InfoPanel({ service, conversation, currentUser, onBack, onClose,
           <ul className="msg-members">
             {conversation.members.map((member) => (
               <li key={member.id} className="msg-members__row">
-                <Avatar name={member.name} size="sm" />
+                {!isTutor && member.role === 'TUTOR' ? <TutorProfileButton tutorId={member.id} name={member.name} avatarPath={member.avatarPath} label /> : <>
+                <Avatar name={member.name} avatarPath={member.avatarPath} size="sm" />
                 <span className="msg-members__name">
                   {member.name}
                   {member.id === currentUser.id && " (you)"}
                 </span>
+                </>}
                 <span className="msg-hint">{member.role === "TUTOR" ? "Tutor" : "Student"}</span>
                 {isTutor && member.role === "STUDENT" && (
                   <Link to={studentProfilePath(member.id)} className="msg-members__link" aria-label={`View profile of ${member.name}`}>

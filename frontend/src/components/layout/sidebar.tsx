@@ -2,6 +2,7 @@ import { NavLink } from "react-router-dom";
 
 import { cx } from "../../lib/cx";
 import { Icon } from "../ui/icon";
+import { Button } from '../ui/button';
 import { Brand } from "./brand";
 import type { NavItem } from "./nav-items";
 
@@ -10,6 +11,9 @@ type SidebarProps = {
   brandTo?: string;
   isOpen: boolean;
   onClose: () => void;
+  hasUnreadMessages?: boolean;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 };
 
 export function Sidebar({
@@ -17,6 +21,9 @@ export function Sidebar({
   brandTo = "/tutor/dashboard",
   isOpen,
   onClose,
+  hasUnreadMessages = false,
+  collapsed = false,
+  onToggleCollapse,
 }: SidebarProps) {
   return (
     <>
@@ -35,17 +42,23 @@ export function Sidebar({
               <li key={item.to}>
                 <NavLink
                   to={item.to}
+                  title={collapsed ? item.label : undefined}
+                  aria-label={`${item.label}${hasUnreadMessages && item.to.endsWith('/messages') ? ', unread messages' : ''}`}
                   className={({ isActive }) =>
                     cx("pw-nav__item", isActive && "is-active")
                   }
                   onClick={onClose}
                 >
-                  <Icon name={item.icon} size={20} />
+                  <span className="pw-nav__icon">
+                    <Icon name={item.icon} size={20} />
+                    {hasUnreadMessages && item.to.endsWith('/messages') && <span className="pw-nav__unread-dot" role="img" aria-label="Unread messages" />}
+                  </span>
                   <span className="pw-nav__label">{item.label}</span>
                 </NavLink>
               </li>
             ))}
           </ul>
+          {onToggleCollapse && <Button className="layout-sidebar__toggle" variant="ghost" icon="chevrons-left" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed} onClick={onToggleCollapse}>Collapse sidebar</Button>}
         </nav>
       </aside>
     </>

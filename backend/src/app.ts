@@ -1,5 +1,6 @@
 import cors from "cors";
 import express from "express";
+import { chatRouter } from './routes/chat-routes.js';
 
 import { env } from "./config/env.js";
 import { createLessonNoteRouter } from "./routes/lesson-note-routes.js";
@@ -19,6 +20,7 @@ import { notificationRouter } from "./routes/notification-routes.js";
 export const app = express();
 
 app.use(cors({ origin: env.clientOrigin }));
+app.use(chatRouter);
 app.use(createLessonNoteRouter());
 app.use(attendanceRouter);
 app.use(express.json());

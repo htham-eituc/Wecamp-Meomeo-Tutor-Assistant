@@ -1,0 +1,11 @@
+{
+  "name": "@wecamp/messaging",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "dependencies": {
+    "katex": "^0.18.10"
+  }
+}

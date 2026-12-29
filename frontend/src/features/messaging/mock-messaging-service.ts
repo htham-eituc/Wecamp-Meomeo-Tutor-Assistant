@@ -1,4 +1,5 @@
 import { validateImage } from "./attachment-validation";
+import { messageText } from "./rich-message";
 import { GROUP_MIN_RECIPIENTS } from "./constants";
 import { createSeed, FIXTURE_DIRECTORY, FLAKY_ATTACHMENT_ID, type Directory } from "./fixtures";
 import { countUnread } from "./messages";
@@ -193,7 +194,9 @@ export function createMockMessagingService(options: MockOptions): MessagingServi
       name: conversation.name,
       classId: conversation.classId,
       members: activeMembers(conversation),
-      lastMessagePreview: last ? last.body || "Sent an image" : "",
+      lastMessagePreview: last ? messageText(last.body) || "Sent an image" : "",
+      lastMessageSenderName: last?.senderName ?? null,
+      lastMessageHasAttachment: !!last?.attachment,
       lastMessageAt: last?.createdAt ?? null,
       lastReadAt: conversation.lastReadAt,
       unreadCount: countUnread(thread, conversation.lastReadAt, user.id),
