@@ -80,6 +80,13 @@ export async function fetchCalendar(from: string, to: string, classes: Schedulin
   }
   return [...lessons.values()];
 }
+export type ClassScheduleInput = { date: string; start: string; end: string; weekdays?: number[]; count?: number; until?: string };
+/** Create a class's first lessons (or its one availability-independent schedule) right after it is created. */
+export async function createClassSchedule(classId: string, input: ClassScheduleInput, requestId: string) {
+  return apiRequest(`${prefix}/classes/${classId}/lessons`, {
+    method: "POST", headers: await headers(), body: JSON.stringify({ ...input, requestId }),
+  });
+}
 export function schedulePayload(draft: Draft) {
   return {
     date: draft.date, start: draft.start, end: draft.end,

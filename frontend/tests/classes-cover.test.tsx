@@ -6,6 +6,7 @@ import { ClassesPage } from "../src/pages/tutor/classes";
 import type { ClassItem } from "../src/services/class-service";
 import * as classService from "../src/services/class-service";
 import * as storageService from "../src/services/storage-service";
+import * as schedulingService from "../src/services/scheduling-service";
 
 vi.mock("../src/services/class-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/services/class-service")>()),
@@ -13,6 +14,11 @@ vi.mock("../src/services/class-service", async (importOriginal) => ({
   createClass: vi.fn(),
   updateClass: vi.fn(),
   archiveClass: vi.fn(),
+}));
+
+vi.mock("../src/services/scheduling-service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/services/scheduling-service")>()),
+  createClassSchedule: vi.fn(),
 }));
 
 vi.mock("../src/services/storage-service", async (importOriginal) => ({
@@ -190,6 +196,51 @@ describe("ClassesPage cover image", () => {
     expect(screen.getByText("/ hour")).toBeTruthy();
     expect(document.querySelector(".class-card__cover .class-card__status")).toBeTruthy();
     expect(document.querySelector(".class-card__body .class-card__subject-tag")).toBeTruthy();
+  });
+
+  it("sets a weekly schedule when creating a class", async () => {
+    vi.mocked(classService.fetchClasses).mockResolvedValue([BASE_CLASS]);
+    vi.mocked(classService.createClass).mockResolvedValue({ ...BASE_CLASS, id: "cls-new", name: "Guitar Group" });
+    vi.mocked(schedulingService.createClassSchedule).mockResolvedValue({});
+
+    render(<ClassesPage />);
+    await screen.findByText("IELTS Speaking Group A");
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "New class" }));
+    await user.type(screen.getByLabelText("Class name"), "Guitar Group");
+    await user.type(screen.getByLabelText("Tuition amount (₫)"), "500000");
+    await user.click(screen.getByRole("switch", { name: /Set a weekly schedule now/ }));
+    await user.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => {
+      expect(classService.createClass).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Guitar Group", classType: "FIXED_GROUP" }),
+      );
+    });
+    await waitFor(() => expect(schedulingService.createClassSchedule).toHaveBeenCalledTimes(1));
+    const [classId, input, requestId] = vi.mocked(schedulingService.createClassSchedule).mock.calls[0];
+    expect(classId).toBe("cls-new");
+    expect(input.count).toBe(8);
+    expect(input.weekdays).toHaveLength(1);
+    expect(typeof requestId).toBe("string");
+  });
+
+  it("creates a class without a schedule when the toggle stays off", async () => {
+    vi.mocked(classService.fetchClasses).mockResolvedValue([BASE_CLASS]);
+    vi.mocked(classService.createClass).mockResolvedValue({ ...BASE_CLASS, id: "cls-plain", name: "No Schedule" });
+
+    render(<ClassesPage />);
+    await screen.findByText("IELTS Speaking Group A");
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "New class" }));
+    await user.type(screen.getByLabelText("Class name"), "No Schedule");
+    await user.type(screen.getByLabelText("Tuition amount (₫)"), "500000");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(classService.createClass).toHaveBeenCalledTimes(1));
+    expect(schedulingService.createClassSchedule).not.toHaveBeenCalled();
   });
 
   it("offers an archived class a way back and restores it as a draft", async () => {

@@ -2,13 +2,31 @@ import type { ClassType, TuitionPolicy } from "../../services/class-service";
 import type { CalendarSession } from "../../components/ui/calendar-types";
 import { addDays, mondayOf, parseISO, toISO, toMinutes } from "../../lib/date";
 
-export type SchedulingClass = { id: string; name: string; classType: ClassType; tuitionPolicy?: TuitionPolicy; students: string[]; enrollmentCount?: number; status?: string };
+export type SchedulingClass = { id: string; name: string; classType: ClassType; tuitionPolicy?: TuitionPolicy; students: string[]; enrollmentCount?: number; totalSessions?: number | null; status?: string };
 export const CLASSES: SchedulingClass[] = [
   { id: "math", name: "Math 9", classType: "FIXED_GROUP", tuitionPolicy: "FIXED_MONTHLY", students: ["An Nguyen", "Chi Le"] },
   { id: "english", name: "English 7", classType: "FIXED_PRIVATE", tuitionPolicy: "HOURLY", students: ["Binh Tran"] },
 ];
 export function isPrivateClass(classType: ClassType | undefined) {
   return classType === "FIXED_PRIVATE" || classType === "FLEXIBLE_PRIVATE";
+}
+/** Flexible-private books open availability slots; every other type schedules dated lessons. */
+export function booksAvailability(classType: ClassType | undefined) {
+  return classType === "FLEXIBLE_PRIVATE";
+}
+/** The word for one scheduled item, by class type: a workshop event, a flexible slot, else a lesson. */
+export function schedulingUnit(classType: ClassType | undefined): "event" | "slot" | "lesson" {
+  if (classType === "WORKSHOP") return "event";
+  if (classType === "FLEXIBLE_PRIVATE") return "slot";
+  return "lesson";
+}
+/** Whether this class type defaults to a recurring weekly series. */
+export function defaultsToRepeat(classType: ClassType | undefined) {
+  return classType === "FIXED_GROUP" || classType === "FIXED_PRIVATE" || classType === "COURSE";
+}
+/** Count a class's own scheduled lessons (its class roster, excluding make-ups and cancellations). */
+export function classRosterCount(lessons: Lesson[], classId: string): number {
+  return lessons.filter((lesson) => lesson.classId === classId && lesson.status !== "cancelled" && !lesson.originalId).length;
 }
 export function canChargeMakeupSeparately(policy: TuitionPolicy | undefined) {
   return policy !== undefined && ["PER_SCHEDULED_SESSION", "PER_ATTENDED_SESSION", "HOURLY", "PER_BOOKED_SESSION"].includes(policy);
@@ -167,6 +185,19 @@ export function buildPreview(draft: Draft, mode: Mode, existing: Lesson[], origi
     if (draft.ending === "date" && (dates.length > 104 || draft.until > toISO(addDays(parseISO(draft.date), 731))))
       return fail("Preview up to 104 lessons within two years. Choose an earlier end date.");
     if (!dates.length) return fail("No lessons fall within this date range.");
+  }
+  // Guide the tutor by class type, matching the rules the server enforces.
+  const roster = classRosterCount(existing, selectedClass.id);
+  if (selectedClass.classType === "WORKSHOP") {
+    if (draft.repeat) return fail("A workshop has a single event. Turn off repeat.");
+    if (roster > 0) return fail("This workshop already has its event scheduled.");
+  }
+  if (selectedClass.classType === "COURSE") {
+    const total = selectedClass.totalSessions ?? 0;
+    const remaining = total - roster;
+    if (remaining <= 0) return fail("All sessions for this course are already scheduled.");
+    if (dates.length !== remaining)
+      return fail(`This course needs exactly ${remaining} more session${remaining === 1 ? "" : "s"} (${roster} of ${total} scheduled).`);
   }
   return { error: "", lessons: dates.map((date, index) => ({
     id: `draft-${index}`, date, start: draft.start, end: draft.end, student: selectedClass.name,

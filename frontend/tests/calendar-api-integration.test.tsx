@@ -50,6 +50,8 @@ async function openCreate(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Schedule lessons" }));
   expect(screen.getByRole("combobox", { name: "Class" })).toHaveProperty("value", classId);
   expect(screen.queryByRole("option", { name: "Math 9" })).toBeNull();
+  // Fixed classes now default to a weekly series; these flows assert a single lesson.
+  await user.click(screen.getByRole("checkbox", { name: "Repeat weekly" }));
   await user.click(screen.getByRole("button", { name: "Preview & check conflicts" }));
 }
 

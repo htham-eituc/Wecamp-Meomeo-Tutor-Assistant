@@ -10,6 +10,7 @@ import {
 import { ServiceError, translateDbError } from "./service-error.js";
 import { findOwnedStudent } from "./student-service.js";
 import { fixedFeeAtEnrollment } from "./pricing-service.js";
+import { attachEnrollmentToFutureLessons } from "./participant-backfill.js";
 
 type EnrollmentRow = Prisma.EnrollmentGetPayload<{ include: { class: { select: { name: true } } } }>;
 
@@ -108,6 +109,17 @@ export async function createEnrollment(tutorId: string, studentId: string, body:
         },
         include: withClassName,
       });
+
+      // Lessons scheduled before this enrollment (including a class scheduled at creation)
+      // keep the roster they were created with, so attach this student to future lessons now.
+      await attachEnrollmentToFutureLessons(
+        tx,
+        cls,
+        created.id,
+        toDbDate(dates.startsOn),
+        dates.endsOn ? toDbDate(dates.endsOn) : null,
+      );
+
       return serializeEnrollment(created);
     });
   } catch (error) {

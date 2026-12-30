@@ -12,7 +12,14 @@ import { Menu } from "../../components/ui/menu";
 import { Select } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
 import { TextField } from "../../components/ui/text-field";
+import { DatePicker } from "../../components/ui/date-picker";
+import { TimePicker } from "../../components/ui/time-picker";
+import { Checkbox } from "../../components/ui/checkbox";
+import { RadioGroup } from "../../components/ui/radio-group";
+import { FieldRow } from "../../components/ui/field-row";
 import { ClassCodeDialog } from "../../features/classes/class-code-dialog";
+import { addDays, toISO } from "../../lib/date";
+import { createClassSchedule, type ClassScheduleInput } from "../../services/scheduling-service";
 import { formatVND } from "../../lib/format";
 import { deleteFile, getImageSources, getPublicUrl, uploadFile, getAcceptString, getMaxSizeMB } from "../../services/storage-service";
 import {
@@ -51,6 +58,9 @@ const TYPE_OPTIONS: { value: string; label: string }[] = [
 ];
 
 const CLASS_TYPES: ClassType[] = ["FIXED_GROUP", "FIXED_PRIVATE", "FLEXIBLE_PRIVATE", "COURSE", "WORKSHOP"];
+const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const RECURRING_TYPES: ClassType[] = ["FIXED_GROUP", "FIXED_PRIVATE", "COURSE"];
+const SERIES_END_TYPES: ClassType[] = ["FIXED_GROUP", "FIXED_PRIVATE"];
 
 type FormState = {
   name: string;
@@ -62,9 +72,26 @@ type FormState = {
   capacity: string;
   totalSessions: string;
   selfEnrollmentEnabled: boolean;
+  scheduleEnabled: boolean;
+  scheduleDate: string;
+  scheduleStart: string;
+  scheduleEnd: string;
+  scheduleWeekdays: number[];
+  scheduleEnding: "count" | "date";
+  scheduleCount: string;
+  scheduleUntil: string;
   coverImagePath: string | null;
   coverPreview: string | null;
 };
+
+function scheduleDefaults() {
+  const now = new Date();
+  return {
+    scheduleDate: toISO(now),
+    scheduleWeekdays: [(now.getDay() + 6) % 7],
+    scheduleUntil: toISO(addDays(now, 28)),
+  };
+}
 
 const INITIAL_FORM: FormState = {
   name: "",
@@ -76,9 +103,43 @@ const INITIAL_FORM: FormState = {
   capacity: "",
   totalSessions: "",
   selfEnrollmentEnabled: false,
+  scheduleEnabled: false,
+  scheduleStart: "16:00",
+  scheduleEnd: "17:30",
+  scheduleEnding: "count",
+  scheduleCount: "8",
+  ...scheduleDefaults(),
   coverImagePath: null,
   coverPreview: null,
 };
+
+/** Validates the create-dialog schedule fields; returns a message or null. */
+function validateScheduleForm(form: FormState): string | null {
+  if (!form.scheduleDate) return "Choose a date for the schedule.";
+  if (!form.scheduleStart || !form.scheduleEnd || form.scheduleEnd <= form.scheduleStart) {
+    return "End time must be later than start time.";
+  }
+  if (RECURRING_TYPES.includes(form.classType) && form.scheduleWeekdays.length === 0) {
+    return "Choose at least one weekday.";
+  }
+  if (SERIES_END_TYPES.includes(form.classType) && form.scheduleEnding === "count") {
+    const count = Number(form.scheduleCount);
+    if (!Number.isInteger(count) || count < 1 || count > 104) return "Enter 1 to 104 lessons.";
+  }
+  if (SERIES_END_TYPES.includes(form.classType) && form.scheduleEnding === "date" && form.scheduleUntil < form.scheduleDate) {
+    return "The end date can't be before the start date.";
+  }
+  return null;
+}
+
+/** Builds the scheduling payload for the chosen class type (weekdays are sent 1=Mon…7=Sun). */
+function buildScheduleInput(form: FormState): ClassScheduleInput {
+  const base = { date: form.scheduleDate, start: form.scheduleStart, end: form.scheduleEnd };
+  if (form.classType === "WORKSHOP") return base;
+  const weekdays = form.scheduleWeekdays.map((day) => day + 1);
+  if (form.classType === "COURSE") return { ...base, weekdays, count: Number(form.totalSessions) };
+  return { ...base, weekdays, ...(form.scheduleEnding === "date" ? { until: form.scheduleUntil } : { count: Number(form.scheduleCount) }) };
+}
 
 export function ClassesPage() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -156,13 +217,14 @@ export function ClassesPage() {
   }, [classes, search, filterStatus, filterType]);
 
   function openCreate() {
-    setForm(INITIAL_FORM);
+    setForm({ ...INITIAL_FORM, ...scheduleDefaults() });
     setFormErrors({});
     setShowCreate(true);
   }
 
   function openEdit(cls: ClassItem) {
     setForm({
+      ...INITIAL_FORM,
       name: cls.name,
       subject: cls.subject ?? "",
       description: cls.description ?? "",
@@ -210,6 +272,10 @@ export function ClassesPage() {
     if (form.classType === "COURSE" && (!form.totalSessions || Number(form.totalSessions) <= 0)) {
       errors.totalSessions = "Required for a course.";
     }
+    if (!editingClass && form.scheduleEnabled && form.classType !== "FLEXIBLE_PRIVATE" && !errors.totalSessions) {
+      const scheduleError = validateScheduleForm(form);
+      if (scheduleError) errors.schedule = scheduleError;
+    }
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
       return;
@@ -232,7 +298,7 @@ export function ClassesPage() {
           selfEnrollmentEnabled: form.selfEnrollmentEnabled,
         });
       } else {
-        await createClass({
+        const created = await createClass({
           name: form.name.trim(),
           subject: form.subject.trim() || undefined,
           description: form.description.trim() || undefined,
@@ -244,6 +310,18 @@ export function ClassesPage() {
           totalSessions: form.totalSessions ? Number(form.totalSessions) : null,
           selfEnrollmentEnabled: form.selfEnrollmentEnabled,
         });
+        if (form.scheduleEnabled && form.classType !== "FLEXIBLE_PRIVATE") {
+          try {
+            await createClassSchedule(created.id, buildScheduleInput(form), crypto.randomUUID());
+          } catch (scheduleErr) {
+            // The class is saved; only its schedule failed, so keep the class and point to the Calendar.
+            if (form.coverImagePath) pendingCovers.current.delete(form.coverImagePath);
+            closeForm();
+            await load();
+            setError(`"${created.name}" was created, but its schedule wasn't saved: ${scheduleErr instanceof Error ? scheduleErr.message : "Unknown error"}. Add it on the Calendar.`);
+            return;
+          }
+        }
       }
       if (form.coverImagePath) pendingCovers.current.delete(form.coverImagePath);
       if (editingClass?.coverImagePath && editingClass.coverImagePath !== form.coverImagePath) {
@@ -340,6 +418,9 @@ export function ClassesPage() {
   const allowedPolicies = ALLOWED_POLICIES[form.classType];
   const showCapacity = form.classType !== "FIXED_PRIVATE" && form.classType !== "FLEXIBLE_PRIVATE";
   const showTotalSessions = form.classType === "COURSE";
+  const showSchedule = !isEditing && form.classType !== "FLEXIBLE_PRIVATE";
+  const scheduleToggleLabel = form.classType === "WORKSHOP" ? "Set the event date now"
+    : form.classType === "COURSE" ? "Schedule the course now" : "Set a weekly schedule now";
 
   const codeClass = classes.find((c) => c.id === codeClassId);
   const canHaveCode = (cls: ClassItem) => cls.status === "DRAFT" || cls.status === "PUBLISHED";
@@ -623,6 +704,106 @@ export function ClassesPage() {
               onChange={(e) => setForm((p) => ({ ...p, selfEnrollmentEnabled: e.target.checked }))}
             />
           </div>
+          {!isEditing && form.classType === "FLEXIBLE_PRIVATE" && (
+            <div style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--space-4)" }}>
+              <p style={{ font: "var(--text-body-sm)", color: "var(--ink-muted)" }}>
+                Flexible private classes open availability slots that students book on the Calendar. You can add them any time.
+              </p>
+            </div>
+          )}
+          {showSchedule && (
+            <div style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--space-4)", display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
+              <Switch
+                label={scheduleToggleLabel}
+                hint="Optional — you can also set this later on the Calendar."
+                checked={form.scheduleEnabled}
+                onChange={(e) => setForm((p) => ({ ...p, scheduleEnabled: e.target.checked }))}
+              />
+              {form.scheduleEnabled && (
+                <>
+                  <DatePicker
+                    label={form.classType === "WORKSHOP" ? "Event date" : "Start date"}
+                    value={form.scheduleDate}
+                    onChange={(value) => setForm((p) => ({ ...p, scheduleDate: value }))}
+                  />
+                  <FieldRow>
+                    <TimePicker label="Start time" value={form.scheduleStart} onChange={(value) => setForm((p) => ({ ...p, scheduleStart: value }))} />
+                    <TimePicker label="End time" value={form.scheduleEnd} onChange={(value) => setForm((p) => ({ ...p, scheduleEnd: value }))} />
+                  </FieldRow>
+                  {RECURRING_TYPES.includes(form.classType) && (
+                    <fieldset className="pw-fieldset">
+                      <legend className="pw-visually-hidden">Repeat on</legend>
+                      <div className="pw-radios">
+                        <span className="pw-label" aria-hidden="true">Repeat on</span>
+                        <div className="pw-radios pw-radios--inline">
+                          {WEEKDAY_LABELS.map((day, index) => (
+                            <Checkbox
+                              key={day}
+                              label={day}
+                              checked={form.scheduleWeekdays.includes(index)}
+                              onChange={(e) =>
+                                setForm((p) => ({
+                                  ...p,
+                                  scheduleWeekdays: e.target.checked
+                                    ? [...p.scheduleWeekdays, index]
+                                    : p.scheduleWeekdays.filter((value) => value !== index),
+                                }))
+                              }
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </fieldset>
+                  )}
+                  {form.classType === "COURSE" && (
+                    <TextField
+                      label="Number of sessions"
+                      type="number"
+                      value={form.totalSessions || "0"}
+                      disabled
+                      hint="Fixed by the course's total sessions above."
+                    />
+                  )}
+                  {SERIES_END_TYPES.includes(form.classType) && (
+                    <FieldRow className="pw-field-row--compact-end">
+                      <RadioGroup
+                        legend="Series ends"
+                        value={form.scheduleEnding}
+                        onChange={(value) => setForm((p) => ({ ...p, scheduleEnding: value as "count" | "date" }))}
+                        options={[
+                          { value: "count", label: "After a number of lessons" },
+                          { value: "date", label: "On a date" },
+                        ]}
+                      />
+                      {form.scheduleEnding === "count" ? (
+                        <TextField
+                          label="Number of lessons"
+                          type="number"
+                          min={1}
+                          max={104}
+                          value={form.scheduleCount}
+                          onChange={(e) => setForm((p) => ({ ...p, scheduleCount: e.target.value }))}
+                        />
+                      ) : (
+                        <DatePicker
+                          label="End date"
+                          min={form.scheduleDate}
+                          value={form.scheduleUntil}
+                          onChange={(value) => setForm((p) => ({ ...p, scheduleUntil: value }))}
+                        />
+                      )}
+                    </FieldRow>
+                  )}
+                  {form.classType === "WORKSHOP" && (
+                    <p style={{ font: "var(--text-body-sm)", color: "var(--ink-muted)" }}>A workshop is a single event.</p>
+                  )}
+                  {formErrors.schedule && (
+                    <p style={{ color: "var(--danger)", font: "var(--text-body-sm)" }}>{formErrors.schedule}</p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
       </Dialog>
 

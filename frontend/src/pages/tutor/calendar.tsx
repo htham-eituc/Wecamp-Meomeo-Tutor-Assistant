@@ -71,7 +71,7 @@ export function CalendarPage() {
       setLoading(true); setLoadError("");
       try {
         const savedClasses = await fetchClasses();
-        const options: SchedulingClass[] = savedClasses.map(item => ({ id: item.id, name: item.name, classType: item.classType, tuitionPolicy: item.tuitionPolicy, status: item.status, enrollmentCount: item.enrollmentCount, students: [] }));
+        const options: SchedulingClass[] = savedClasses.map(item => ({ id: item.id, name: item.name, classType: item.classType, tuitionPolicy: item.tuitionPolicy, status: item.status, enrollmentCount: item.enrollmentCount, totalSessions: item.totalSessions, students: [] }));
         const savedLessons = await fetchCalendar(fetchFrom, fetchTo, options);
         if (!cancelled) { setClasses(options); setLessons(savedLessons); }
       } catch (error) {

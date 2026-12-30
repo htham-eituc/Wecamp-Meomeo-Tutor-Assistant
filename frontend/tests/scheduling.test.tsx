@@ -104,6 +104,7 @@ it("blocks confirmation of overlapping lessons and discards an unconfirmed draft
   const onClose = vi.fn();
   const user = userEvent.setup();
   render(<ScheduleEditor mode="create" date="2026-12-16" lessons={lessons} onSave={onSave} onClose={onClose} />);
+  await user.click(screen.getByRole("checkbox", { name: "Repeat weekly" }));
   await user.click(screen.getByRole("button", { name: "Preview & check conflicts" }));
   expect(screen.getByText("Schedule conflicts found")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Confirm 1 lesson(s)" })).toHaveProperty("disabled", true);
@@ -117,6 +118,7 @@ it("previews and confirms a lesson using the existing form components", async ()
   const onSave = vi.fn();
   const user = userEvent.setup();
   render(<ScheduleEditor mode="create" date="2026-12-20" lessons={lessons} onSave={onSave} onClose={vi.fn()} />);
+  await user.click(screen.getByRole("checkbox", { name: "Repeat weekly" }));
   await user.click(screen.getByRole("button", { name: "Preview & check conflicts" }));
   expect(screen.getByText("No schedule conflicts")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Confirm 1 lesson(s)" }));
@@ -401,4 +403,47 @@ for (const policy of ["FIXED_MONTHLY", "PER_SESSION"] as const) it(`allows only 
 it("allows separate make-up fees only for supported rate policies", () => {
   for (const policy of ["PER_SCHEDULED_SESSION", "PER_ATTENDED_SESSION", "HOURLY", "PER_BOOKED_SESSION"] as const) expect(canChargeMakeupSeparately(policy)).toBe(true);
   for (const policy of ["FIXED_MONTHLY", "PER_SESSION", "FIXED_COURSE_FEE", "ONE_TIME_WORKSHOP_FEE", undefined] as const) expect(canChargeMakeupSeparately(policy)).toBe(false);
+});
+
+const workshopClass = { id: "ws", name: "Art Day", classType: "WORKSHOP" as const, students: [] };
+const courseClass = { id: "co", name: "SAT Prep", classType: "COURSE" as const, students: [], totalSessions: 4 };
+const flexibleClass = { id: "fx", name: "Tutoring", classType: "FLEXIBLE_PRIVATE" as const, students: [] };
+
+it("holds a workshop to a single event", () => {
+  const draft = { ...initialDraft("2026-12-20"), classId: "ws", repeat: false };
+  const single = buildPreview(draft, "create", [], undefined, [workshopClass]);
+  expect(single.error).toBe("");
+  expect(single.lessons).toHaveLength(1);
+  expect(buildPreview({ ...draft, repeat: true, weekdays: [0], count: 2 }, "create", [], undefined, [workshopClass]).error).toMatch(/workshop/i);
+  const existing = [{ ...single.lessons[0], id: "ws-1" }];
+  expect(buildPreview(draft, "create", existing, undefined, [workshopClass]).error).toMatch(/already/i);
+});
+
+it("requires a course to schedule exactly its remaining sessions", () => {
+  const draft = { ...initialDraft("2026-12-14"), classId: "co", repeat: true, weekdays: [0], ending: "count" as const, count: 4 };
+  expect(buildPreview(draft, "create", [], undefined, [courseClass]).lessons).toHaveLength(4);
+  expect(buildPreview({ ...draft, count: 3 }, "create", [], undefined, [courseClass]).error).toMatch(/exactly 4/i);
+  const scheduled = buildPreview(draft, "create", [], undefined, [courseClass]).lessons.slice(0, 2).map((lesson, index) => ({ ...lesson, id: `co-${index}` }));
+  expect(buildPreview({ ...draft, count: 2 }, "create", scheduled, undefined, [courseClass]).error).toBe("");
+  expect(buildPreview({ ...draft, count: 3 }, "create", scheduled, undefined, [courseClass]).error).toMatch(/exactly 2/i);
+  const full = buildPreview(draft, "create", [], undefined, [courseClass]).lessons.map((lesson, index) => ({ ...lesson, id: `co-${index}` }));
+  expect(buildPreview({ ...draft, count: 1 }, "create", full, undefined, [courseClass]).error).toMatch(/already scheduled/i);
+});
+
+it("schedules a flexible private class as open slots", async () => {
+  const user = userEvent.setup();
+  render(<ScheduleEditor mode="create" date="2026-12-20" classes={[flexibleClass]} lessons={[]} onSave={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.getByRole("dialog", { name: "Open availability" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Preview & check conflicts" }));
+  expect(screen.getByText("1 slot(s) ready to confirm.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Confirm 1 slot(s)" })).toBeTruthy();
+});
+
+it("hides weekly repeat for a workshop and confirms one event", async () => {
+  const user = userEvent.setup();
+  render(<ScheduleEditor mode="create" date="2026-12-20" classes={[workshopClass]} lessons={[]} onSave={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.getByRole("dialog", { name: "Schedule workshop event" })).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: "Repeat weekly" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Preview & check conflicts" }));
+  expect(screen.getByRole("button", { name: "Confirm 1 event(s)" })).toBeTruthy();
 });

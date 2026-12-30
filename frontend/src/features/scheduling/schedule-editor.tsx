@@ -6,7 +6,8 @@ import {
 import { addDays, formatDMY, parseISO, toISO } from "../../lib/date";
 import { formatVND } from "../../lib/format";
 import {
-  availableMakeupStudents, buildPreview, canChargeMakeupSeparately, CLASSES, conflictsFor, DAYS, initialDraft,
+  availableMakeupStudents, booksAvailability, buildPreview, canChargeMakeupSeparately, classRosterCount, CLASSES,
+  conflictsFor, DAYS, defaultsToRepeat, initialDraft, schedulingUnit,
   type Draft, type Lesson, type Mode, type SchedulingClass,
 } from "./schedule-model";
 
@@ -33,6 +34,14 @@ export function ScheduleEditor({ mode, date, time, original, lessons, classes = 
       initial.students = availableMakeupStudents(original, lessons).slice(0, 1);
     }
     if (time) { initial.start = time; initial.end = `${String(Number(time.slice(0, 2)) + 1).padStart(2, "0")}:00`; }
+    if (mode === "create") {
+      const picked = classes.find((item) => item.id === initial.classId);
+      initial.repeat = defaultsToRepeat(picked?.classType);
+      if (picked?.classType === "COURSE") {
+        initial.ending = "count";
+        initial.count = Math.max(1, (picked.totalSessions ?? 0) - classRosterCount(lessons, initial.classId));
+      }
+    }
     return initial;
   });
   const [reviewing, setReviewing] = useState(false);
@@ -51,6 +60,31 @@ export function ScheduleEditor({ mode, date, time, original, lessons, classes = 
     setReviewing(false);
     setSaveError("");
   };
+  const activeClass = classes.find((item) => item.id === draft.classId);
+  const activeType = activeClass?.classType;
+  // A make-up or reschedule is always a lesson; only new scheduling takes the type's own noun.
+  const unit = mode === "create" ? schedulingUnit(activeType) : "lesson";
+  const plural = (count: number) => `${count} ${unit}(s)`;
+  const scheduledCount = classRosterCount(lessons, draft.classId);
+  const courseRemaining = activeType === "COURSE" ? (activeClass?.totalSessions ?? 0) - scheduledCount : null;
+  // Picking a class resets recurrence to what that type needs (a course is a fixed-length series,
+  // a workshop a single event, fixed classes default to weekly).
+  function changeClass(classId: string) {
+    const picked = classes.find((item) => item.id === classId);
+    setDraft((current) => ({
+      ...current,
+      classId,
+      repeat: defaultsToRepeat(picked?.classType),
+      ...(picked?.classType === "COURSE"
+        ? { ending: "count", count: Math.max(1, (picked.totalSessions ?? 0) - classRosterCount(lessons, classId)) }
+        : {}),
+    }));
+    setReviewing(false);
+    setSaveError("");
+  }
+  const title = mode !== "create" ? TITLES[mode]
+    : booksAvailability(activeType) ? "Open availability"
+    : activeType === "WORKSHOP" ? "Schedule workshop event" : "Schedule lessons";
   async function review() {
     if (pending.current || checking || busy) return;
     setSaveError("");
@@ -71,20 +105,20 @@ export function ScheduleEditor({ mode, date, time, original, lessons, classes = 
     catch (error) { setSaveError(error instanceof Error ? error.message : "Unable to save the lesson. Retry to confirm the same request."); }
     finally { pending.current = false; setSaving(false); }
   }
-  return <Dialog open size="lg" title={TITLES[mode]}
-    description={reviewing ? "Review all affected lessons before confirming." : "Choose a time, then preview lessons and check conflicts."}
+  return <Dialog open size="lg" title={title}
+    description={reviewing ? "Review all affected lessons before confirming." : `Choose a time, then preview ${unit}s and check conflicts.`}
     onClose={() => { if (!pending.current && !checking) onClose(); }}
     footer={<>
       <Button variant="secondary" disabled={saving || checking} onClick={reviewing ? () => setReviewing(false) : onClose}>{reviewing ? "Back to edit" : "Discard"}</Button>
       {reviewing
         ? <Button loading={saving} disabled={busy || saving || Boolean(preview.error) || conflicts.length > 0 || !preview.lessons.length}
-            onClick={confirm}>Confirm {preview.lessons.length} lesson(s)</Button>
+            onClick={confirm}>Confirm {plural(preview.lessons.length)}</Button>
         : <Button loading={checking} disabled={busy || checking} onClick={review}>Preview & check conflicts</Button>}
     </>}>
     {saveError && <Banner tone="danger" title="Unable to save schedule">{saveError}</Banner>}
     {!reviewing ? <>
       {mode === "create" ? <Select label="Class" value={draft.classId}
-        onChange={(event) => update("classId", event.target.value)}
+        onChange={(event) => changeClass(event.target.value)}
         options={classes.filter(item => item.status !== "ARCHIVED" && item.status !== "COMPLETED").map((item) => ({ value: item.id, label: item.name }))} />
         : <Card padding="md" className="pw-radios">
           <div className="pw-stat__top">
@@ -134,8 +168,15 @@ export function ScheduleEditor({ mode, date, time, original, lessons, classes = 
       <TimePicker label="Start time" value={draft.start} onChange={(value) => update("start", value)} />
       <TimePicker label="End time" value={draft.end} onChange={(value) => update("end", value)} />
       </FieldRow>
-      {mode === "create" && <>
-        <Checkbox label="Repeat weekly" checked={draft.repeat} onChange={(event) => update("repeat", event.target.checked)} />
+      {mode === "create" && activeType === "WORKSHOP" &&
+        <p className="page-header__desc">A workshop is a single event. Schedule any further events separately.</p>}
+      {mode === "create" && booksAvailability(activeType) &&
+        <p className="page-header__desc">These are open slots students book for a private lesson. Repeat them to open a weekly window.</p>}
+      {mode === "create" && activeType === "COURSE" &&
+        <p className="page-header__desc">A course runs on a fixed weekly schedule. {scheduledCount} of {activeClass?.totalSessions ?? 0} sessions scheduled.</p>}
+      {mode === "create" && activeType !== "WORKSHOP" && <>
+        {activeType !== "COURSE" &&
+          <Checkbox label="Repeat weekly" checked={draft.repeat} onChange={(event) => update("repeat", event.target.checked)} />}
         {draft.repeat && <>
           <fieldset className="pw-fieldset"><legend className="pw-visually-hidden">Repeat on</legend>
             <div className="pw-radios">
@@ -145,13 +186,16 @@ export function ScheduleEditor({ mode, date, time, original, lessons, classes = 
                 ? [...draft.weekdays, index] : draft.weekdays.filter((value) => value !== index))} />)}</div>
             </div>
           </fieldset>
-          <FieldRow className="pw-field-row--compact-end">
-          <RadioGroup legend="Series ends" value={draft.ending} onChange={(value) => update("ending", value)}
-            options={[{ value: "count", label: "After a number of lessons" }, { value: "date", label: "On a date" }]} />
-          {draft.ending === "count" ? <TextField label="Number of lessons" type="number" min={1} max={104} value={draft.count}
-            onChange={(event) => update("count", Number(event.target.value))} />
-            : <DatePicker label="End date" min={draft.date} value={draft.until} onChange={(value) => update("until", value)} />}
-          </FieldRow>
+          {activeType === "COURSE"
+            ? <TextField label="Number of sessions" type="number" value={Math.max(0, courseRemaining ?? 0)} disabled
+                hint="Fixed by the course's total sessions." />
+            : <FieldRow className="pw-field-row--compact-end">
+              <RadioGroup legend="Series ends" value={draft.ending} onChange={(value) => update("ending", value)}
+                options={[{ value: "count", label: `After a number of ${unit}s` }, { value: "date", label: "On a date" }]} />
+              {draft.ending === "count" ? <TextField label={`Number of ${unit}s`} type="number" min={1} max={104} value={draft.count}
+                onChange={(event) => update("count", Number(event.target.value))} />
+                : <DatePicker label="End date" min={draft.date} value={draft.until} onChange={(value) => update("until", value)} />}
+            </FieldRow>}
         </>}
       </>}
       {mode === "makeup" && <>
@@ -167,7 +211,7 @@ export function ScheduleEditor({ mode, date, time, original, lessons, classes = 
     </> : <>
       {preview.error ? <Banner tone="danger" title="Check lesson details">{preview.error}</Banner> : <>
         <Banner tone={conflicts.length ? "warning" : "success"} title={conflicts.length ? "Schedule conflicts found" : "No schedule conflicts"}>
-          {conflicts.length ? "Choose another date or time before confirming. No changes have been applied." : `${preview.lessons.length} lesson(s) ready to confirm.`}
+          {conflicts.length ? "Choose another date or time before confirming. No changes have been applied." : `${plural(preview.lessons.length)} ready to confirm.`}
         </Banner>
         {conflicts.map(({ lesson, other }) => <Banner tone="warning" key={`${lesson.id}-${other.id}`}>
           {formatDMY(parseISO(lesson.date))} {lesson.start}–{lesson.end} overlaps {other.student}, {other.start}–{other.end}.

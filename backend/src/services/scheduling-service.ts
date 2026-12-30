@@ -17,11 +17,11 @@ function future(interval: Interval) { if (interval.startsAt <= new Date()) inval
 function uuid(value: unknown) {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) invalid('A valid UUID is required.');
 }
-const RATE_POLICIES = ['PER_SCHEDULED_SESSION', 'PER_ATTENDED_SESSION', 'HOURLY', 'PER_BOOKED_SESSION'];
+export const RATE_POLICIES = ['PER_SCHEDULED_SESSION', 'PER_ATTENDED_SESSION', 'HOURLY', 'PER_BOOKED_SESSION'];
 function checkSnapshotPolicy(policy: string) {
   if (policy === 'PER_SESSION') throw new SchedulingError(409, 'DATABASE_RULE_CONFLICT', 'The existing database participant trigger does not support PER_SESSION rate snapshots. A reviewed database change is required.');
 }
-async function loadSchedulePrices(tx: Tx, policy: string, classId: string, enrollmentIds: string[], firstDay: Date, lastDay: Date) {
+export async function loadSchedulePrices(tx: Tx, policy: string, classId: string, enrollmentIds: string[], firstDay: Date, lastDay: Date) {
   if (!RATE_POLICIES.includes(policy) || !enrollmentIds.length) return [];
   return tx.pricingTerm.findMany({
     where: {
