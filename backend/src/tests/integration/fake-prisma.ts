@@ -19,7 +19,7 @@ const RELATIONS: Record<string, Record<string, [string, string]>> = {
 
 /** _count relations: child table and the child's key pointing back at this row. */
 const COUNTS: Record<string, Record<string, [string, string]>> = {
-  student: { access: ["studentAccess", "studentId"] },
+  student: { access: ["studentAccess", "studentId"], enrollments: ["enrollment", "studentId"] },
   class: { enrollments: ["enrollment", "classId"] },
 };
 
@@ -27,6 +27,7 @@ const COUNTS: Record<string, Record<string, [string, string]>> = {
 const LISTS: Record<string, Record<string, [string, string]>> = {
   student: { access: ["studentAccess", "studentId"], invitations: ["invitation", "studentId"] },
   class: {
+    enrollments: ["enrollment", "classId"],
     recurringSchedules: ["recurringSchedule", "classId"],
     pricingTerms: ["pricingTerm", "classId"],
   },
@@ -100,9 +101,11 @@ export function createFakePrisma(tables: Tables) {
       if (!value) continue;
       if (key === "_count") {
         const counts: Row = {};
-        for (const name of Object.keys((value as { select: Row }).select)) {
+        for (const [name, selection] of Object.entries((value as { select: Row }).select)) {
+          if (!selection) continue;
           const [child, fk] = COUNTS[model]![name]!;
-          counts[name] = table(child).filter((r) => r[fk] === row.id).length;
+          const where = (selection as { where?: Where }).where;
+          counts[name] = table(child).filter((r) => r[fk] === row.id && matches(child, r, where)).length;
         }
         out._count = counts;
       } else if (LISTS[model]?.[key]) {

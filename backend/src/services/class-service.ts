@@ -5,6 +5,7 @@ import { ALLOWED_POLICIES } from "../constants/class-rules.js";
 import { createPublicCode } from "./public-code.js";
 import { nextPriceDay, pricingDay, resolvePrice } from "./pricing-service.js";
 import { fromDbDate } from "./enrollment-rules.js";
+import { tutorInviteState } from "./invitation-rules.js";
 
 const defaultPriceTerms = (day: Date) => ({
   where: { enrollmentId: null, OR: [{ effectiveTo: null }, { effectiveTo: { gte: day } }] },
@@ -314,11 +315,71 @@ export async function getClass(tutorId: string, classId: string) {
 }
 
 export async function listClasses(tutorId: string, status?: ClassStatus) {
+  const day = pricingDay();
   return prisma.class.findMany({
     where: { tutorId, ...(status ? { status } : {}) },
     orderBy: [{ updatedAt: "desc" }],
-    include: { _count: { select: { enrollments: { where: openMemberships(pricingDay()) } } }, pricingTerms: defaultPriceTerms(pricingDay()) },
+    include: { _count: { select: { enrollments: { where: openMemberships(day) } } }, pricingTerms: defaultPriceTerms(day) },
   });
+}
+
+export async function listClassEnrollments(tutorId: string, classId: string) {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(classId)) {
+    throw new ClassError(400, "VALIDATION_ERROR", "Invalid class ID.");
+  }
+  const now = new Date();
+  const day = pricingDay(now);
+  const cls = await prisma.class.findFirst({
+    where: { id: classId, tutorId },
+    select: {
+      id: true, name: true, classType: true, status: true, capacity: true,
+      recurringSchedules: {
+        where: { isActive: true }, orderBy: [{ weekday: "asc" }, { startTime: "asc" }],
+        select: { weekday: true, startTime: true, endTime: true },
+      },
+      enrollments: {
+        where: { student: { tutorId } },
+        orderBy: [{ student: { fullName: "asc" } }, { startsOn: "desc" }, { id: "asc" }],
+        select: { id: true, startsOn: true, endsOn: true, cancelledAt: true, participationEndsAt: true,
+          student: { select: {
+            id: true, fullName: true, status: true,
+            _count: { select: { access: true, enrollments: { where: { ...openMemberships(day), class: { tutorId } } } } },
+            invitations: {
+              where: { status: { notIn: ["REVOKED", "ACCEPTED"] } },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1,
+              select: { status: true, expiresAt: true },
+            },
+          } } },
+      },
+    },
+  });
+  if (!cls) throw new ClassError(404, "NOT_FOUND", "Class not found.");
+
+  const { enrollments, recurringSchedules, ...classInfo } = cls;
+  const items = enrollments.map(({ startsOn, endsOn, cancelledAt, participationEndsAt, student, id }) => {
+    let status = "active";
+    if (cancelledAt) status = "cancelled";
+    else if ((participationEndsAt && participationEndsAt <= now) || (endsOn && endsOn < day)) status = "ended";
+    else if (startsOn > day) status = "upcoming";
+    const linked = student._count.access > 0;
+    return {
+      id, startsOn: fromDbDate(startsOn), endsOn: endsOn ? fromDbDate(endsOn) : null,
+      status, canEdit: student.status === "ACTIVE" && !cancelledAt && !participationEndsAt,
+      student: {
+        id: student.id, fullName: student.fullName, linked,
+        inviteState: tutorInviteState(student.invitations, now),
+        canInvite: student.status === "ACTIVE" && !linked && student._count.enrollments > 0,
+      },
+    };
+  });
+  const count = new Set(items.filter(row => row.status === "active").map(row => row.student.id)).size;
+  return {
+    class: { ...classInfo, capacity: resolveCapacity(cls.classType, cls.capacity), activeStudentCount: count },
+    items,
+    recurringSchedules: recurringSchedules.map(s => ({
+      weekday: s.weekday, startTime: s.startTime.toISOString().slice(11, 16), endTime: s.endTime.toISOString().slice(11, 16),
+    })),
+  };
 }
 
 export async function canEditField(tutorId: string, classId: string, field: string): Promise<boolean> {

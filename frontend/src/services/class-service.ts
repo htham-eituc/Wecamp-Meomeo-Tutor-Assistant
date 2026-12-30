@@ -1,5 +1,6 @@
 import { apiRequest } from "./api";
 import { authClient } from "../lib/supabase";
+import type { InviteState } from "../features/students/invitation-service";
 
 export type ClassType = "FIXED_GROUP" | "FIXED_PRIVATE" | "FLEXIBLE_PRIVATE" | "COURSE" | "WORKSHOP";
 export type TuitionPolicy = "FIXED_MONTHLY" | "PER_SCHEDULED_SESSION" | "PER_ATTENDED_SESSION" | "PER_SESSION" | "HOURLY" | "PER_BOOKED_SESSION" | "FIXED_COURSE_FEE" | "ONE_TIME_WORKSHOP_FEE";
@@ -109,6 +110,26 @@ export async function fetchClasses(status?: ClassStatus): Promise<ClassItem[]> {
 export async function fetchClass(id: string): Promise<ClassItem> {
   const headers = await authHeaders();
   return apiRequest<ClassItem>(`/api/classes/${id}`, { headers });
+}
+
+export type ClassEnrollment = {
+  id: string;
+  student: { id: string; fullName: string; linked: boolean; canInvite: boolean; inviteState: InviteState };
+  startsOn: string;
+  endsOn: string | null;
+  status: "active" | "upcoming" | "ended" | "cancelled";
+  canEdit: boolean;
+};
+
+export type ClassMembers = {
+  class: Pick<ClassItem, "id" | "name" | "classType" | "status" | "capacity"> & { activeStudentCount: number };
+  items: ClassEnrollment[];
+  recurringSchedules: { weekday: number; startTime: string; endTime: string }[];
+};
+
+export async function fetchClassMembers(id: string): Promise<ClassMembers> {
+  const headers = await authHeaders();
+  return apiRequest<ClassMembers>(`/api/classes/${encodeURIComponent(id)}/enrollments`, { headers });
 }
 
 export async function createClass(payload: CreateClassPayload): Promise<ClassItem> {

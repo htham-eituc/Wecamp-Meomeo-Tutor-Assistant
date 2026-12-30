@@ -18,13 +18,14 @@ type InviteDialogProps = {
   classNames: string[];
   onBack: () => void;
   onClose: () => void;
+  copyOnly?: boolean;
 };
 
 function messageOf(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-export function InviteDialog({ student, classNames, onBack, onClose }: InviteDialogProps) {
+export function InviteDialog({ student, classNames, onBack, onClose, copyOnly = false }: InviteDialogProps) {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [current, setCurrent] = useState<InviteStatus | null>(null);
   // The link exists only in the response that created it, so it is kept here.
@@ -101,9 +102,7 @@ export function InviteDialog({ student, classNames, onBack, onClose }: InviteDia
     <Dialog
       open
       title={`Invite ${student.fullName}`}
-      description={`${student.fullName} can use the link to connect their account and see ${
-        classNames.length === 1 ? "this class" : `all ${classNames.length} classes`
-      }: ${classNames.join(", ")}.`}
+      description={`This link connects ${student.fullName}'s account to their profile and gives them access to their eligible classes: ${classNames.join(", ")}.`}
       onClose={onClose}
       footer={
         <>
@@ -117,14 +116,14 @@ export function InviteDialog({ student, classNames, onBack, onClose }: InviteDia
           )}
           {status === "ready" && !linked && created && (
             <>
-              <Button
+              {!copyOnly && <Button
                 variant="secondary"
                 icon={created.emailedAt ? "check" : undefined}
                 loading={emailing}
                 onClick={() => emailLink(created)}
               >
                 {created.emailedAt ? "Email sent. Send again" : "Send by email"}
-              </Button>
+              </Button>}
               <Button icon={copy === "copied" ? "check" : undefined} onClick={() => copyLink(link)}>
                 {copy === "copied" ? "Copied" : "Copy link"}
               </Button>

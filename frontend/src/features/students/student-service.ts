@@ -26,6 +26,10 @@ export async function listStudents(): Promise<Student[]> {
   return (await authedRequest<{ items: Student[] }>("/api/students")).items;
 }
 
+export async function getStudent(id: string): Promise<Student> {
+  return authedRequest<Student>(`/api/students/${encodeURIComponent(id)}`);
+}
+
 export async function createStudent(input: StudentInput): Promise<Student> {
   return authedRequest<Student>("/api/students", { method: "POST", body: input });
 }

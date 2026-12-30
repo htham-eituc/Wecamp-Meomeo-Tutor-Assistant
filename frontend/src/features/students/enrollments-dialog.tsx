@@ -11,6 +11,7 @@ import {
   type Enrollment,
   type EnrollmentInput,
 } from "./enrollment-service";
+import { invitationClassNames } from "./invitation-classes";
 import { getInviteSummary, type InviteState } from "./invitation-service";
 import { InviteDialog } from "./invite-dialog";
 import type { Student } from "./student-service";
@@ -45,15 +46,28 @@ const INVITE_BADGES: Record<
 type EnrollmentsDialogProps = {
   student: Student;
   onClose: () => void;
+  initialAction?: { kind: "add"; classId: string; className: string } | { kind: "edit" | "end"; enrollment: Enrollment };
+  onSaved?: () => void;
 };
 
-export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) {
+function initialValues(view: View, today: string, classId = ""): EnrollmentInput {
+  if (view.kind === "list") return { classId: "", startsOn: "", endsOn: null };
+  if (view.kind === "add") return { classId, startsOn: today, endsOn: null };
+  const { classId: enrolledClass, startsOn, endsOn } = view.enrollment;
+  const earliest = startsOn > today ? startsOn : today;
+  return { classId: enrolledClass, startsOn, endsOn: view.kind === "end" ? (endsOn && endsOn < earliest ? endsOn : earliest) : endsOn };
+}
+
+export function EnrollmentsDialog({ student, onClose, initialAction, onSaved }: EnrollmentsDialogProps) {
   const [today] = useState(() => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10));
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
-  const [view, setView] = useState<View>({ kind: "list" });
-  const [values, setValues] = useState<EnrollmentInput>({ classId: "", startsOn: "", endsOn: null });
+  const [view, setView] = useState<View>(() => initialAction?.kind === "edit" ? { kind: "edit", enrollment: initialAction.enrollment }
+    : initialAction?.kind === "end" ? { kind: "end", enrollment: initialAction.enrollment }
+    : { kind: initialAction ? "add" : "list" });
+  const fixedClass = initialAction?.kind === "add" ? initialAction : null;
+  const [values, setValues] = useState<EnrollmentInput>(() => initialValues(view, today, fixedClass?.classId));
   const [errors, setErrors] = useState<EnrollmentErrors>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -63,18 +77,18 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
   const [correctionNote, setCorrectionNote] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([listClassOptions(), listEnrollments(student.id)])
+    Promise.all([initialAction ? Promise.resolve([]) : listClassOptions(), listEnrollments(student.id)])
       .then(([classList, enrollmentList]) => {
         setClasses(classList);
         setEnrollments(enrollmentList);
         setStatus("ready");
       })
       .catch(() => setStatus("error"));
-  }, [student.id]);
+  }, [student.id, initialAction]);
 
   // Reload when the invite window closes, so the badges show what the tutor just did.
   useEffect(() => {
-    if (inviting) return;
+    if (inviting || initialAction) return;
     getInviteSummary(student.id)
       .then((summary) => {
         setLinked(summary.linked);
@@ -82,23 +96,13 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
         setCorrectionNote(summary.correctionNote);
       })
       .catch(() => undefined);
-  }, [student.id, inviting]);
+  }, [student.id, inviting, initialAction]);
 
   function open(next: View) {
     setView(next);
     setErrors({});
     setSaveError("");
-    if (next.kind === "add") {
-      setValues({ classId: "", startsOn: today, endsOn: null });
-    } else if (next.kind === "edit") {
-      const { classId, startsOn, endsOn } = next.enrollment;
-      setValues({ classId, startsOn, endsOn });
-    } else if (next.kind === "end") {
-      const { classId, startsOn } = next.enrollment;
-      const { endsOn } = next.enrollment;
-      const earliest = startsOn > today ? startsOn : today;
-      setValues({ classId, startsOn, endsOn: endsOn && endsOn < earliest ? endsOn : earliest });
-    }
+    setValues(initialValues(next, today));
   }
 
   function change(patch: Partial<EnrollmentInput>) {
@@ -107,11 +111,12 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
   }
 
   async function save() {
-    if (saving || view.kind === "list") return;
+    if (saving || view.kind === "list" || status !== "ready" || student.status !== "ACTIVE") return;
 
     const editingId = view.kind === "add" ? null : view.enrollment.id;
     const others = enrollments.filter((e) => !e.cancelledAt && e.id !== editingId);
     const nextErrors = validateEnrollment(values, others);
+    if (view.kind === "end" && !values.endsOn) nextErrors.endsOn = "Choose the last day in class.";
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
@@ -125,7 +130,9 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
         const created = await createEnrollment(student.id, values);
         setEnrollments((current) => [...current, created]);
       }
-      setView({ kind: "list" });
+      onSaved?.();
+      if (initialAction) onClose();
+      else setView({ kind: "list" });
     } catch (error) {
       setSaveError(error instanceof Error && error.message ? error.message : "Check your connection and try again.");
     } finally {
@@ -138,9 +145,7 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
     enrollments.find((e) => e.classId === id)?.className ?? classes.find((c) => c.id === id)?.name ?? "Unknown class";
 
   // The invite links the student to every class they are still in, not just one.
-  const inviteClassNames = enrollments
-    .filter((e) => !e.cancelledAt && !e.participationEndsAt && (!e.endsOn || e.endsOn >= today))
-    .map((e) => className(e.classId));
+  const inviteClassNames = invitationClassNames(enrollments);
   const inviteBadge = INVITE_BADGES[inviteState];
 
   if (inviting) {
@@ -168,7 +173,7 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
       description={
         view.kind === "end"
           ? `${student.fullName} will leave ${className(view.enrollment.classId)} after the date below. Earlier history is kept.`
-          : undefined
+          : fixedClass ? `Enroll ${student.fullName} in ${fixedClass.className}.` : undefined
       }
       onClose={onClose}
       footer={
@@ -180,12 +185,13 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
           )
         ) : (
           <>
-            <Button variant="secondary" onClick={() => open({ kind: "list" })}>
-              Back
+            <Button variant="secondary" onClick={initialAction ? onClose : () => open({ kind: "list" })}>
+              {initialAction ? "Cancel" : "Back"}
             </Button>
             <Button
               variant={view.kind === "end" ? "danger-solid" : "primary"}
               loading={saving}
+              disabled={status !== "ready" || student.status !== "ACTIVE"}
               onClick={save}
             >
               {view.kind === "end" ? "End enrollment" : "Save"}
@@ -286,7 +292,7 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
           </>
         )}
 
-        {view.kind === "add" && (
+        {view.kind === "add" && !fixedClass && (
           <Select
             label="Class *"
             value={values.classId}
@@ -308,7 +314,7 @@ export function EnrollmentsDialog({ student, onClose }: EnrollmentsDialogProps) 
           />
         )}
 
-        {view.kind === "edit" && errors.classId && <Banner tone="danger">{errors.classId}</Banner>}
+        {(view.kind === "edit" || fixedClass) && errors.classId && <Banner tone="danger">{errors.classId}</Banner>}
 
         {view.kind === "end" && (
           <DatePicker
