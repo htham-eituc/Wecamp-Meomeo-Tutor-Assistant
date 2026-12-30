@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -7,6 +7,12 @@ import { BarChart } from "../src/features/dashboard/charts/bar-chart";
 import { StackedBar } from "../src/features/dashboard/charts/stacked-bar";
 import { mockTrends } from "../src/features/dashboard/fixtures";
 import { formatVND } from "../src/lib/format";
+
+// The trends section reads the dashboard API. The fixture stands in for it so no backend is needed.
+vi.mock("../src/services/authed", async () => {
+  const { mockTrends } = await import("../src/features/dashboard/fixtures");
+  return { authedRequest: vi.fn(async () => mockTrends(new Date())) };
+});
 
 afterEach(cleanup);
 
