@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -10,7 +10,7 @@ import * as enrollments from "../src/features/students/enrollment-service";
 import * as invites from "../src/features/students/invitation-service";
 
 vi.mock("../src/services/class-service", async original => ({
-  ...await original<typeof classes>(), fetchClass: vi.fn(), fetchClassMembers: vi.fn(),
+  ...await original<typeof classes>(), fetchClass: vi.fn(), fetchClassMembers: vi.fn(), updateClass: vi.fn(),
 }));
 vi.mock("../src/features/students/student-service", async original => ({
   ...await original<typeof students>(), getStudent: vi.fn(), listStudents: vi.fn(),
@@ -60,6 +60,35 @@ function renderStudents() {
     <Routes><Route path="/tutor/classes/:classId" element={<TutorClassMembersPage />} /></Routes>
   </MemoryRouter>);
 }
+
+it("edits on Overview and keeps the same page on cancel and save", async () => {
+  vi.mocked(classes.updateClass).mockResolvedValue({ ...cls, name: "Math Grade 7", capacity: 10 });
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={["/tutor/classes/math"]}>
+    <Routes>
+      <Route path="/tutor/classes/:classId" element={<TutorClassMembersPage />} />
+      <Route path="/tutor/classes" element={<h1>Classes listing</h1>} />
+    </Routes>
+  </MemoryRouter>);
+  const edit = await screen.findByRole("button", { name: "Edit class" });
+  await user.click(edit);
+  const editor = screen.getByRole("dialog", { name: "Edit class" });
+  expect(screen.getByRole("tabpanel", { hidden: true })).toBeTruthy();
+  await user.click(within(editor).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(classes.updateClass).not.toHaveBeenCalled();
+
+  await user.click(edit);
+  const name = screen.getByRole("textbox", { name: "Class name" });
+  await user.clear(name);
+  await user.type(name, "Math Grade 7");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("heading", { name: "Math Grade 7" })).toBeTruthy();
+  expect(screen.getByText("1 / 10")).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(classes.updateClass).toHaveBeenCalledWith(cls.id, expect.objectContaining({ name: "Math Grade 7" }));
+  expect(classes.updateClass).not.toHaveBeenCalledWith(cls.id, expect.objectContaining({ tuitionAmount: expect.anything() }));
+});
 
 it("opens a read-only profile, then opens the existing editor only on request", async () => {
   const user = userEvent.setup();

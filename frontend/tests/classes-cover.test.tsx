@@ -192,7 +192,7 @@ describe("ClassesPage cover image", () => {
 
     renderClassesPage();
     expect(await screen.findByText("Advanced CS")).toBeTruthy();
-    expect(screen.getByText("0 / 1")).toBeTruthy();
+    expect(screen.getByText("0 / 1 students")).toBeTruthy();
     expect(screen.getByText("/ hour")).toBeTruthy();
     expect(document.querySelector(".class-card__cover .class-card__status")).toBeTruthy();
     expect(document.querySelector(".class-card__body .class-card__subject-tag")).toBeTruthy();

@@ -6,6 +6,7 @@ import { EmptyState } from "../../components/common/empty-state";
 import { PageHeader } from "../../components/common/page-header";
 import { Badge, Banner, Button, Card, Dialog, Menu, Pagination, Select, StatusBadge, Table, Tabs, TextField, type TableColumn } from "../../components/ui";
 import { ClassCodeDialog } from "../../features/classes/class-code-dialog";
+import { ClassFormDialog } from "../../features/classes/class-form-dialog";
 import { EnrollmentsDialog } from "../../features/students/enrollments-dialog";
 import { listEnrollments, type Enrollment } from "../../features/students/enrollment-service";
 import { invitationClassNames } from "../../features/students/invitation-classes";
@@ -43,6 +44,7 @@ export function TutorClassMembersPage() {
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<StudentDialog | null>(null);
   const [codeOpen, setCodeOpen] = useState(false);
+  const [editClassOpen, setEditClassOpen] = useState(false);
   const [actionError, setActionError] = useState("");
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -166,9 +168,9 @@ export function TutorClassMembersPage() {
     </>
   );
 
-  const attendanceCount = data.class.capacity == null
+  const attendanceCount = cls.capacity == null
     ? String(data.class.activeStudentCount)
-    : `${data.class.activeStudentCount} / ${data.class.capacity}`;
+    : `${data.class.activeStudentCount} / ${cls.capacity}`;
   const classLabel = cls.status[0] + cls.status.slice(1).toLowerCase();
 
   function closeInvite() {
@@ -193,8 +195,8 @@ export function TutorClassMembersPage() {
             <Card>
               <div className="class-detail__heading">
                 <h2>Class information</h2>
-                {cls.status !== "ARCHIVED" && <Button variant="secondary" size="sm" onClick={() =>
-                  navigate("/tutor/classes", { state: { editClassId: classId } })}>Edit class</Button>}
+                {cls.status !== "ARCHIVED" && <Button variant="secondary" size="sm"
+                  onClick={() => setEditClassOpen(true)}>Edit class</Button>}
               </div>
               <dl className="class-detail__facts">
                 {cls.subject && <div><dt>Subject</dt><dd>{cls.subject}</dd></div>}
@@ -268,6 +270,8 @@ export function TutorClassMembersPage() {
       </div>
 
       {codeOpen && <ClassCodeDialog cls={cls} onChange={setClass} onClose={() => setCodeOpen(false)} />}
+      {editClassOpen && <ClassFormDialog editingClass={cls} onClose={() => setEditClassOpen(false)}
+        onSaved={saved => { setClass(saved); setEditClassOpen(false); }} />}
       {picking && <ClassStudentPicker students={studentDirectory} busy={busy} error={actionError}
         onSelect={id => void openStudent("add", id)} onRetry={loadDirectory} onClose={() => {
           if (!busy) { setPicking(false); setActionError(""); }

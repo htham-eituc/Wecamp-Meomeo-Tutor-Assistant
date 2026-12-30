@@ -4,7 +4,7 @@ import { ResetPasswordPage } from "../pages/auth/reset-password";
 import { OAuthCallbackPage } from "../pages/auth/oauth-callback";
 import { OnboardingPage } from "../pages/auth/onboarding";
 import { ProtectedRoute } from "../auth/protected-route";
-import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { AuthLayout } from "../layouts/auth-layout";
 import { StudentLayout } from "../layouts/student-layout";
@@ -32,7 +32,6 @@ import { StudentSchedulePage } from "../pages/student/schedule";
 
 export function AppRoutes() {
   const location = useLocation();
-  const navigate = useNavigate();
   return (
     <Routes>
 
@@ -54,9 +53,7 @@ export function AppRoutes() {
       <Route path="tutor" element={<TutorLayout />}>
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
-        <Route path="classes" element={<ClassesPage key={location.key} initialClassId={location.state?.classId}
-          initialEditId={location.state?.editClassId}
-          onEditDone={() => navigate(`/tutor/classes/${location.state?.editClassId}`, { replace: true })} />} />
+        <Route path="classes" element={<ClassesPage key={location.key} initialClassId={location.state?.classId} />} />
         <Route path="classes/:classId" element={<TutorClassMembersPage key={location.pathname} />} />
         <Route path="students" element={<StudentsPage key={location.key} initialStudentId={location.state?.studentId ?? new URLSearchParams(location.search).get("studentId") ?? undefined} />} />
         <Route path="calendar" element={<CalendarPage key={location.key} initialLessonId={location.state?.lessonId ?? new URLSearchParams(location.search).get("lessonId") ?? undefined} />} />
