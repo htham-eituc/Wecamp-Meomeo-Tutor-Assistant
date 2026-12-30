@@ -16,7 +16,7 @@ type InviteDialogProps = {
   student: Student;
   /** Names of the classes the student is enrolled in; the link covers all of them. */
   classNames: string[];
-  onBack: () => void;
+  onBack?: () => void;
   onClose: () => void;
   copyOnly?: boolean;
 };
@@ -103,11 +103,11 @@ export function InviteDialog({ student, classNames, onBack, onClose, copyOnly = 
       open
       title={`Invite ${student.fullName}`}
       description={`This link connects ${student.fullName}'s account to their profile and gives them access to their eligible classes: ${classNames.join(", ")}.`}
-      onClose={onClose}
+      onClose={() => { if (!saving) onClose(); }}
       footer={
         <>
-          <Button variant="secondary" onClick={onBack}>
-            Back
+          <Button variant="secondary" disabled={saving} onClick={onBack ?? onClose}>
+            {onBack ? "Back" : "Close"}
           </Button>
           {showForm && (
             <Button type="submit" form="invite-form" loading={saving}>
@@ -168,9 +168,9 @@ export function InviteDialog({ student, classNames, onBack, onClose, copyOnly = 
 
         {showForm && (current?.state === "pending" || current?.state === "expired") && previous && (
           <Banner tone="info" title={current.state === "expired" ? "The last link expired" : "A link was already created"}>
-            Sent to {previous.recipientEmail}, {current.state === "expired" ? "expired" : "expires"} on{" "}
+            {copyOnly ? "For" : "Sent to"} {previous.recipientEmail}, {current.state === "expired" ? "expired" : "expires"} on{" "}
             {formatDMY(new Date(previous.expiresAt))}. For security a link can't be shown again. Create a
-            new link to copy or email it; the old one will stop working.
+            new link to {copyOnly ? "copy it" : "copy or email it"}; the old one will stop working.
           </Banner>
         )}
 

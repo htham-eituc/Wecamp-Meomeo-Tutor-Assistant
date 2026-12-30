@@ -10,24 +10,18 @@ import { EnrollmentsDialog } from "../../features/students/enrollments-dialog";
 import { listEnrollments, type Enrollment } from "../../features/students/enrollment-service";
 import { invitationClassNames } from "../../features/students/invitation-classes";
 import { InviteDialog } from "../../features/students/invite-dialog";
+import { StudentAccountBadge } from "../../features/students/student-account-badge";
+import { inviteActions } from "../../features/students/student-account";
 import { StudentDetailsDrawer } from "../../features/students/student-details-drawer";
 import { StudentFormDialog } from "../../features/students/student-form-dialog";
 import { getStudent, listStudents, updateStudent, type Student } from "../../features/students/student-service";
 import { formatVND } from "../../lib/format";
 import { ApiError } from "../../services/api";
-import { CLASS_TYPE_LABELS, TUITION_POLICY_LABELS, fetchClass, fetchClassMembers, type ClassEnrollment, type ClassItem, type ClassMembers } from "../../services/class-service";
+import { CLASS_TYPE_LABELS, TUITION_POLICY_LABELS, TUITION_POLICY_SHORT, fetchClass, fetchClassMembers, type ClassEnrollment, type ClassItem, type ClassMembers } from "../../services/class-service";
 
 const PAGE_SIZE = 10;
 const timeFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
-const inviteLabels = { none: "Not linked", pending: "Invite sent", expired: "Invite expired", "correction-requested": "Correction requested" } as const;
-const inviteActions = { none: "Invite to MeoDesk", pending: "Resend invite", expired: "Create new invite", "correction-requested": "Review invitation" } as const;
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-function AccountBadge({ student }: { student: ClassEnrollment["student"] }) {
-  return <Badge tone={student.linked ? "success" : student.inviteState === "none" ? "neutral" : "accent"}>
-    {student.linked ? "Linked" : inviteLabels[student.inviteState]}
-  </Badge>;
-}
 
 type StudentAction = "profile" | "invite" | "add" | "edit" | "end";
 type StudentDialog =
@@ -148,10 +142,10 @@ export function TutorClassMembersPage() {
   const columns: TableColumn<ClassEnrollment>[] = [
     { key: "student", header: "Student", strong: true, render: ({ student }) => (
       <div className="class-detail__enrollment">
-        <button type="button" className="class-detail__student-name" disabled={busy} onClick={() => void openStudent("profile", student.id)}>
+        <button type="button" className="student-profile-link" disabled={busy} onClick={() => void openStudent("profile", student.id)}>
           {student.fullName}
         </button>
-        <span className="class-detail__mobile-account"><AccountBadge student={student} /></span>
+        <span className="class-detail__mobile-account"><StudentAccountBadge {...student} /></span>
       </div>
     ) },
     { key: "enrollment", header: "Enrollment", render: row => (
@@ -160,7 +154,7 @@ export function TutorClassMembersPage() {
         <span>{timeFormat.format(new Date(row.startsOn))}{row.endsOn ? ` – ${timeFormat.format(new Date(row.endsOn))}` : " · Ongoing"}</span>
       </div>
     ) },
-    { key: "access", header: "Account access", render: ({ student }) => <AccountBadge student={student} /> },
+    { key: "access", header: "Account access", render: ({ student }) => <StudentAccountBadge {...student} /> },
   ];
 
   if (!data || !cls) return (
@@ -212,7 +206,7 @@ export function TutorClassMembersPage() {
               <h2>Tuition</h2>
               <dl className="class-detail__facts">
                 <div><dt>Policy</dt><dd>{TUITION_POLICY_LABELS[cls.tuitionPolicy]}</dd></div>
-                <div><dt>Current amount</dt><dd>{cls.tuitionAmount == null ? "Price not set" : formatVND(cls.tuitionAmount)}</dd></div>
+                <div><dt>Current amount</dt><dd>{cls.tuitionAmount == null ? "Price not set" : `${formatVND(cls.tuitionAmount)} ${TUITION_POLICY_SHORT[cls.tuitionPolicy]}`}</dd></div>
                 {cls.pendingPrice && <div><dt>Scheduled price</dt><dd>{formatVND(cls.pendingPrice.amount)} from {timeFormat.format(new Date(cls.pendingPrice.effectiveFrom))}</dd></div>}
               </dl>
             </Card>
@@ -232,7 +226,7 @@ export function TutorClassMembersPage() {
               {data.recurringSchedules.length ? (
                 <ul className="class-detail__schedule">{data.recurringSchedules.map((entry, index) =>
                   <li key={index}>{weekdays[entry.weekday - 1]} · {entry.startTime}–{entry.endTime}</li>)}</ul>
-              ) : <p>{cls.classType === "FLEXIBLE_PRIVATE" ? "Students book available slots." : "No recurring schedule."}</p>}
+              ) : <p>{cls.classType === "FLEXIBLE_PRIVATE" ? "Students book available slots." : "Not scheduled"}</p>}
               <Button variant="secondary" size="sm" onClick={() => navigate("/tutor/calendar")}>Open calendar</Button>
             </Card>
           </section>

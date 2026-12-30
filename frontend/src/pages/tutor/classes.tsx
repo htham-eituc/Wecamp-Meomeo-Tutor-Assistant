@@ -1,5 +1,6 @@
 import { fuzzySearch } from "@wecamp/search";
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
+import { Link } from "react-router-dom";
 
 import defaultCover from "../../assets/class-cover-default.webp";
 import { EmptyState } from "../../components/common/empty-state";
@@ -93,10 +94,9 @@ function formForClass(cls: ClassItem): FormState {
   };
 }
 
-export function ClassesPage({ initialClassId, initialEditId, onViewClass, onEditDone }: {
+export function ClassesPage({ initialClassId, initialEditId, onEditDone }: {
   initialClassId?: string;
   initialEditId?: string;
-  onViewClass?: (classId: string, tab: "overview" | "students") => void;
   onEditDone?: () => void;
 } = {}) {
   const [focusedId, setFocusedId] = useState(initialClassId);
@@ -456,9 +456,7 @@ export function ClassesPage({ initialClassId, initialEditId, onViewClass, onEdit
                   className="class-card__body class-card__body--details"
                 >
                   <h3 className="class-card__name">
-                    <button type="button" className="class-detail__student-name"
-                      disabled={!onViewClass && cls.status === "ARCHIVED"}
-                      onClick={() => onViewClass ? onViewClass(cls.id, "overview") : openEdit(cls)}>{cls.name}</button>
+                    <Link className="class-card__name-link" to={`/tutor/classes/${cls.id}`}>{cls.name}</Link>
                   </h3>
                   {cls.subject && <span className="class-card__subject-tag">{cls.subject}</span>}
                   {cls.description && <p className="class-card__desc">{cls.description}</p>}
@@ -476,14 +474,13 @@ export function ClassesPage({ initialClassId, initialEditId, onViewClass, onEdit
                     </span>
                   </div>
                 </div>
-                {onViewClass && (
-                  <div className="class-card__links">
-                    <Button variant="secondary" size="sm" icon="users" aria-label={`View students in ${cls.name}`}
-                      onClick={() => onViewClass(cls.id, "students")}>
-                      View students
-                    </Button>
-                  </div>
-                )}
+                <div className="class-card__links">
+                  <Link className="pw-btn pw-btn--secondary pw-btn--sm" aria-label={`View students in ${cls.name}`}
+                    to={`/tutor/classes/${cls.id}?tab=students`}>
+                    <Icon name="users" size={16} />
+                    <span>View students</span>
+                  </Link>
+                </div>
               </Card>
             );
           })}

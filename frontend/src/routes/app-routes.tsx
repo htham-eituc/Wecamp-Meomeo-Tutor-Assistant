@@ -56,8 +56,7 @@ export function AppRoutes() {
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="classes" element={<ClassesPage key={location.key} initialClassId={location.state?.classId}
           initialEditId={location.state?.editClassId}
-          onEditDone={() => navigate(`/tutor/classes/${location.state?.editClassId}`, { replace: true })}
-          onViewClass={(id, tab) => navigate(`/tutor/classes/${id}${tab === "students" ? "?tab=students" : ""}`)} />} />
+          onEditDone={() => navigate(`/tutor/classes/${location.state?.editClassId}`, { replace: true })} />} />
         <Route path="classes/:classId" element={<TutorClassMembersPage key={location.pathname} />} />
         <Route path="students" element={<StudentsPage key={location.key} initialStudentId={location.state?.studentId ?? new URLSearchParams(location.search).get("studentId") ?? undefined} />} />
         <Route path="calendar" element={<CalendarPage key={location.key} initialLessonId={location.state?.lessonId ?? new URLSearchParams(location.search).get("lessonId") ?? undefined} />} />

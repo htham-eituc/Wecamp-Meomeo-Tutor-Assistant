@@ -104,7 +104,11 @@ export function Menu({ items, label = "Actions", align = "end", trigger, classNa
           <li key={item.label ?? index} role="none">
             <button type="button" role="menuitem" disabled={item.disabled}
               className={cx("pw-menu__item", item.tone === "danger" && "pw-menu__item--danger")}
-              onClick={() => { setOpen(false); item.onSelect?.(); }}>
+              onClick={() => {
+                rootRef.current?.querySelector<HTMLElement>("button")?.focus();
+                setOpen(false);
+                item.onSelect?.();
+              }}>
               {item.icon && <Icon name={item.icon} size={18} />}
               <span>{item.label}</span>
             </button>

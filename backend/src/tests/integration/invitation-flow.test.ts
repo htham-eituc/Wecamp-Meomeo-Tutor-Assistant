@@ -157,6 +157,7 @@ test("class members shows enrollment history only to the owning tutor", async ()
 async function newEnrolledStudent(fullName: string, email: string) {
   const created = await call("tutor", "POST", "/api/students", { fullName, phone: "0901 234 567", email });
   assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.canInvite, false);
   for (const classId of [MATH, ENGLISH]) {
     const enrolled = await call("tutor", "POST", `/api/students/${created.body.id}/enrollments`, {
       classId, startsOn: isoDay(-10), endsOn: null,
@@ -195,6 +196,15 @@ describe("tutor invites an enrolled student, who accepts", () => {
     assert.equal(overlap.body.error.code, "ENROLLMENT_OVERLAP");
     assert.ok(overlap.body.error.fields.classId, "the dialog can show the overlap under the class field");
 
+    (tables.invitation ??= []).push({
+      id: "old-expired-invite", studentId: student.id, status: "EXPIRED",
+      createdAt: new Date("2000-01-01"), expiresAt: new Date("2000-01-08"),
+    });
+    const expired = (await call("tutor", "GET", "/api/students")).body.items
+      .find((s: { id: string }) => s.id === student.id);
+    assert.equal(expired.inviteState, "expired");
+    assert.equal(expired.canInvite, true);
+
     const invite = await call("tutor", "POST", `/api/students/${student.id}/invitations`, {
       recipientEmail: "minhanh@example.com",
     });
@@ -203,6 +213,11 @@ describe("tutor invites an enrolled student, who accepts", () => {
     const token = invite.body.token as string;
 
     assert.equal((await call("tutor", "GET", `/api/students/${student.id}/invitation`)).body.state, "pending");
+    const pending = (await call("tutor", "GET", "/api/students")).body.items
+      .find((s: { id: string }) => s.id === student.id);
+    assert.equal(pending.inviteState, "pending");
+    assert.equal(pending.canInvite, true);
+    assert.equal("invitations" in pending, false);
 
     // The wrong account sees that the link is not for them, and cannot take it.
     assert.equal((await call("stranger", "GET", `/api/invitations/${token}`)).body.state, "email-mismatch");
@@ -222,7 +237,10 @@ describe("tutor invites an enrolled student, who accepts", () => {
     // Single use, and the tutor now sees the profile as linked.
     assert.equal((await call("student", "POST", `/api/invitations/${token}/accept`)).status, 409);
     const list = await call("tutor", "GET", "/api/students");
-    assert.equal(list.body.items.find((s: { id: string }) => s.id === student.id).linked, true);
+    const linked = list.body.items.find((s: { id: string }) => s.id === student.id);
+    assert.equal(linked.linked, true);
+    assert.equal(linked.canInvite, false);
+    assert.equal(linked.inviteState, "none");
     const again = await call("tutor", "POST", `/api/students/${student.id}/invitations`, { recipientEmail: "minhanh@example.com" });
     assert.equal(again.status, 409);
     assert.equal(again.body.error.code, "ALREADY_LINKED");

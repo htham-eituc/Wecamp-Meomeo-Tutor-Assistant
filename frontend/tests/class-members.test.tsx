@@ -31,6 +31,7 @@ const cls: classes.ClassItem = {
 const an: students.Student = {
   id: "an", fullName: "Minh An", email: "an@example.test", phone: "0901234567", parentName: null,
   parentEmail: null, parentPhone: null, notes: "Prefers morning sessions", status: "ACTIVE", linked: false, correctionNote: null,
+  inviteState: "none", canInvite: true,
 };
 const binh: students.Student = { ...an, id: "binh", fullName: "Gia Binh" };
 const current: enrollments.Enrollment = {

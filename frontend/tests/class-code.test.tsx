@@ -72,8 +72,9 @@ it("explains why a code does not work yet and fixes it in place", async () => {
 
 it("opens just the selected class from global search and restores all classes", async () => {
   vi.mocked(classService.fetchClasses).mockResolvedValue([CLASS, { ...CLASS, id: "other", name: "English" }]);
-  render(<ClassesPage initialClassId="other" />);
-  expect(await screen.findByText("English")).toBeTruthy();
+  render(<MemoryRouter><ClassesPage initialClassId="other" /></MemoryRouter>);
+  expect((await screen.findByRole("link", { name: "English", exact: true })).getAttribute("href")).toBe("/tutor/classes/other");
+  expect(screen.getByRole("link", { name: "View students in English" }).getAttribute("href")).toBe("/tutor/classes/other?tab=students");
   expect(screen.queryByText(CLASS.name)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Show all classes" }));
   expect(screen.getByText(CLASS.name)).toBeTruthy();

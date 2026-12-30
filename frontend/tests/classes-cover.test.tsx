@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 
 import { ClassesPage } from "../src/pages/tutor/classes";
 import type { ClassItem } from "../src/services/class-service";
 import * as classService from "../src/services/class-service";
 import * as storageService from "../src/services/storage-service";
+
+function renderClassesPage() {
+  return render(<MemoryRouter><ClassesPage /></MemoryRouter>);
+}
 
 vi.mock("../src/services/class-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/services/class-service")>()),
@@ -58,7 +63,7 @@ describe("ClassesPage cover image", () => {
       { ...BASE_CLASS, id: "cls-2", name: "Math 1-on-1", coverImagePath: "tutor-1/custom.webp" },
     ]);
 
-    const { container } = render(<ClassesPage />);
+    const { container } = renderClassesPage();
     expect(await screen.findByText("IELTS Speaking Group A")).toBeTruthy();
 
     const imgs = container.querySelectorAll<HTMLImageElement>(".class-card__cover-img");
@@ -84,7 +89,7 @@ describe("ClassesPage cover image", () => {
       coverImagePath: "tutor-1/uploaded.webp",
     });
 
-    render(<ClassesPage />);
+    renderClassesPage();
     await screen.findByText("IELTS Speaking Group A");
 
     const user = userEvent.setup();
@@ -124,11 +129,12 @@ describe("ClassesPage cover image", () => {
     ]);
     vi.mocked(classService.updateClass).mockResolvedValue({ ...BASE_CLASS, coverImagePath: null });
 
-    render(<ClassesPage />);
-    const cardTitle = await screen.findByText("IELTS Speaking Group A");
+    renderClassesPage();
+    await screen.findByRole("link", { name: "IELTS Speaking Group A" });
 
     const user = userEvent.setup();
-    await user.click(cardTitle);
+    await user.click(screen.getByRole("button", { name: "Actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
 
     const preview = screen.getByAltText("Cover preview") as HTMLImageElement;
     expect(preview.getAttribute("src")).toBe("https://cdn.example.test/class-covers/tutor-1/existing.png");
@@ -155,7 +161,7 @@ describe("ClassesPage cover image", () => {
         publicUrl: "https://cdn.example.test/class-covers/tutor-1/ok.png",
       });
 
-    render(<ClassesPage />);
+    renderClassesPage();
     await screen.findByText("IELTS Speaking Group A");
 
     const user = userEvent.setup();
@@ -184,7 +190,7 @@ describe("ClassesPage cover image", () => {
       },
     ]);
 
-    render(<ClassesPage />);
+    renderClassesPage();
     expect(await screen.findByText("Advanced CS")).toBeTruthy();
     expect(screen.getByText("0 / 1")).toBeTruthy();
     expect(screen.getByText("/ hour")).toBeTruthy();
@@ -198,7 +204,7 @@ describe("ClassesPage cover image", () => {
     ]);
     vi.mocked(classService.updateClass).mockResolvedValue({ ...BASE_CLASS, id: "cls-old", status: "DRAFT" });
 
-    render(<ClassesPage />);
+    renderClassesPage();
     await screen.findByText("Retired Class");
 
     const user = userEvent.setup();

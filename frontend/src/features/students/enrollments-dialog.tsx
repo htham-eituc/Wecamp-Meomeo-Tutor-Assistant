@@ -11,9 +11,6 @@ import {
   type Enrollment,
   type EnrollmentInput,
 } from "./enrollment-service";
-import { invitationClassNames } from "./invitation-classes";
-import { getInviteSummary, type InviteState } from "./invitation-service";
-import { InviteDialog } from "./invite-dialog";
 import type { Student } from "./student-service";
 import { validateEnrollment, type EnrollmentErrors } from "./validate-enrollment";
 
@@ -32,16 +29,6 @@ function statusOf(enrollment: Enrollment, today: string): StatusName {
   if (enrollment.startsOn > today) return "upcoming";
   return "active";
 }
-
-const INVITE_BADGES: Record<
-  InviteState,
-  { label: string; tone: "neutral" | "accent" | "success" | "warning" } | null
-> = {
-  none: null,
-  pending: { label: "Invite sent", tone: "accent" },
-  expired: { label: "Invite expired", tone: "warning" },
-  "correction-requested": { label: "Correction requested", tone: "warning" },
-};
 
 type EnrollmentsDialogProps = {
   student: Student;
@@ -71,10 +58,6 @@ export function EnrollmentsDialog({ student, onClose, initialAction, onSaved }: 
   const [errors, setErrors] = useState<EnrollmentErrors>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const [inviting, setInviting] = useState(false);
-  const [linked, setLinked] = useState(false);
-  const [inviteState, setInviteState] = useState<InviteState>("none");
-  const [correctionNote, setCorrectionNote] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([initialAction ? Promise.resolve([]) : listClassOptions(), listEnrollments(student.id)])
@@ -85,18 +68,6 @@ export function EnrollmentsDialog({ student, onClose, initialAction, onSaved }: 
       })
       .catch(() => setStatus("error"));
   }, [student.id, initialAction]);
-
-  // Reload when the invite window closes, so the badges show what the tutor just did.
-  useEffect(() => {
-    if (inviting || initialAction) return;
-    getInviteSummary(student.id)
-      .then((summary) => {
-        setLinked(summary.linked);
-        setInviteState(summary.state);
-        setCorrectionNote(summary.correctionNote);
-      })
-      .catch(() => undefined);
-  }, [student.id, inviting, initialAction]);
 
   function open(next: View) {
     setView(next);
@@ -143,21 +114,6 @@ export function EnrollmentsDialog({ student, onClose, initialAction, onSaved }: 
   // An enrollment keeps its class name even when the class is no longer open for new students.
   const className = (id: string) =>
     enrollments.find((e) => e.classId === id)?.className ?? classes.find((c) => c.id === id)?.name ?? "Unknown class";
-
-  // The invite links the student to every class they are still in, not just one.
-  const inviteClassNames = invitationClassNames(enrollments);
-  const inviteBadge = INVITE_BADGES[inviteState];
-
-  if (inviting) {
-    return (
-      <InviteDialog
-        student={student}
-        classNames={inviteClassNames}
-        onBack={() => setInviting(false)}
-        onClose={onClose}
-      />
-    );
-  }
 
   const titles = {
     list: `${student.fullName}'s classes`,
@@ -225,30 +181,7 @@ export function EnrollmentsDialog({ student, onClose, initialAction, onSaved }: 
 
         {status === "ready" && view.kind === "list" && (
           <>
-            {!linked && correctionNote && (
-              <Banner tone="warning" title={`${student.fullName} asked for a correction`}>
-                “{correctionNote}” Fix the details, then resend the invite.
-              </Banner>
-            )}
             {enrollments.length === 0 && <p>Not enrolled in any class yet.</p>}
-            {enrollments.length > 0 && (linked || inviteBadge || inviteClassNames.length > 0) && (
-              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-2)" }}>
-                {linked ? (
-                  <Badge tone="success" icon="check">
-                    Account linked to all classes
-                  </Badge>
-                ) : (
-                  <>
-                    {inviteBadge && <Badge tone={inviteBadge.tone}>{inviteBadge.label}</Badge>}
-                    {inviteClassNames.length > 0 && student.status === "ACTIVE" && (
-                      <Button variant="secondary" size="sm" onClick={() => setInviting(true)}>
-                        {inviteBadge ? "Resend invite" : "Invite to all classes"}
-                      </Button>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
             {enrollments.map((enrollment) => {
               const enrollmentStatus = statusOf(enrollment, today);
               return (
