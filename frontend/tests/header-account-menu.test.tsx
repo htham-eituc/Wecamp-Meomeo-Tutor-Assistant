@@ -86,6 +86,27 @@ it("does not show a standalone Sign out button", () => {
   expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
 });
 
+it("can be driven from the keyboard alone", async () => {
+  const user = userEvent.setup();
+  renderHeader();
+  const trigger = screen.getByRole("button", { name: /Account menu/ });
+
+  await user.click(trigger);
+  // Opening lands on the first entry, so no extra key press is needed.
+  expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Manage profile" }));
+
+  await user.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Settings / Privacy" }));
+  await user.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Sign out" }));
+
+  // Escape must come back to the picture, not strand focus at the top of the page.
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("menuitem")).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+});
+
 it("no longer offers Settings in the sidebar", () => {
   render(
     <MemoryRouter>
