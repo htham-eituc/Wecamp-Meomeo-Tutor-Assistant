@@ -43,6 +43,10 @@ export function formatDMY(date: Date): string {
   return `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}/${date.getFullYear()}`;
 }
 
+export function formatDateTime(date: Date): string {
+  return `${formatDMY(date)}, ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
 export function monthLabel(date: Date, lang: Lang): string {
   return new Intl.DateTimeFormat(lang === "vi" ? "vi-VN" : "en-GB", {
     month: "long",

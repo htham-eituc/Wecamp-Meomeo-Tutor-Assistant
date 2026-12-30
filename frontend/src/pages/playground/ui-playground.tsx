@@ -48,7 +48,7 @@ const STUDENTS: StudentRow[] = [
 ];
 
 const STATUSES: StatusName[] = [
-  "scheduled", "present", "absent", "makeup", "paid", "partial",
+  "scheduled", "present", "absent", "no-show", "makeup", "paid", "partial",
   "unpaid", "cancelled", "pending", "approved", "declined", "inactive",
 ];
 

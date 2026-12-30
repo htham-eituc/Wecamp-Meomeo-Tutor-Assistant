@@ -1,3 +1,6 @@
+import { ApiError, type BlockingLesson } from "../../services/api";
+import { ArchiveBlockedDialog } from "../../features/students/archive-blocked-dialog";
+import { fuzzySearch } from "@wecamp/search";
 import { useCallback, useEffect, useState } from "react";
 
 import { EmptyState } from "../../components/common/empty-state";
@@ -9,6 +12,7 @@ import {
   Button,
   Dialog,
   Pagination,
+  Select,
   Table,
   TextField,
   ToastRegion,
@@ -18,7 +22,7 @@ import {
 import { EnrollmentsDialog } from "../../features/students/enrollments-dialog";
 import { StudentFormDialog } from "../../features/students/student-form-dialog";
 import { useNarrowScreen } from "../../hooks/use-narrow-screen";
-import { compareByGivenName, normalizeText, phoneDigits } from "../../features/students/validate-student";
+import { compareByGivenName } from "../../features/students/validate-student";
 import {
   createStudent,
   deleteStudent,
@@ -28,17 +32,6 @@ import {
   type Student,
   type StudentInput,
 } from "../../features/students/student-service";
-
-function matches(student: Student, query: string): boolean {
-  const fields = [student.fullName, student.phone, student.parentName, student.parentPhone];
-  const needle = normalizeText(query.trim());
-  // A number typed with or without spaces finds the same student.
-  const digits = phoneDigits(query);
-  return fields.some(
-    (field) =>
-      field && (normalizeText(field).includes(needle) || (digits.length > 0 && phoneDigits(field).includes(digits))),
-  );
-}
 
 const PAGE_SIZE = 20;
 
@@ -106,12 +99,13 @@ const narrowColumns: TableColumn<Student>[] = [
   },
 ];
 
-export function StudentsPage() {
+export function StudentsPage({ initialStudentId }: { initialStudentId?: string } = {}) {
   const narrow = useNarrowScreen();
   const [students, setStudents] = useState<Student[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+  const [sortSearch, setSortSearch] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("fullName");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   // null: dialog closed. "new": adding. A Student: editing that student.
@@ -122,7 +116,7 @@ export function StudentsPage() {
     (id: string | number) => setToasts((current) => current.filter((t) => t.id !== id)),
     [],
   );
-  const [showArchived, setShowArchived] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("ACTIVE");
   const [deleting, setDeleting] = useState<Student | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -131,10 +125,16 @@ export function StudentsPage() {
     listStudents()
       .then((data) => {
         setStudents(data);
+        if (initialStudentId) {
+          const student = data.find(s => s.id === initialStudentId);
+          if (!student) setActionError("This student record is no longer available.");
+          else if (new URLSearchParams(window.location.search).has("classId")) setEnrolling(student);
+          else setEditing(student);
+        }
         setStatus("ready");
       })
       .catch(() => setStatus("error"));
-  }, []);
+  }, [initialStudentId]);
 
   // The tutor may have sent a new invite there, which settles a correction request.
   function closeEnrollments() {
@@ -157,7 +157,14 @@ export function StudentsPage() {
     setEditing(null);
   }
 
+  const [protectedLesson, setProtectedLesson] = useState<BlockingLesson>();
+  const [savingStatus, setSavingStatus] = useState<string>();
+  const [blocked, setBlocked] = useState<{ student: Student; lessons: BlockingLesson[] }>();
+
   async function toggleArchived(student: Student) {
+    if (savingStatus) return;
+    setSavingStatus(student.id);
+    setProtectedLesson(undefined);
     setActionError("");
     try {
       const updated = await setStudentStatus(student.id, student.status === "ACTIVE" ? "ARCHIVED" : "ACTIVE");
@@ -167,7 +174,13 @@ export function StudentsPage() {
         { id: Date.now(), tone: "success", title: updated.status === "ARCHIVED" ? "Student archived" : "Student restored" },
       ]);
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "Could not update the student.");
+      if (error instanceof ApiError && (error.code === "BOOKING_CONFLICT" || error.code === "PRIVATE_LESSON_CONFLICT")) {
+        setProtectedLesson(error.lessons?.[0]);
+        setActionError(error.message);
+      } else if (error instanceof ApiError && error.lessons?.length) setBlocked({ student, lessons: error.lessons });
+      else setActionError(error instanceof Error ? error.message : "Could not update the student.");
+    } finally {
+      setSavingStatus(undefined);
     }
   }
 
@@ -184,17 +197,20 @@ export function StudentsPage() {
     }
   }
 
-  const visible = students
-    .filter((student) => showArchived || student.status === "ACTIVE")
-    .filter((student) => matches(student, query))
-    .sort((a, b) => compareStudents(a, b, sortKey, sortDir));
+  const rankByMatch = Boolean(query.trim()) && !sortSearch;
+  const visible = fuzzySearch(
+    students.filter(student => !statusFilter || student.status === statusFilter),
+    query, student => [student.fullName, student.parentName], student => [student.phone, student.parentPhone],
+  );
+  if (!rankByMatch) visible.sort((a, b) => compareStudents(a, b, sortKey, sortDir));
 
   const corrections = students.filter(needsCorrection).sort(compareByGivenName);
 
   // Clicking the sorted column flips the order; another column starts ascending.
   function handleSort(key: string) {
     const next = key as SortKey;
-    if (next === sortKey) setSortDir(sortDir === "asc" ? "desc" : "asc");
+    setSortSearch(true);
+    if (!rankByMatch && next === sortKey) setSortDir(sortDir === "asc" ? "desc" : "asc");
     else {
       setSortKey(next);
       setSortDir("asc");
@@ -267,31 +283,39 @@ export function StudentsPage() {
               </ul>
             </Banner>
           )}
-          <TextField
-            type="search"
-            icon="search"
-            aria-label="Search students"
-            placeholder="Search by name or phone"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setPage(1);
-            }}
-          />
-          <label style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
-            <input
-              type="checkbox"
-              checked={showArchived}
+          <div className="student-filters">
+            <TextField
+              type="search"
+              icon="search"
+              label="Search students"
+              className="student-filters__search"
+              placeholder="Search by name or phone"
+              value={query}
               onChange={(event) => {
-                setShowArchived(event.target.checked);
+                setQuery(event.target.value);
+                setSortSearch(false);
                 setPage(1);
               }}
             />
-            Show archived students
-          </label>
+            <Select label="Student status" value={statusFilter}
+              onChange={e => { setStatusFilter(e.target.value); setPage(1); }} options={[
+                { value: "ACTIVE", label: "Active" },
+                { value: "ARCHIVED", label: "Archived" },
+                { value: "", label: "All statuses" },
+              ]} />
+            <Button variant="secondary" onClick={() => {
+              setStatusFilter("ACTIVE"); setPage(1);
+            }}>Reset filters</Button>
+          </div>
           {actionError && (
             <Banner tone="danger" title="Could not update the student">
               {actionError}
+              {protectedLesson && <p>
+                <a href={"/tutor/calendar?" + new URLSearchParams({
+                  lessonId: protectedLesson.lessonId,
+                  calendarDate: new Date(Date.parse(protectedLesson.startsAt) + 7 * 3600000).toISOString().slice(0, 10),
+                })}>Review {protectedLesson.className} in Calendar</a>
+              </p>}
             </Banner>
           )}
           <Table<Student>
@@ -299,17 +323,17 @@ export function StudentsPage() {
             rowKey="id"
             columns={narrow ? narrowColumns : columns}
             rows={pageRows}
-            sortKey={sortKey}
+            sortKey={rankByMatch ? undefined : sortKey}
             sortDir={sortDir}
             onSort={handleSort}
-            empty={`No students match "${query.trim()}".`}
+            empty="No students match your search and filters."
             rowActions={(student) => (
               <span style={{ display: "inline-flex", gap: "var(--space-2)" }}>
                 <Button variant="secondary" size="sm" onClick={() => setEnrolling(student)}>
                   Classes
                 </Button>
-                <Button variant="secondary" size="sm" onClick={() => toggleArchived(student)}>
-                  {student.status === "ACTIVE" ? "Archive" : "Restore"}
+                <Button variant="secondary" size="sm" aria-disabled={!!savingStatus} aria-busy={savingStatus === student.id} onClick={() => toggleArchived(student)}>
+                  {savingStatus === student.id ? "Saving…" : student.status === "ACTIVE" ? "Archive" : "Restore"}
                 </Button>
                 {student.status === "ARCHIVED" && (
                   <Button
@@ -348,6 +372,8 @@ export function StudentsPage() {
           onClose={() => setEditing(null)}
         />
       )}
+
+      {blocked && <ArchiveBlockedDialog {...blocked} onClose={() => setBlocked(undefined)} />}
 
       {deleting && (
         <Dialog

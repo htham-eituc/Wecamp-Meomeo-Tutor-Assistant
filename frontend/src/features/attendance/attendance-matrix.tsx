@@ -19,6 +19,7 @@ const dayLabel = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "nume
 type Props = {
   classes: ClassOption[];
   lessons: Lesson[];
+  loading: boolean;
   now: Date;
   today: string;
   date: string;
@@ -65,6 +66,7 @@ function navigateCells(event: KeyboardEvent<HTMLTableElement>) {
 export function AttendanceMatrix({
   classes,
   lessons,
+  loading,
   now,
   today,
   date,
@@ -79,7 +81,7 @@ export function AttendanceMatrix({
   useLayoutEffect(() => {
     target.current?.focus();
     target.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [restore]);
+  }, [restore, loading]);
   const selected = classes.find((c) => c.id === classId);
   if (!selected) return <EmptyState title="No classes available" />;
   function open(lessonId: string, studentId = "") {
@@ -126,7 +128,7 @@ export function AttendanceMatrix({
           </Button>
         </div>
       </div>
-      {!columns.length ? (
+      {loading ? <p role="status">Loading attendance…</p> : !columns.length ? (
         <EmptyState title={"No lessons this " + view} body={selected.name + " · " + range.label} />
       ) : (
         <>
@@ -156,7 +158,7 @@ export function AttendanceMatrix({
                     const action =
                       blocked || !l.roster.length || l.status === "Completed"
                         ? "View"
-                        : marked || l.revision
+                        : marked
                           ? "Continue"
                           : "Mark";
                     return (

@@ -5,7 +5,9 @@
   "description": "Wecamp Meomeo Tutor Assistant project",
   "workspaces": [
     "frontend",
-    "backend"
+    "backend",
+    "shared/search",
+    "shared/messaging"
   ],
   "scripts": {
     "dev": "concurrently \"npm run dev -w frontend\" \"npm run dev -w backend\"",

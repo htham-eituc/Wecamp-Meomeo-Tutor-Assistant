@@ -10,11 +10,12 @@ type MiniMonthProps = {
   today?: string;
   lang?: Lang;
   monthOnly?: boolean;
+  selectMonth?: boolean;
   fluid?: boolean;
   onPick: (iso: string) => void;
 };
 
-export function MiniMonth({ view, onView, value, min, max, today = toISO(new Date()), lang = "en", monthOnly, fluid, onPick }: MiniMonthProps) {
+export function MiniMonth({ view, onView, value, min, max, today = toISO(new Date()), lang = "en", monthOnly, selectMonth, fluid, onPick }: MiniMonthProps) {
   const first = new Date(view.getFullYear(), view.getMonth(), 1);
   const gridStart = mondayOf(first);
   const cells = Array.from({ length: 42 }, (_, index) => addDays(gridStart, index));
@@ -42,7 +43,13 @@ export function MiniMonth({ view, onView, value, min, max, today = toISO(new Dat
           onClick={() => onView(new Date(first.getFullYear(), first.getMonth() + 1, 1))}
         />}
       </div>
-      <div className="pw-mini__grid" role="grid">
+      {selectMonth ? (
+        <div className="pw-mini__month-actions">
+          <Button size="sm" variant="ghost" iconOnly icon="chevron-left" aria-label="Previous year" onClick={() => onView?.(new Date(first.getFullYear() - 1, first.getMonth(), 1))} />
+          <Button size="sm" data-month-confirm onClick={() => onPick(toISO(first))}>Select month</Button>
+          <Button size="sm" variant="ghost" iconOnly icon="chevron-right" aria-label="Next year" onClick={() => onView?.(new Date(first.getFullYear() + 1, first.getMonth(), 1))} />
+        </div>
+      ) : <div className="pw-mini__grid" role="grid">
         {WEEKDAYS[lang].map((weekday) => (
           <div key={weekday} className="pw-mini__wd" role="columnheader">
             {weekday}
@@ -70,7 +77,7 @@ export function MiniMonth({ view, onView, value, min, max, today = toISO(new Dat
             </button>
           );
         })}
-      </div>
+      </div>}
     </div>
   );
 }

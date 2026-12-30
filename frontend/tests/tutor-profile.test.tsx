@@ -1,0 +1,50 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { TutorProfileButton } from '../src/features/profile/tutor-profile-button';
+import { InfoPanel } from '../src/features/messaging/info-panel';
+import { Dialog } from '../src/components/ui';
+import { authedRequest } from '../src/services/authed';
+import type { Conversation } from '../src/features/messaging/types';
+import type { MessagingService } from '../src/features/messaging/messaging-service';
+vi.mock('../src/services/authed', () => ({ authedRequest: vi.fn() }));
+vi.mock('../src/services/storage-service', () => ({ getImageSources: (_bucket: string, path: string) => ({ src: `/photos/${path}`, srcSet: `/photos/small/${path} 100w, /photos/large/${path} 200w` }) }));
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+const profile = { id: 'tutor', fullName: 'Teacher Lan', avatarPath: 'lan.webp', bio: '<script>safe text</script>', credentialSummary: 'Ten years teaching mathematics' };
+it('opens a read-only tutor profile with responsive avatar variants and safe text', async () => {
+  vi.mocked(authedRequest).mockResolvedValue(profile);
+  const view = render(<TutorProfileButton tutorId="tutor" name="Teacher Lan" avatarPath="lan.webp" />);
+  expect(authedRequest).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'View tutor profile of Teacher Lan' }));
+  const bio = await screen.findByText('<script>safe text</script>');
+  expect(bio.querySelector('script')).toBeNull();
+  expect(screen.getByText(profile.credentialSummary)).toBeTruthy();
+  const image = view.container.querySelector('.pw-avatar--xl img');
+  expect(image?.getAttribute('srcset')).toContain('200w'); expect(image?.getAttribute('sizes')).toBe('96px');
+  expect(authedRequest).toHaveBeenCalledWith('/api/student/tutors/tutor', { signal: expect.any(AbortSignal) });
+});
+it('shows retry on failure and helpful empty-profile placeholders', async () => {
+  vi.mocked(authedRequest).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce({ ...profile, bio: null, credentialSummary: null });
+  render(<TutorProfileButton tutorId="tutor" name="Teacher Lan" />);
+  fireEvent.click(screen.getByRole('button', { name: 'View tutor profile of Teacher Lan' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('This tutor has not added a bio yet.')).toBeTruthy();
+  expect(screen.getByText('No qualifications or experience added yet.')).toBeTruthy();
+});
+it('makes tutor profiles accessible from the student chat info panel', async () => {
+  vi.mocked(authedRequest).mockResolvedValue(profile);
+  const conversation: Conversation = { id: 'c', kind: 'DIRECT', classId: null, name: 'Teacher Lan', members: [{ id: 'tutor', name: 'Teacher Lan', role: 'TUTOR', avatarPath: 'lan.webp' }], lastMessagePreview: '', lastMessageAt: null, lastReadAt: null, unreadCount: 0 };
+  render(<MemoryRouter><InfoPanel service={{ listMediaForConversation: async () => [] } as unknown as MessagingService} conversation={conversation} currentUser={{ id: 'student', name: 'Student', role: 'STUDENT' }} onChanged={() => {}} onLeft={() => {}} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'View tutor profile of Teacher Lan' }));
+  expect(await screen.findByText(profile.credentialSummary)).toBeTruthy();
+});
+it('closing a profile over a class dialog leaves the class dialog open', async () => {
+  vi.mocked(authedRequest).mockResolvedValue(profile);
+  const closeClass = vi.fn();
+  render(<Dialog open title="Class info" onClose={closeClass}><TutorProfileButton tutorId="tutor" name="Teacher Lan" /></Dialog>);
+  fireEvent.click(screen.getByRole('button', { name: 'View tutor profile of Teacher Lan' }));
+  await screen.findByText(profile.credentialSummary);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tutor profile' })).toBeNull());
+  expect(closeClass).not.toHaveBeenCalled(); expect(screen.getByRole('dialog', { name: 'Class info' })).toBeTruthy();
+});

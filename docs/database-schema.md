@@ -143,7 +143,7 @@ Application profile whose id equals auth.users.id.
 | id | UUID | PK, FK to auth.users.id |
 | full_name | varchar(100) | required |
 | role | user_role | required |
-| avatar_path | text | nullable private Storage path |
+| avatar_path | text | nullable object path in the public `avatars` bucket |
 | bio | text | nullable Tutor profile text |
 | credential_summary | text | nullable Tutor profile text |
 | time_zone | varchar(64) | required IANA zone; default Asia/Ho_Chi_Minh |
@@ -309,7 +309,8 @@ Participant, attendance, billability and frozen session price for one Enrollment
 | billability_override | boolean | nullable; null uses policy default, true/false is Tutor exception |
 | unit_rate_snapshot | bigint | nullable for non-session fee policy; otherwise immutable and >= 0 |
 | make_up_for_participant_id | UUID | nullable self FK |
-| note | text | nullable |
+| note | text | nullable tutor text, visible to the authorized SELF student only when note_updated_at is set and the enrollment is eligible |
+| note_updated_at | timestamptz(6) | nullable server time of the last meaningful feedback change, no default or historical backfill |
 | created_at, updated_at | timestamptz | required |
 
 UNIQUE(lesson_session_id, enrollment_id) prevents duplicate roster entries. A Flexible Private slot session has exactly one participant.
@@ -455,6 +456,8 @@ Private image upload metadata. It is required because UC21 uploads before Send.
 | created_at, attached_at, deleted_at | timestamptz | created required; others nullable |
 
 Only uploader sees UPLOADING, READY or FAILED attachment state. A retry changes FAILED to UPLOADING and then READY. Send verifies owner, conversation and READY state, then attaches it to exactly one Message. ATTACHED assets are visible only through authorized conversation access.
+
+The private `chat-images` bucket accepts JPEG, PNG, and WebP, up to 5 MiB per image. The chat upload flow must also validate the image content.
 
 ### P2 notifications
 

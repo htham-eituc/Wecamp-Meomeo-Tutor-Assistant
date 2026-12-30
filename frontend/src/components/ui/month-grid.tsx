@@ -14,6 +14,7 @@ import { Icon, type IconName } from "./icon";
 const CHIP_ICON: Record<SessionStatus, IconName | null> = {
   present: "check",
   absent: "x",
+  "no-show": "minus",
   makeup: "repeat",
   pending: "clock",
   cancelled: "x",

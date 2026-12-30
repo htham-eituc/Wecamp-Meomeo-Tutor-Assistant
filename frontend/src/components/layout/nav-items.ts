@@ -19,5 +19,6 @@ export const tutorNavItems: NavItem[] = [
 export const studentNavItems: NavItem[] = [
   { label: "Classes", to: "/student/classes", icon: "book" },
   { label: "Schedule", to: "/student/schedule", icon: "calendar" },
-  { label: "Balance", to: "/student/balance", icon: "wallet" },
+  { label: "My Tuition", to: "/student/balance", icon: "wallet" },
+  { label: "Messages", to: "/student/messages", icon: "message" },
 ];

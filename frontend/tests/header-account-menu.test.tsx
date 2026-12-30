@@ -81,13 +81,9 @@ it("signs out from the menu and reports a failure", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe("Network is down.");
 });
 
-it("keeps a visible Sign out beside the menu", async () => {
+it("does not show a standalone Sign out button", () => {
   renderHeader();
-  // Outside the menu, so it is reachable without opening anything.
-  const button = screen.getByRole("button", { name: "Sign out" });
-  expect(button.closest(".pw-menu")).toBeNull();
-  await userEvent.setup().click(button);
-  expect(signOut).toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
 });
 
 it("no longer offers Settings in the sidebar", () => {

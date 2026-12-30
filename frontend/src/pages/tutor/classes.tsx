@@ -1,3 +1,4 @@
+import { fuzzySearch } from "@wecamp/search";
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 
 import defaultCover from "../../assets/class-cover-default.webp";
@@ -6,6 +7,7 @@ import { PageHeader } from "../../components/common/page-header";
 import { Badge, type BadgeTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
+import { ClassChatLink } from "../../features/messaging/class-chat-link";
 import { ConfirmDialog, Dialog } from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
 import { Menu } from "../../components/ui/menu";
@@ -141,7 +143,8 @@ function buildScheduleInput(form: FormState): ClassScheduleInput {
   return { ...base, weekdays, ...(form.scheduleEnding === "date" ? { until: form.scheduleUntil } : { count: Number(form.scheduleCount) }) };
 }
 
-export function ClassesPage() {
+export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}) {
+  const [focusedId, setFocusedId] = useState(initialClassId);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -204,17 +207,12 @@ export function ClassesPage() {
   }
 
   const filtered = useMemo(() => {
-    let result = classes;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      result = result.filter(
-        (c) => c.name.toLowerCase().includes(q) || (c.subject && c.subject.toLowerCase().includes(q)),
-      );
-    }
+    if (focusedId) return classes.filter(c => c.id === focusedId);
+    let result = fuzzySearch(classes, search, c => [c.name, c.subject]);
     if (filterStatus) result = result.filter((c) => c.status === filterStatus);
     if (filterType) result = result.filter((c) => c.classType === filterType);
     return result;
-  }, [classes, search, filterStatus, filterType]);
+  }, [classes, search, filterStatus, filterType, focusedId]);
 
   function openCreate() {
     setForm({ ...INITIAL_FORM, ...scheduleDefaults() });
@@ -461,7 +459,10 @@ export function ClassesPage() {
         </Card>
       )}
 
-      {!loading && classes.length > 0 && (
+      {!loading && focusedId && (
+        <Button variant="secondary" onClick={() => setFocusedId(undefined)}>Show all classes</Button>
+      )}
+      {!loading && !focusedId && classes.length > 0 && (
         <div className="classes-toolbar">
           <TextField
             label=""
@@ -521,6 +522,7 @@ export function ClassesPage() {
                   <div className="class-card__status">
                     <Badge tone={badge.tone}>{badge.label}</Badge>
                   </div>
+                  <div className="class-card__chat"><ClassChatLink classId={cls.id} iconOnly /></div>
                 </div>
                 <div className="class-card__header">
                   <span className="class-card__type-tag">{CLASS_TYPE_LABELS[cls.classType]}</span>

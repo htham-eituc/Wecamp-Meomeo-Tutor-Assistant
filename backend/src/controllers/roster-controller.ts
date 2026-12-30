@@ -1,3 +1,4 @@
+import { globalSearch, searchQuery } from "../services/search-service.js";
 import type { Request, RequestHandler, Response } from "express";
 import { StudentStatus } from "../generated/prisma/client.js";
 import { ServiceError } from "../services/service-error.js";
@@ -10,7 +11,7 @@ import { createStudent, deleteStudent, getStudent, listStudents, updateStudent }
 function fail(res: Response, error: unknown) {
   if (error instanceof ServiceError) {
     return res.status(error.status).json({
-      error: { code: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}) },
+      error: { lessons: error.lessons, code: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}) },
     });
   }
   console.error("Unexpected roster error:", error);
@@ -34,12 +35,18 @@ const body = (req: Request): Record<string, unknown> =>
   req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
 const param = (req: Request, name: string) => String(req.params[name]);
 
+export const handleSearch = handle(async (req, res) => {
+  res.json(await globalSearch(tutorId(res), req.query.q, req.query.studentId));
+});
+
 export const handleListStudents = handle(async (req, res) => {
   const status = req.query.status;
   if (status !== undefined && status !== StudentStatus.ACTIVE && status !== StudentStatus.ARCHIVED) {
     throw new ServiceError(400, "VALIDATION_ERROR", "Status must be ACTIVE or ARCHIVED.");
   }
-  res.status(200).json({ items: await listStudents(tutorId(res), status as StudentStatus | undefined) });
+  const search = req.query.search;
+  const query = search === undefined || (typeof search === "string" && !search.trim()) ? "" : searchQuery(search);
+  res.status(200).json({ items: await listStudents(tutorId(res), status as StudentStatus | undefined, query) });
 });
 export const handleGetStudent = handle(async (req, res) => {
   res.status(200).json(await getStudent(tutorId(res), param(req, "id")));

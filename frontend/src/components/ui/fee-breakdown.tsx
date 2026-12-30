@@ -56,7 +56,7 @@ export function FeeBreakdown({ student, month, rows, paid = 0, className }: FeeB
                     <span className="pw-table__session">
                       {row.label}
                       {row.kind === "makeup" && (
-                        <Badge tone="accent" icon="repeat">Make-up</Badge>
+                        <Badge tone="makeup" icon="repeat">Make-up</Badge>
                       )}
                       {row.kind === "absent" && (
                         <Badge tone="neutral" icon="x">Absent, not charged</Badge>

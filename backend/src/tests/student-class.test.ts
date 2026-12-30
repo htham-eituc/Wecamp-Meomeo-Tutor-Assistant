@@ -26,5 +26,5 @@ test("flexible private classes are booked from open slots", () => {
 });
 
 test("a class without a schedule says so", () => {
-  assert.equal(summarizeSchedule(ClassType.COURSE, []), "Schedule to be announced");
+  assert.equal(summarizeSchedule(ClassType.COURSE, []), "No fixed weekly schedule");
 });

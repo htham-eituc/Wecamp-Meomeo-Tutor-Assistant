@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 
 import { cx } from "../../lib/cx";
 import {
@@ -60,6 +60,16 @@ function layoutDay(
   return output;
 }
 
+/** The current time, refreshed every minute. */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
+}
+
 type WeekGridProps = {
   /** Any date in the week to show (yyyy-mm-dd). Defaults to this week. */
   weekStart?: string;
@@ -91,6 +101,10 @@ export function WeekGrid({
   className,
   "aria-label": ariaLabel = "Week schedule",
 }: WeekGridProps) {
+  const now = useNow();
+  const nowIso = toISO(now);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const showNow = nowMinutes >= startHour * 60 && nowMinutes < endHour * 60;
   const start = mondayOf(weekStart ? parseISO(weekStart) : new Date());
   const days = [0, 1, 2, 3, 4, 5, 6].map((offset) => addDays(start, offset));
   const hours: number[] = [];
@@ -151,6 +165,13 @@ export function WeekGrid({
                       : undefined
                   }
                 >
+                  {showNow && iso === nowIso && (
+                    <div
+                      className="pw-week__now"
+                      style={{ top: ((nowMinutes - startHour * 60) * hourHeight) / 60 }}
+                      aria-hidden="true"
+                    />
+                  )}
                   {laidOut.map((item) => {
                     const duration = item.end - item.start;
                     const top = ((item.start - startHour * 60) * hourHeight) / 60;

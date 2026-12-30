@@ -53,6 +53,9 @@ export function Dialog({
     else panel?.focus();
 
     function handleKeyDown(event: KeyboardEvent) {
+      // Only the foremost modal handles Escape/Tab when a profile opens over class info.
+      const modals = document.querySelectorAll('[aria-modal="true"]');
+      if (modals.length && modals[modals.length - 1] !== panel) return;
       if (event.key === "Escape") {
         event.stopPropagation();
         onCloseRef.current?.();

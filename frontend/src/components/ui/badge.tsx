@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { cx } from "../../lib/cx";
 import { Icon, type IconName } from "./icon";
 
-export type BadgeTone = "neutral" | "accent" | "success" | "warning" | "danger";
+export type BadgeTone = "neutral" | "accent" | "success" | "warning" | "danger" | "makeup";
 
 type BadgeProps = {
   tone?: BadgeTone;

@@ -36,10 +36,11 @@ export function isPrivateLesson(lesson: Lesson) {
 }
 export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export type Lesson = CalendarSession & {
+  bookedSlot?: boolean;
   classId: string;
   classType?: ClassType;
   students?: string[];
-  participants?: { id: string; studentName: string; avatarPath?: string | null }[];
+  participants?: { id: string; studentName: string; attendanceStatus?: string; avatarPath?: string | null }[];
   availability?: boolean;
   readOnly?: boolean;
   originalDate?: string;

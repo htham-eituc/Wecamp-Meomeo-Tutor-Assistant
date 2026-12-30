@@ -9,7 +9,7 @@
   --line-strong: #8c7b74; /* Borders of inputs, selects, outlined buttons and checkboxes (3:1 or better on `paper` and `surface`). */
   --accent: #c7b6f7; /* The one brand hue (lavender). Fills: button hover, selected nav item, today column, selected session, focus-adjacent highlights. Text on it: `on-accent`. */
   --accent-strong: #5b3cc4; /* Accent as text or a thin mark: links, selected tab label, focus ring, chart line. Reads on `paper`, `surface`, `accent-soft` in both themes. */
-  --accent-soft: #efeafd; /* Quiet accent wash: selected row, hovered card, info callout, make-up session background. Text on it: `ink`, `accent-strong`. */
+  --accent-soft: #efeafd; /* Quiet accent wash: selected row, hovered card, info callout. Text on it: `ink`, `accent-strong`. */
   --on-accent: #2a1b18; /* Text and icons placed on an `accent` or `pop-*` fill. Stays dark in both themes. */
   --scrim: #2a1b1880; /* Backdrop behind dialogs and drawers. Content on it is always inside a `surface` panel. */
   --focus-ring: var(--accent-strong); /* Keyboard focus ring, 2px solid with 2px offset, on every interactive element. Meets 3:1 on `paper`, `surface` and `surface-sunken` in both themes. */
@@ -19,6 +19,8 @@
   --warning-soft: #fff0c2; /* Background of a warning badge or banner. */
   --danger: #b3261e; /* Status text and icon for Absent, Unpaid, Overdue and destructive actions. Always with a word or icon. On `danger-soft` and `surface`. */
   --danger-soft: #fde8e6; /* Background of a danger badge or banner. */
+  --makeup: #14588f; /* Text, icon and border of a make-up session. Blue, so it stands apart from the lavender today column. On `makeup-soft` and `surface`. */
+  --makeup-soft: #d5e9fb; /* Background of a make-up session or badge. */
   --pop-pink: #ffb3d1; /* Expressive fill for the landing page, onboarding and empty-state art only. Never in app chrome or data. Text on it: `on-accent`. */
   --pop-peach: #f9cfc0; /* Expressive fill for the landing page and empty-state art, the logo backdrop. Text on it: `on-accent`. */
   --pop-yellow: #ffe46b; /* Expressive fill for the landing page and empty-state art, stickers and highlights. Text on it: `on-accent`. */
@@ -48,6 +50,8 @@
   --warning-soft: #3a2c0c;
   --danger: #ff9a92;
   --danger-soft: #431b18;
+  --makeup: #8fc7f5;
+  --makeup-soft: #123450;
   --pop-pink: #ffb3d1;
   --pop-peach: #f9cfc0;
   --pop-yellow: #ffe46b;

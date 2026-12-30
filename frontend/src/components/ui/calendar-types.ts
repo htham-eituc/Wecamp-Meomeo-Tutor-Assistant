@@ -3,6 +3,7 @@ export type SessionStatus =
   | "completed"
   | "present"
   | "absent"
+  | "no-show"
   | "makeup"
   | "cancelled"
   | "pending";

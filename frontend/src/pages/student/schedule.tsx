@@ -1,6 +1,8 @@
+import { isSavedLesson } from "../../services/lesson-note-service";
+import { TutorFeedback } from "../../features/lesson-notes/tutor-feedback";
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
-import { EmptyState } from "../../components/common/empty-state";
 import { PageHeader } from "../../components/common/page-header";
 import {
   Avatar,
@@ -19,18 +21,21 @@ import {
   type ToastItem,
 } from "../../components/ui";
 import {
+  ATTENDANCE_LABELS,
+  BOOKING_AVAILABLE,
   bookPrivateSlot,
   listBookableSlots,
   listStudentSessions,
   type BookableSlotDay,
   type StudentLessonItem,
 } from "../../features/student-portal/student-portal-service";
-import { addDays, formatDMY, mondayOf, monthLabel, parseISO, toISO } from "../../lib/date";
+import { addDays, formatDMY, mondayOf, monthLabel, parseISO, toISO, toMinutes } from "../../lib/date";
 
 type CalendarView = "week" | "month";
 
 export function StudentSchedulePage() {
   const todayIso = toISO(new Date());
+  const navigate = useNavigate();
   const [sessions, setSessions] = useState<StudentLessonItem[]>([]);
   const [slotDays, setSlotDays] = useState<BookableSlotDay[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -47,7 +52,7 @@ export function StudentSchedulePage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([listStudentSessions(), listBookableSlots()])
+    Promise.all([listStudentSessions(), BOOKING_AVAILABLE ? listBookableSlots() : Promise.resolve([])])
       .then(([sessionList, availableSlots]) => {
         if (cancelled) return;
         setSessions(sessionList);
@@ -87,6 +92,10 @@ export function StudentSchedulePage() {
   const anchor = parseISO(anchorDate);
   const weekStart = mondayOf(anchor);
   const weekEnd = addDays(weekStart, 6);
+  // The grid covers 8:00-22:00 and grows to fit any earlier or later lesson this week.
+  const weekSessions = filteredSessions.filter((s) => s.date >= toISO(weekStart) && s.date <= toISO(weekEnd));
+  const startHour = Math.min(8, ...weekSessions.map((s) => Math.floor(toMinutes(s.start) / 60)));
+  const endHour = Math.max(22, ...weekSessions.map((s) => Math.ceil(toMinutes(s.end ?? s.start) / 60)));
   const periodLabel =
     view === "week"
       ? `${formatDMY(weekStart)} – ${formatDMY(weekEnd)}`
@@ -135,9 +144,9 @@ export function StudentSchedulePage() {
     <>
       <PageHeader
         title="Schedule"
-        description="Your upcoming lessons and flexible 1-on-1 slot bookings."
+        description="Lessons in all your classes, including cancelled and make-up lessons."
         actions={
-          <Button
+          BOOKING_AVAILABLE && <Button
             icon="plus"
             disabled={!hasAvailableSlot}
             onClick={() => {
@@ -217,17 +226,18 @@ export function StudentSchedulePage() {
             </div>
           </div>
 
-          {filteredSessions.length === 0 ? (
-            <EmptyState
-              title="No sessions scheduled"
-              body="Once you enroll in a class or book a private slot, your lessons will appear here."
-            />
-          ) : view === "week" ? (
+          {filteredSessions.length === 0 && (
+            <Banner title="No sessions scheduled">
+              Lessons your tutor schedules for your classes will appear here.
+            </Banner>
+          )}
+
+          {view === "week" ? (
             <WeekGrid
               weekStart={anchorDate}
               today={todayIso}
-              startHour={8}
-              endHour={22}
+              startHour={startHour}
+              endHour={endHour}
               sessions={filteredSessions}
               selectedId={selectedSession?.id}
               onSelect={(session) => {
@@ -276,13 +286,19 @@ export function StudentSchedulePage() {
         <Dialog
           open
           size="sm"
+          className="student-feedback-dialog"
           title={selectedSession.className}
           description={`${formatDMY(parseISO(selectedSession.date))} · ${selectedSession.start}${selectedSession.end ? ` – ${selectedSession.end}` : ""}`}
           onClose={() => setSelectedSession(null)}
           footer={
-            <Button variant="secondary" onClick={() => setSelectedSession(null)}>
-              Close
-            </Button>
+            <>
+              <Button variant="secondary" onClick={() => setSelectedSession(null)}>
+                Close
+              </Button>
+              <Button icon="arrow-up-right" onClick={() => navigate(`/student/classes/${selectedSession.classId}`)}>
+                Open class
+              </Button>
+            </>
           }
         >
           <div className="student-detail">
@@ -301,7 +317,32 @@ export function StudentSchedulePage() {
                   <dd>{selectedSession.topic}</dd>
                 </>
               )}
+              {selectedSession.makeUpFor && (
+                <>
+                  <dt>Make-up for</dt>
+                  <dd className="pw-num">{formatDMY(parseISO(selectedSession.makeUpFor))}</dd>
+                </>
+              )}
+              {selectedSession.cancellationReason && (
+                <>
+                  <dt>Cancelled</dt>
+                  <dd>{selectedSession.cancellationReason}</dd>
+                </>
+              )}
+              {selectedSession.attendance && selectedSession.lessonStatus !== "CANCELLED" && (
+                <>
+                  <dt>Attendance</dt>
+                  <dd>{ATTENDANCE_LABELS[selectedSession.attendance]}</dd>
+                </>
+              )}
+              {!isSavedLesson(selectedSession.id) && selectedSession.tutorNote && (
+                <>
+                  <dt>Tutor note</dt>
+                  <dd>{selectedSession.tutorNote}</dd>
+                </>
+              )}
             </dl>
+            <TutorFeedback lessonId={selectedSession.id} />
           </div>
         </Dialog>
       )}

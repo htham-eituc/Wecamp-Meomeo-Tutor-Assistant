@@ -5,7 +5,7 @@ import { authenticate, requireRole } from "../middleware/auth.js";
 import {
   handleAcceptInvitation, handleCreateEnrollment, handleCreateInvitation, handleCreateStudent,
   handleDeleteStudent, handleGetStudent, handleInvitationCorrection, handleInviteStatus,
-  handleListClassOptions, handleListEnrollments, handleListStudents, handleOpenInvitation,
+  handleListClassOptions, handleListEnrollments, handleListStudents, handleSearch, handleOpenInvitation,
   handleUpdateEnrollment, handleUpdateStudent,
 } from "../controllers/roster-controller.js";
 
@@ -14,6 +14,8 @@ export const rosterRouter = Router();
 const auth = authenticate(verifySessionUser, prisma.appUser);
 const tutorOnly = requireRole("TUTOR");
 const studentOnly = requireRole("STUDENT");
+
+rosterRouter.get("/api/search", auth, tutorOnly, handleSearch);
 
 // Tutor: student profiles, enrollments and invitations.
 rosterRouter.get("/api/students", auth, tutorOnly, handleListStudents);

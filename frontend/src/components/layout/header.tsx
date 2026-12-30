@@ -1,3 +1,5 @@
+import { Notifications } from "./notifications";
+import { GlobalSearch } from "./global-search";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -12,11 +14,17 @@ type HeaderProps = {
   userName?: string;
 };
 
+const RECORD_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Path segments whose page has a different name. */
+const SEGMENT_LABELS: Record<string, string> = { balance: "My Tuition" };
+
+/** Record ids in the path mean nothing to the reader, so they are left out. */
 function toBreadcrumb(pathname: string): string {
   return pathname
     .split("/")
-    .filter(Boolean)
-    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
+    .filter((segment) => segment && !RECORD_ID.test(segment))
+    .map((segment) => SEGMENT_LABELS[segment] ?? segment.charAt(0).toUpperCase() + segment.slice(1))
     .join(" / ");
 }
 
@@ -51,6 +59,7 @@ export function Header({ onMenuClick, userName = "Tutor" }: HeaderProps) {
       )}
       <span className="layout-header__title">{toBreadcrumb(pathname)}</span>
       <div className="layout-header__actions">
+        {profile?.role === "TUTOR" && <GlobalSearch key={profile.id} />}
         <Button
           variant="ghost"
           iconOnly
@@ -58,6 +67,7 @@ export function Header({ onMenuClick, userName = "Tutor" }: HeaderProps) {
           aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
           onClick={toggleTheme}
         />
+        {profile && <Notifications key={profile.id} />}
         {error && <span role="alert">{error}</span>}
         <Menu
           className="layout-header__account"
@@ -87,7 +97,6 @@ export function Header({ onMenuClick, userName = "Tutor" }: HeaderProps) {
             </button>
           )}
         />
-        <Button variant="ghost" loading={busy} onClick={handleSignOut}>Sign out</Button>
       </div>
     </header>
   );
