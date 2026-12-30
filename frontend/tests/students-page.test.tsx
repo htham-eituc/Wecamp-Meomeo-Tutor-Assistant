@@ -115,6 +115,22 @@ describe("StudentsPage list", () => {
   });
   afterEach(cleanup);
 
+  it("shows the student filters and table headings before any rows are available", async () => {
+    let finish!: (rows: Student[]) => void;
+    vi.mocked(studentService.listStudents).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    render(<StudentsPage />);
+    const table = screen.getByRole("table", { name: "Students" });
+    expect(within(table).getByRole("columnheader", { name: "Account access" })).toBeTruthy();
+    expect(within(table).getByRole("status").textContent).toBe("Loading students…");
+    expect(screen.queryByText("No students yet")).toBeNull();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search students" }), "An");
+    finish([student("1", "Minh An"), student("2", "Huy")]);
+
+    expect(await within(table).findByRole("button", { name: "Minh An" })).toBeTruthy();
+    expect(within(table).queryByRole("button", { name: "Huy" })).toBeNull();
+    expect(within(table).queryByRole("status")).toBeNull();
+  });
+
   it("ranks exact above partial matches and filters unrelated names before sorting", async () => {
     vi.mocked(studentService.listStudents).mockResolvedValue([
       student("1", "Linh An"), student("2", "Minh Anh", "0901000000"), student("3", "Minh An", "0903000000"),

@@ -170,19 +170,19 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
         actions={<Button icon="plus" onClick={() => setFormTarget("new")}>New class</Button>}
       />
 
-      {error && (
+      {error && classes.length > 0 && (
         <Card tone="sunken" padding="sm" className="mb-4">
           <p style={{ color: "var(--danger)" }}>{error}</p>
         </Card>
       )}
 
-      {!loading && focusedId && (
+      {focusedId && (
         <Button variant="secondary" onClick={() => setFocusedId(undefined)}>Show all classes</Button>
       )}
-      {!loading && !focusedId && classes.length > 0 && (
+      {!focusedId && (
         <div className="classes-toolbar">
           <TextField
-            label=""
+            aria-label="Search classes"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name or subject…"
@@ -190,14 +190,14 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
             className="classes-toolbar__search"
           />
           <Select
-            label=""
+            aria-label="Class status"
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
             options={STATUS_OPTIONS}
             className="classes-toolbar__filter"
           />
           <Select
-            label=""
+            aria-label="Class type"
             value={filterType}
             onChange={(e) => setFilterType(e.target.value)}
             options={TYPE_OPTIONS}
@@ -207,7 +207,9 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
       )}
 
       {loading ? (
-        <Card padding="lg"><p>Loading…</p></Card>
+        <Card padding="lg"><p role="status">Loading classes…</p></Card>
+      ) : error && classes.length === 0 ? (
+        <Card padding="lg"><p role="alert">{error}</p></Card>
       ) : classes.length === 0 ? (
         <EmptyState
           title="No classes yet"

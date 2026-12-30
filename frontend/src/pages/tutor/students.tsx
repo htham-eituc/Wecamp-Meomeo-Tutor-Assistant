@@ -214,7 +214,7 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
   const pageRows = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const addButton = (
-    <Button icon="plus" onClick={() => setEditing("new")}>
+    <Button icon="plus" disabled={status === "loading"} onClick={() => setEditing("new")}>
       Add student
     </Button>
   );
@@ -224,145 +224,130 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
       <PageHeader
         title="Students"
         description="Student and parent profiles."
-        actions={status === "ready" ? addButton : undefined}
+        actions={status !== "error" ? addButton : undefined}
       />
 
-      {status === "loading" && <p role="status">Loading students…</p>}
-
-      {status === "error" && (
-        <Banner tone="danger" title="Could not load students">
-          Refresh the page to try again.
-        </Banner>
-      )}
-
-      {status === "ready" && students.length === 0 && (
-        <EmptyState
-          title="No students yet"
-          body="Add your first student to get started."
-          action={addButton}
-        />
-      )}
-
-      {status === "ready" && students.length > 0 && (
-        <div style={{ display: "grid", gap: "var(--space-4)" }}>
-          {corrections.length > 0 && (
-            <Banner
-              tone="warning"
-              title={
-                corrections.length === 1
-                  ? "1 student asked for a correction"
-                  : `${corrections.length} students asked for a correction`
-              }
-            >
-              <ul className="correction-list">
-                {corrections.map((student) => (
-                  <li key={student.id} className="correction-list__item">
-                    <span className="correction-list__note">
-                      <strong>{student.fullName}</strong>: “{student.correctionNote}”
-                    </span>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      aria-label={student.canInvite ? `Review ${student.fullName}'s request` : `Manage classes for ${student.fullName}`}
-                      disabled={loadingInvite !== null}
-                      onClick={() => student.canInvite ? void openInvite(student) : setEnrolling(student)}
-                    >
-                      {student.canInvite ? "Review" : "Manage classes"}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </Banner>
-          )}
-          <div className="student-filters">
-            <TextField
-              type="search"
-              icon="search"
-              label="Search students"
-              className="student-filters__search"
-              placeholder="Search by name or phone"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setSortSearch(false);
-                setPage(1);
-              }}
-            />
-            <Select label="Student status" value={statusFilter}
-              onChange={e => { setStatusFilter(e.target.value); setPage(1); }} options={[
-                { value: "ACTIVE", label: "Active" },
-                { value: "ARCHIVED", label: "Archived" },
-                { value: "", label: "All statuses" },
-              ]} />
-            <Select label="Account access" value={accountFilter}
-              onChange={e => { setAccountFilter(e.target.value); setPage(1); }} options={[
-                { value: "", label: "All account access" },
-                { value: "linked", label: "Linked" },
-                { value: "none", label: "Not linked" },
-                { value: "pending", label: "Invite pending" },
-                { value: "expired", label: "Invite expired" },
-                { value: "correction-requested", label: "Correction requested" },
-              ]} />
-            <Button variant="secondary" onClick={() => {
-              setStatusFilter("ACTIVE"); setAccountFilter(""); setPage(1);
-            }}>Reset filters</Button>
-          </div>
-          {actionError && (
-            <Banner tone="danger" title="Could not update the student">
-              {actionError}
-              {protectedLesson && <p>
-                <a href={"/tutor/calendar?" + new URLSearchParams({
-                  lessonId: protectedLesson.lessonId,
-                  calendarDate: new Date(Date.parse(protectedLesson.startsAt) + 7 * 3600000).toISOString().slice(0, 10),
-                })}>Review {protectedLesson.className} in Calendar</a>
-              </p>}
-            </Banner>
-          )}
-          {inviteError && <Banner tone="danger" title="Could not open the invitation">{inviteError}</Banner>}
-          <Table<Student>
-            className="student-directory"
-            caption="Students"
-            rowKey="id"
-            columns={columns}
-            rows={pageRows}
-            sortKey={rankByMatch ? undefined : "fullName"}
-            sortDir={sortDir}
-            onSort={handleSort}
-            empty="No students match your search and filters."
-            rowActions={(student) => (
-              <div className="student-directory__actions">
-                {student.status === "ACTIVE" && !student.linked && student.canInvite && (
-                  <Button className="student-directory__invite" variant="secondary" size="sm"
-                    disabled={loadingInvite !== null} aria-busy={loadingInvite === student.id}
-                    aria-label={`${inviteActions[student.inviteState]} for ${student.fullName}`}
-                    onClick={() => void openInvite(student)}>{inviteActions[student.inviteState]}</Button>
-                )}
-                <Button className="student-directory__manage" variant="secondary" size="sm" onClick={() => setEnrolling(student)}>
-                  Manage classes
-                </Button>
-                <Menu portal className="student-directory__menu" label={`Actions for ${student.fullName}`}
-                  items={[
-                    {
-                      label: savingStatus === student.id ? "Saving…" : student.status === "ACTIVE" ? "Archive" : "Restore",
-                      tone: student.status === "ACTIVE" ? "danger" : undefined,
-                      disabled: Boolean(savingStatus),
-                      onSelect: () => void toggleArchived(student),
-                    },
-                    ...(student.status === "ARCHIVED" ? [{
-                      label: "Delete", tone: "danger" as const, onSelect: () => {
-                        setDeleteError("");
-                        setDeleting(student);
-                      },
-                    }] : []),
-                  ]} />
-              </div>
-            )}
+      <div style={{ display: "grid", gap: "var(--space-4)" }}>
+        {corrections.length > 0 && (
+          <Banner
+            tone="warning"
+            title={
+              corrections.length === 1
+                ? "1 student asked for a correction"
+                : `${corrections.length} students asked for a correction`
+            }
+          >
+            <ul className="correction-list">
+              {corrections.map((student) => (
+                <li key={student.id} className="correction-list__item">
+                  <span className="correction-list__note">
+                    <strong>{student.fullName}</strong>: “{student.correctionNote}”
+                  </span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    aria-label={student.canInvite ? `Review ${student.fullName}'s request` : `Manage classes for ${student.fullName}`}
+                    disabled={loadingInvite !== null}
+                    onClick={() => student.canInvite ? void openInvite(student) : setEnrolling(student)}
+                  >
+                    {student.canInvite ? "Review" : "Manage classes"}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Banner>
+        )}
+        <div className="student-filters">
+          <TextField
+            type="search"
+            icon="search"
+            label="Search students"
+            className="student-filters__search"
+            placeholder="Search by name or phone"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setSortSearch(false);
+              setPage(1);
+            }}
           />
-          {pageCount > 1 && (
-            <Pagination page={currentPage} pageCount={pageCount} onChange={setPage} aria-label="Students pages" />
-          )}
+          <Select label="Student status" value={statusFilter}
+            onChange={e => { setStatusFilter(e.target.value); setPage(1); }} options={[
+              { value: "ACTIVE", label: "Active" },
+              { value: "ARCHIVED", label: "Archived" },
+              { value: "", label: "All statuses" },
+            ]} />
+          <Select label="Account access" value={accountFilter}
+            onChange={e => { setAccountFilter(e.target.value); setPage(1); }} options={[
+              { value: "", label: "All account access" },
+              { value: "linked", label: "Linked" },
+              { value: "none", label: "Not linked" },
+              { value: "pending", label: "Invite pending" },
+              { value: "expired", label: "Invite expired" },
+              { value: "correction-requested", label: "Correction requested" },
+            ]} />
+          <Button variant="secondary" onClick={() => {
+            setStatusFilter("ACTIVE"); setAccountFilter(""); setPage(1);
+          }}>Reset filters</Button>
         </div>
-      )}
+        {actionError && (
+          <Banner tone="danger" title="Could not update the student">
+            {actionError}
+            {protectedLesson && <p>
+              <a href={"/tutor/calendar?" + new URLSearchParams({
+                lessonId: protectedLesson.lessonId,
+                calendarDate: new Date(Date.parse(protectedLesson.startsAt) + 7 * 3600000).toISOString().slice(0, 10),
+              })}>Review {protectedLesson.className} in Calendar</a>
+            </p>}
+          </Banner>
+        )}
+        {inviteError && <Banner tone="danger" title="Could not open the invitation">{inviteError}</Banner>}
+        <Table<Student>
+          className="student-directory"
+          caption="Students"
+          rowKey="id"
+          columns={columns}
+          rows={status === "ready" ? pageRows : []}
+          sortKey={rankByMatch ? undefined : "fullName"}
+          sortDir={sortDir}
+          onSort={handleSort}
+          empty={status === "loading" ? <p role="status">Loading students…</p>
+            : status === "error" ? <Banner tone="danger" title="Could not load students">Refresh the page to try again.</Banner>
+            : students.length === 0 ? <EmptyState title="No students yet" body="Add your first student to get started." />
+            : "No students match your search and filters."}
+          rowActions={(student) => (
+            <div className="student-directory__actions">
+              {student.status === "ACTIVE" && !student.linked && student.canInvite && (
+                <Button className="student-directory__invite" variant="secondary" size="sm"
+                  disabled={loadingInvite !== null} aria-busy={loadingInvite === student.id}
+                  aria-label={`${inviteActions[student.inviteState]} for ${student.fullName}`}
+                  onClick={() => void openInvite(student)}>{inviteActions[student.inviteState]}</Button>
+              )}
+              <Button className="student-directory__manage" variant="secondary" size="sm" onClick={() => setEnrolling(student)}>
+                Manage classes
+              </Button>
+              <Menu portal className="student-directory__menu" label={`Actions for ${student.fullName}`}
+                items={[
+                  {
+                    label: savingStatus === student.id ? "Saving…" : student.status === "ACTIVE" ? "Archive" : "Restore",
+                    tone: student.status === "ACTIVE" ? "danger" : undefined,
+                    disabled: Boolean(savingStatus),
+                    onSelect: () => void toggleArchived(student),
+                  },
+                  ...(student.status === "ARCHIVED" ? [{
+                    label: "Delete", tone: "danger" as const, onSelect: () => {
+                      setDeleteError("");
+                      setDeleting(student);
+                    },
+                  }] : []),
+                ]} />
+            </div>
+          )}
+        />
+        {pageCount > 1 && (
+          <Pagination page={currentPage} pageCount={pageCount} onChange={setPage} aria-label="Students pages" />
+        )}
+      </div>
 
       {profile && <StudentDetailsDrawer student={profile} onClose={() => setProfile(null)}
         onEdit={() => { setProfile(null); setEditing(profile); }}

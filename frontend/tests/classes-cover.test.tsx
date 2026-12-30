@@ -57,6 +57,23 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("ClassesPage cover image", () => {
+  it("keeps class filters available while the list loads", async () => {
+    let finish!: (classes: ClassItem[]) => void;
+    vi.mocked(classService.fetchClasses).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    renderClassesPage();
+    const user = userEvent.setup();
+
+    expect(screen.getByRole("status").textContent).toBe("Loading classes…");
+    expect(screen.queryByText("No classes yet")).toBeNull();
+    await user.type(screen.getByRole("textbox", { name: "Search classes" }), "IELTS");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Class type" }), BASE_CLASS.classType);
+    finish([BASE_CLASS, { ...BASE_CLASS, id: "other", name: "Piano", subject: "Piano" }]);
+
+    expect(await screen.findByRole("link", { name: BASE_CLASS.name })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Piano" })).toBeNull();
+    expect((screen.getByRole("textbox", { name: "Search classes" }) as HTMLInputElement).value).toBe("IELTS");
+  });
+
   it("renders default cover for classes without a custom cover and public URL for classes with one", async () => {
     vi.mocked(classService.fetchClasses).mockResolvedValue([
       BASE_CLASS,
