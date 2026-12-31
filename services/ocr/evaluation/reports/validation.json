@@ -1,0 +1,60 @@
+{
+  "branch": "feat/AI-OCR",
+  "model": "PaddleOCR-VL-0.9B",
+  "trained_or_finetuned": false,
+  "python": "3.12.3",
+  "paddlepaddle": "3.2.1",
+  "paddleocr": "3.3.2",
+  "sentencepiece": "0.2.1",
+  "cpu": "Intel Core Ultra 5 125H",
+  "wsl_ram_gib_approx": 7.4,
+  "wsl_swap_gib_approx": 2,
+  "nvidia_gpu_detected": false,
+  "synthetic_images_generated": 26,
+  "python_contract_tests_passed": 8,
+  "focused_backend_tests_passed": 31,
+  "full_backend_suite": {
+    "passed": 184,
+    "failed": 2,
+    "skipped": 1,
+    "failure_area": "Unchanged invitation-flow fixtures: missing student access relation"
+  },
+  "pip_check": "passed",
+  "typescript": "passed",
+  "targeted_eslint": "passed",
+  "cpu_and_gpu_compose_config": "passed",
+  "docker_runtime": "not_running; images not built or executed",
+  "real_model_initialization_attempted": true,
+  "pretrained_weights_downloaded": true,
+  "native_cpu_attempt": {
+    "result": "killed_by_linux_oom_before_inference",
+    "anonymous_rss_at_kill_kib": 7344184
+  },
+  "successful_real_inference_count": 2,
+  "real_transcription_predictions": 2,
+  "character_error_rate": null,
+  "formula_correctness": null,
+  "inference_latency_ms": null,
+  "generated_solution_correctness": null,
+  "live_gemini_comparison_requests": 0,
+  "live_comparison_blocker": "Automatic approval review usage limit; command was not executed",
+  "note": "Local CPU loading and one synthetic fraction case now work after explicitly enabling additional swap. Two real extractions succeeded and a repeat backend request hit cache. Full 26-case accuracy and Gemini comparison remain unmeasured.",
+  "unique_synthetic_cases_executed": 1,
+  "local_service_readiness": {
+    "http_status": 200,
+    "status": "ready",
+    "model": "PaddleOCR-VL-0.9B",
+    "device": "cpu"
+  },
+  "local_swap": {
+    "explicitly_enabled": true,
+    "added_gib": 6,
+    "total_gib": 8,
+    "path": "/var/tmp/wecamp-ocr.swap"
+  },
+  "local_smoke_inference_ms": 42117.21532300004,
+  "local_warm_backend_roundtrip_ms": 24936,
+  "local_backend_repeat_cache_hit": true,
+  "local_backend_repeat_duration_ms": 0,
+  "previous_service_log": "model_initialization_failed error_type=InsufficientMemory"
+}
