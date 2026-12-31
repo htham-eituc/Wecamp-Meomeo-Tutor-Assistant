@@ -1,5 +1,6 @@
+import { ClassListContext, createClassList } from "../src/features/classes/class-list";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ClassesPage } from "../src/pages/tutor/classes";
@@ -10,6 +11,7 @@ import * as storageService from "../src/services/storage-service";
 vi.mock("../src/services/class-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/services/class-service")>()),
   fetchClasses: vi.fn(),
+  fetchUpcomingLessons: vi.fn().mockResolvedValue([]),
   createClass: vi.fn(),
   updateClass: vi.fn(),
   archiveClass: vi.fn(),
@@ -212,4 +214,55 @@ describe("ClassesPage cover image", () => {
       expect(classService.updateClass).toHaveBeenCalledWith("cls-old", { status: "DRAFT" });
     });
   });
+});
+
+describe("Class schedule", () => {
+  it("includes weekly lessons when creating a class", async () => {
+    vi.mocked(classService.fetchClasses).mockResolvedValue([BASE_CLASS]);
+    render(<ClassesPage />);
+    await screen.findByText(BASE_CLASS.name);
+    vi.mocked(classService.createClass).mockResolvedValue({ ...BASE_CLASS, id: "new", name: "Math" });
+    fireEvent.click(screen.getByRole("button", { name: "New class" }));
+    fireEvent.change(screen.getByLabelText("Class name"), { target: { value: "Math" } });
+    fireEvent.change(screen.getByLabelText(/Tuition amount/), { target: { value: "500000" } });
+    fireEvent.click(screen.getByRole("switch", { name: /Schedule lessons/ }));
+    fireEvent.click(screen.getByLabelText("Repeat weekly"));
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(classService.createClass).toHaveBeenCalledWith(expect.objectContaining({
+      schedule: expect.objectContaining({ weekdays: [expect.any(Number)], count: 8, requestId: expect.any(String) }),
+    })));
+  });
+
+  it("prefills Vietnam time and sends the selected lesson ID when editing", async () => {
+    vi.mocked(classService.fetchClasses).mockResolvedValue([BASE_CLASS]);
+    vi.mocked(classService.updateClass).mockResolvedValue({ ...BASE_CLASS, name: "Edited", enrollmentCount: 0 });
+    vi.mocked(classService.fetchUpcomingLessons).mockResolvedValueOnce([{
+      id: "lesson", startsAt: "2090-01-02T02:00:00.000Z", endsAt: "2090-01-02T03:00:00.000Z", recurringScheduleId: "series",
+    }]);
+    render(<ClassesPage />);
+    fireEvent.click(await screen.findByText(BASE_CLASS.name));
+    const hour = within(await screen.findByRole("group", { name: "Start time" })).getByLabelText("Hour") as HTMLSelectElement;
+    expect(hour.value).toBe("09");
+    fireEvent.change(hour, { target: { value: "08" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(classService.updateClass).toHaveBeenCalledWith(BASE_CLASS.id, expect.objectContaining({
+      schedule: expect.objectContaining({ lessonId: "lesson", start: "08:00", end: "10:00", scope: "future" }),
+    })));
+    expect(await screen.findByText("Edited")).toBeTruthy();
+    expect(screen.getByText("2 / 8")).toBeTruthy();
+    expect(classService.fetchClasses).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("shows the cached list immediately on return while refreshing it in the background", async () => {
+  const list = createClassList();
+  vi.mocked(classService.fetchClasses).mockResolvedValueOnce([BASE_CLASS]);
+  list.preload();
+  await list.refresh();
+  expect(classService.fetchClasses).toHaveBeenCalledTimes(1);
+  vi.mocked(classService.fetchClasses).mockResolvedValueOnce([{ ...BASE_CLASS, name: "Updated elsewhere" }]);
+  render(<ClassListContext.Provider value={list}><ClassesPage /></ClassListContext.Provider>);
+  expect(screen.getByText(BASE_CLASS.name)).toBeTruthy();
+  expect(await screen.findByText("Updated elsewhere")).toBeTruthy();
+  expect(createClassList().getSnapshot().items).toBeUndefined();
 });

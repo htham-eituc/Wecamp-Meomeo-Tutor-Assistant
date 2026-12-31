@@ -24,11 +24,7 @@ const student: Student = {
   correctionNote: null,
 };
 
-const iso = (offsetDays: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const iso = (offsetDays: number) => new Date(Date.now() + 7 * 3600000 + offsetDays * 86400000).toISOString().slice(0, 10);
 
 function enrollment(id: string, className: string, startsOn: string, endsOn: string | null) {
   return { id, studentId: "s1", classId: `c-${id}`, className, startsOn, endsOn };
@@ -43,6 +39,25 @@ function setup(enrollments: ReturnType<typeof enrollment>[]) {
 
 describe("EnrollmentsDialog", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it.each([true, false])("only cancelled future enrollment allows another start today (cancelled=%s)", async cancelled => {
+    const row = { ...enrollment("1", "Math", iso(cancelled ? 2 : -5), cancelled ? null : iso(0)),
+      cancelledAt: cancelled ? new Date().toISOString() : null,
+      participationEndsAt: cancelled ? null : new Date().toISOString() };
+    vi.mocked(enrollmentService.listClassOptions).mockResolvedValue([{ id: row.classId, name: "Math" }]);
+    vi.mocked(enrollmentService.listEnrollments).mockResolvedValue([row]);
+    vi.mocked(enrollmentService.createEnrollment).mockResolvedValue(enrollment("2", "Math", iso(0), null));
+    vi.mocked(invitationService.getInviteSummary).mockResolvedValue({ linked: false, state: "none" } as never);
+    render(<EnrollmentsDialog student={student} onClose={() => undefined} />);
+    const user = userEvent.setup();
+    expect(await screen.findByText(cancelled ? "Cancelled" : "Ended")).toBeTruthy();
+    expect(screen.queryByText("Edit dates")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Enroll in a class" }));
+    await user.selectOptions(screen.getByRole("combobox"), row.classId);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(enrollmentService.createEnrollment).toHaveBeenCalledTimes(cancelled ? 1 : 0);
+    if (!cancelled) expect(await screen.findByText(/already enrolled/)).toBeTruthy();
+  });
   afterEach(cleanup);
 
   it("lets the tutor end an enrollment early while its end date is still ahead", async () => {

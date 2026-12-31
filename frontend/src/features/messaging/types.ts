@@ -35,6 +35,8 @@ export type Conversation = {
   /** People still in the thread. Someone who left is not listed. */
   members: ConversationMember[];
   lastMessagePreview: string;
+  lastMessageSenderName?: string | null;
+  lastMessageHasAttachment?: boolean;
   /** ISO time of the last message, null when the thread is empty. */
   lastMessageAt: string | null;
   /** ISO time the current user last opened the thread, null when never. */

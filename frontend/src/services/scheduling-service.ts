@@ -15,6 +15,7 @@ type Participant = {
 export type SavedLesson = {
   id: string; classId: string; startsAt: string; endsAt: string; status: string;
   recurringScheduleId: string | null; seriesId?: string | null;
+  availabilitySlotId?: string | null;
   cancellationReason?: string | null;
   class: { name: string; classType: ClassType; status: string };
   participants: Participant[];
@@ -40,13 +41,14 @@ export function toCalendarLesson(item: SavedLesson): Lesson {
   const amount = makeup ? Number(makeup.unitRateSnapshot ?? 0) : undefined;
   return {
     id: item.id, classId: item.classId, classType: item.class.classType,
+    bookedSlot: Boolean(item.availabilitySlotId),
     readOnly: item.class.status === "ARCHIVED" || item.class.status === "COMPLETED",
     date: start.date, start: start.time, end: end.time,
     student: makeup ? names[0] ?? item.class.name : item.class.name,
     subject: item.class.name,
     status: item.status === "CANCELLED" ? "cancelled" : item.status === "COMPLETED" ? "completed" : makeup ? "makeup" : "scheduled",
     seriesId: item.seriesId ?? item.recurringScheduleId ?? undefined,
-    students: names, participants: item.participants.map(p => ({ id: p.id, studentName: p.enrollment.student.fullName, avatarPath: p.enrollment.student.access?.[0]?.user.avatarPath ?? null })),
+    students: names, participants: item.participants.map(p => ({ id: p.id, attendanceStatus: p.attendanceStatus, studentName: p.enrollment.student.fullName, avatarPath: p.enrollment.student.access?.[0]?.user.avatarPath ?? null })),
     absentStudents: item.participants.filter(p => p.attendanceStatus === "ABSENT").map(p => p.enrollment.student.fullName),
     presentStudents: item.participants.filter(p => p.attendanceStatus === "PRESENT").map(p => p.enrollment.student.fullName),
     originalId: makeup?.makeUpFor?.lessonSessionId,
@@ -56,7 +58,7 @@ export function toCalendarLesson(item: SavedLesson): Lesson {
     history: item.cancellationReason ? [`Cancelled. ${item.cancellationReason}`] : [],
   };
 }
-export async function fetchCalendar(from: string, to: string, classes: SchedulingClass[]): Promise<Lesson[]> {
+export async function fetchCalendar(from: string, to: string, classOptions: SchedulingClass[] | Promise<SchedulingClass[]>): Promise<Lesson[]> {
   const auth = await headers();
   const first = new Date(`${from}T00:00:00Z`), last = new Date(`${to}T00:00:00Z`);
   if (!Number.isFinite(+first) || !Number.isFinite(+last) || first >= last || +last - +first > 3 * 366 * 86400000) throw new Error("Choose a calendar range within three years.");
@@ -64,7 +66,10 @@ export async function fetchCalendar(from: string, to: string, classes: Schedulin
   for (let current = +first; current < +last; current += 366 * 86400000) {
     ranges.push({ from: new Date(current).toISOString().slice(0, 10), to: new Date(Math.min(current + 366 * 86400000, +last)).toISOString().slice(0, 10) });
   }
-  const responses = await Promise.all(ranges.map(range => apiRequest<CalendarResult>(`${prefix}/lessons?${new URLSearchParams(range)}`, { headers: auth })));
+  const [responses, classes] = await Promise.all([
+    Promise.all(ranges.map(range => apiRequest<CalendarResult>(`${prefix}/lessons?${new URLSearchParams(range)}`, { headers: auth }))),
+    classOptions,
+  ]);
   const lessons = new Map<string, Lesson>();
   for (const response of responses) {
     for (const item of response.items) lessons.set(item.id, toCalendarLesson(item));

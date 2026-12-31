@@ -25,7 +25,9 @@ export function attachChat(server: HttpServer, service = createChatService(), ve
   };
   chatEvents.on('membership', onMembership);
   chatEvents.on('message', onMessage);
-  server.once('close', () => { chatEvents.off('membership', onMembership); chatEvents.off('message', onMessage); });
+  const onRead = (read: {userId:string}) => { io.to(`user:${read.userId}`).emit('chat:refresh'); };
+  chatEvents.on('read', onRead);
+  server.once('close', () => { chatEvents.off('membership', onMembership); chatEvents.off('message', onMessage); chatEvents.off('read', onRead); });
   io.use(async (socket, next) => {
     try { socket.data.identity = await verify(socket.handshake.auth.token); next(); }
     catch { next(new Error('Authentication required.')); }

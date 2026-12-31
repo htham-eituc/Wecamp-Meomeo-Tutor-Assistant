@@ -1,3 +1,4 @@
+import { changeMembership, openMemberships, syncFutureRoster } from "./participation.js";
 import { queueNotification } from "./notification-service.js";
 import { ClassStatus, ClassType, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
@@ -21,7 +22,7 @@ function withStudentPricing(userId: string, day: Date) {
       where: {
         AND: [
           activePriceOn(day),
-          { OR: [{ enrollmentId: null }, { enrollment: { student: { access: { some: { userId } } } } }] },
+          { OR: [{ enrollmentId: null }, { enrollment: { cancelledAt: null, participationEndsAt: null, student: { access: { some: { userId } } } } }] },
         ],
       },
       select: { enrollmentId: true, effectiveFrom: true, effectiveTo: true, amount: true },
@@ -55,11 +56,6 @@ export function summarizeSchedule(
     : schedules.map((s) => `${WEEKDAYS[s.weekday - 1] ?? "?"} ${clock(s.startTime)}–${clock(s.endTime)}`).join(", ");
 }
 
-/** An enrollment still occupies a place if it has not ended before today. */
-function activeEnrollmentWhere(day: Date): Prisma.EnrollmentWhereInput {
-  return { OR: [{ endsOn: null }, { endsOn: { gte: day } }] };
-}
-
 type MyEnrollment = { id: string; startsOn: Date; endsOn: Date | null } | null;
 
 export function serializeStudentClass(cls: ClassRow, enrollmentCount: number, mine: MyEnrollment, day: Date) {
@@ -91,7 +87,7 @@ export function serializeStudentClass(cls: ClassRow, enrollmentCount: number, mi
 }
 
 async function countActive(db: Db, classId: string): Promise<number> {
-  return db.enrollment.count({ where: { classId, ...activeEnrollmentWhere(pricingDay()) } });
+  return db.enrollment.count({ where: { classId, ...openMemberships(pricingDay()) } });
 }
 
 /**
@@ -103,7 +99,7 @@ export async function listStudentClasses(userId: string) {
   const classes = await prisma.class.findMany({
     where: {
       OR: [
-        { enrollments: { some: { student: { access: { some: { userId } } } } } },
+        { enrollments: { some: { cancelledAt: null, participationEndsAt: null, student: { access: { some: { userId } } } } } },
         {
           tutor: { students: { some: { access: { some: { userId } } } } },
           status: ClassStatus.PUBLISHED,
@@ -114,11 +110,11 @@ export async function listStudentClasses(userId: string) {
     include: {
       ...withStudentPricing(userId, day),
       enrollments: {
-        where: { student: { access: { some: { userId } } } },
+        where: { cancelledAt: null, participationEndsAt: null, student: { access: { some: { userId } } } },
         orderBy: [{ endsOn: { sort: "desc", nulls: "first" } }, { startsOn: "desc" }],
         select: { id: true, startsOn: true, endsOn: true },
       },
-      _count: { select: { enrollments: { where: activeEnrollmentWhere(day) } } },
+      _count: { select: { enrollments: { where: openMemberships(day) } } },
     },
     orderBy: { updatedAt: "desc" },
   });
@@ -138,7 +134,7 @@ export async function findClassByPublicCode(userId: string, rawCode: string) {
   });
   if (!cls) return null;
   const enrollments = await prisma.enrollment.findMany({
-    where: { classId: cls.id, student: { access: { some: { userId } } } },
+    where: { classId: cls.id, cancelledAt: null, participationEndsAt: null, student: { access: { some: { userId } } } },
     orderBy: { startsOn: "desc" },
   });
   const mine = enrollments.find(e => e.startsOn <= day && (!e.endsOn || e.endsOn >= day)) ?? enrollments[0];
@@ -150,7 +146,7 @@ export async function findClassByPublicCode(userId: string, rawCode: string) {
  * requests cannot take the last place or create two profiles for the same account.
  */
 export async function enrollInClass(userId: string, fullName: string, classId: string) {
-  return prisma.$transaction(async (tx) => {
+  return changeMembership(prisma, async (tx) => {
     const target = await tx.class.findUnique({ where: { id: classId }, select: { tutorId: true } });
     if (!target) throw new ClassError(404, "NOT_FOUND", "Class not found.");
 
@@ -166,20 +162,26 @@ export async function enrollInClass(userId: string, fullName: string, classId: s
       throw new ClassError(403, "SELF_ENROLLMENT_CLOSED", "Self-enrollment is not open for this class.");
     }
 
+    if (cls.classType === "WORKSHOP" && await tx.lessonSession.findFirst({
+      where: { classId, tutorId: cls.tutorId, OR: [{ startsAt: { lte: new Date() } }, { status: { not: "SCHEDULED" } }] },
+      select: { id: true },
+    })) throw new ClassError(409, "WORKSHOP_CLOSED", "This workshop no longer accepts enrollment.");
+
     const day = priceDay;
     const access = await tx.studentAccess.findFirst({
       where: { userId, student: { tutorId: cls.tutorId } },
-      select: { studentId: true },
+      select: { studentId: true, student: { select: { status: true } } },
     });
     if (access) {
+      if (access.student.status !== "ACTIVE") throw new ClassError(409, "STUDENT_ARCHIVED", "Ask your tutor to restore your student profile first.");
       const duplicate = await tx.enrollment.findFirst({
-        where: { classId, studentId: access.studentId, ...activeEnrollmentWhere(day) },
+        where: { classId, studentId: access.studentId, cancelledAt: null, OR: [{ endsOn: null }, { endsOn: { gte: day } }] },
       });
       if (duplicate) throw new ClassError(409, "ALREADY_ENROLLED", "You are already enrolled in this class.");
     }
 
     const taken = await countActive(tx, classId);
-    if (cls.capacity != null && taken >= cls.capacity) {
+    if (cls.classType !== "FLEXIBLE_PRIVATE" && cls.capacity != null && taken >= cls.capacity) {
       throw new ClassError(409, "CLASS_FULL", "This class is full and cannot accept new enrollments.");
     }
 
@@ -193,6 +195,7 @@ export async function enrollInClass(userId: string, fullName: string, classId: s
 
     const fixedFeeSnapshot = await fixedFeeAtEnrollment(tx, classId, cls.tuitionPolicy, day);
     const enrollment = await tx.enrollment.create({ data: { classId, studentId, startsOn: day, fixedFeeSnapshot } });
+    await syncFutureRoster(tx, cls.tutorId, enrollment);
     await queueNotification(tx, "STUDENT_SELF_ENROLLED", `enrollment:self:${enrollment.id}`, [cls.tutorId], "New class enrollment", `${fullName} enrolled in ${cls.name}.`, `/tutor/students?studentId=${studentId}&classId=${cls.id}`);
     return serializeStudentClass(cls, taken + 1, enrollment, day);
   });

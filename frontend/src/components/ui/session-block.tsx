@@ -5,7 +5,7 @@ import type { SessionStatus } from "./calendar-types";
 import { Icon, type IconName } from "./icon";
 
 const SESSION_ICON: Record<SessionStatus, IconName | null> = {
-  scheduled: null,
+  scheduled: "clock",
   completed: "check",
   present: "check",
   absent: "x",

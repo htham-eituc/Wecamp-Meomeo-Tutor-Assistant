@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act } from "react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
+import * as feedback from "../src/services/lesson-note-service";
 import { useAuth } from "../src/auth/auth-context";
 import { Header } from "../src/components/layout/header";
+import { BreadcrumbContext } from "../src/components/layout/breadcrumb-context";
 import { LinkPrompt } from "../src/features/student-portal/link-prompt";
 import type {
   StudentBillDto,
@@ -59,12 +62,14 @@ const api = vi.hoisted(() => ({
   linked: true,
   lessons: [] as StudentLessonDto[],
   lessonsFail: false,
+  lessonsGate: null as Promise<void> | null,
   bills: { items: [], summary: { total: 0, paid: 0, remaining: 0 }, prepaid: [] } as StudentBillsDto,
   requests: [] as string[],
 }));
 vi.mock("../src/features/student-portal/student-portal-api", () => ({
   fetchLinkStatus: async () => ({ linked: api.linked, enrollmentCount: api.linked ? 1 : 0 }),
   fetchStudentLessons: async ({ classId }: { classId?: string; from?: string } = {}) => {
+    if (api.lessonsGate) await api.lessonsGate;
     if (api.lessonsFail) throw new Error("offline");
     api.requests.push(`lessons:${classId ?? "all"}`);
     return api.lessons.filter((l) => !classId || l.classId === classId);
@@ -100,6 +105,7 @@ beforeEach(() => {
   api.linked = true;
   api.lessons = [];
   api.lessonsFail = false;
+  api.lessonsGate = null;
   api.bills = { items: [], summary: { total: 0, paid: 0, remaining: 0 }, prepaid: [] };
   api.requests = [];
   window.matchMedia = vi.fn().mockReturnValue({
@@ -240,6 +246,20 @@ describe("next lesson on class cards", () => {
 });
 
 describe("StudentSchedulePage", () => {
+  it("renders the calendar and toolbar before the schedule request resolves", async () => {
+    let finishLessons!: () => void;
+    api.lessonsGate = new Promise<void>((resolve) => { finishLessons = resolve; });
+    render(<MemoryRouter><StudentSchedulePage /></MemoryRouter>);
+
+    expect(screen.getByRole("heading", { name: "Schedule" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Week" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Week schedule" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("Loading schedule");
+
+    await act(async () => { finishLessons(); });
+    expect(await screen.findByText("No sessions scheduled")).toBeTruthy();
+  });
+
   it("shows saved lessons with attendance and hides booking until its API exists", async () => {
     api.lessons = [
       lesson({ id: "les-1", topic: "Prisma ORM", attendance: "PRESENT", lessonStatus: "COMPLETED", tutorNote: "Great work" }),
@@ -262,6 +282,27 @@ describe("StudentSchedulePage", () => {
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Great work")).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Open class" })).toBeTruthy();
+  });
+
+  it("shows one read-only feedback panel for a saved lesson with a portal note", async () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    api.lessons = [lesson({ id, attendance: "PRESENT", lessonStatus: "COMPLETED", tutorNote: "Earlier feedback" })];
+    const read = vi.spyOn(feedback, "getStudentFeedback").mockResolvedValue({
+      id, tutorNote: "Latest feedback", noteUpdatedAt: null, className: "Math", tutorName: "Lan",
+      topic: null, startsAt: "2026-07-01T10:00:00Z", endsAt: "2026-07-01T11:00:00Z",
+    });
+    try {
+      render(<MemoryRouter><StudentSchedulePage /></MemoryRouter>);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: /19:30.*Present/ }));
+      const dialog = within(screen.getByRole("dialog"));
+      expect(await dialog.findByText("Latest feedback")).toBeTruthy();
+      expect(dialog.queryByText("Earlier feedback")).toBeNull();
+      expect(dialog.queryByRole("textbox")).toBeNull();
+      expect(read.mock.calls[0][0]).toBe(id);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it("shows no-show as its own status in the week, month and lesson details", async () => {
@@ -397,18 +438,25 @@ describe("StudentClassDetailPage", () => {
 });
 
 describe("Header breadcrumb", () => {
-  it("leaves the class id out of the class page path", () => {
+  it("labels class detail routes without exposing the class id", () => {
     render(
-      <MemoryRouter initialEntries={["/student/classes/6f1c2a90-3b7d-4e21-9a54-0c8d7e6f5a4b"]}>
-        <Header />
+      <MemoryRouter initialEntries={["/student/classes/cls-fullstack"]}>
+        <BreadcrumbContext.Provider value={{ pageLabel: "ZZ-TEST English B2", setPageLabel: () => {} }}>
+          <Header />
+        </BreadcrumbContext.Provider>
       </MemoryRouter>,
     );
-    expect(screen.getByText("Student / Classes")).toBeTruthy();
+    expect(screen.getByText("Student / Classes / ZZ-TEST English B2")).toBeTruthy();
   });
 
   it("names the tuition page like the menu does", () => {
     render(<MemoryRouter initialEntries={["/student/balance"]}><Header /></MemoryRouter>);
     expect(screen.getByText("Student / My Tuition")).toBeTruthy();
+  });
+
+  it("uses the settings menu title for the current route", () => {
+    render(<MemoryRouter initialEntries={["/tutor/settings"]}><Header /></MemoryRouter>);
+    expect(screen.getByText("Tutor / Settings / Privacy")).toBeTruthy();
   });
 });
 

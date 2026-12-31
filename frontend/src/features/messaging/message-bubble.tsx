@@ -59,7 +59,7 @@ export function MessageBubble({ data, kind, service, onRetry, onAiReply }: Props
           )}
         </p>
       </div>
-      {onAiReply && data.messageId && <Button className="msg-ai-action" variant="ghost" size="sm" onClick={() => onAiReply(data.messageId!)}>AI Reply</Button>}
+      {onAiReply && data.messageId && <Button className="msg-ai-action" variant="ghost" size="sm" aria-label="AI Reply" title="Draft an AI reply" onClick={() => onAiReply(data.messageId!)}><span aria-hidden="true">✦</span></Button>}
     </li>
   );
 }

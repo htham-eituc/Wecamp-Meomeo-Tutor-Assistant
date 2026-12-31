@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../config/prisma.js';
 import { createChatService } from '../services/chat-service.js';
-import { listChatConversations } from '../services/chat-conversations.js';
+import { hasUnreadChatMessages, listChatConversations } from '../services/chat-conversations.js';
 import { searchChatMessages } from '../services/chat-search.js';
 import { MATH_PREFIX, documentText, parseDocument } from '@wecamp/messaging';
 
@@ -21,6 +21,15 @@ test('database messaging persists rich text/photos, deduplicates, and enforces m
       assert.equal((await service.send(user.id, input)).id, message.id);
       assert.equal(await tx.message.count({where: {conversationId:c.id}}),1);
       assert.equal((await service.history(user.id,c.id)).items[0].body,input.body);
+      const photoOnly = await tx.messageAttachment.create({data:{conversationId:c.id,uploadedByUserId:user.id,storagePath:randomUUID(),originalName:'preview.png',contentType:'image/png',sizeBytes:12,status:'READY'}});
+      const photoMessage = await service.send(user.id,{conversationId:c.id,clientRequestId:randomUUID(),body:'',attachmentId:photoOnly.id});
+      // now() is constant inside this rollback transaction; order fixture messages explicitly.
+      await tx.message.update({where:{id:photoMessage.id},data:{sentAt:new Date('2099-01-01T00:00:00Z')}});
+      const previews = await listChatConversations(user.id,tx as unknown as typeof prisma) as {id:string;lastMessagePreview:string;lastMessageHasAttachment:boolean;lastMessageSenderName:string}[];
+      const preview = previews.find(item => item.id === c.id)!;
+      assert.equal(preview.lastMessagePreview,'');
+      assert.equal(preview.lastMessageHasAttachment,true);
+      assert.equal(preview.lastMessageSenderName,user.fullName);
       const mathBody = MATH_PREFIX + JSON.stringify({ type: 'doc', content: [
         { type: 'paragraph', content: [{ type: 'text', text: 'Consider ', marks: [{ type: 'bold' }] }, { type: 'inlineMath', attrs: { latex: 'x^2' } }] },
         { type: 'blockMath', attrs: { latex: 'x^2=4' } },
@@ -33,6 +42,7 @@ test('database messaging persists rich text/photos, deduplicates, and enforces m
       await assert.rejects(service.send(user.id, { ...mathInput, clientRequestId: randomUUID(), body: MATH_PREFIX + '{' }));
       const db = tx as unknown as typeof prisma;
       const searchable = await service.send(user.id, {conversationId: c.id, clientRequestId: randomUUID(), body: 'meomeo-rich-v1:<p>Chào <strong>thầy</strong> quantumnebula greeting</p>', attachmentId: null});
+      await tx.message.update({where:{id:searchable.id},data:{sentAt:new Date('2099-01-02T00:00:00Z')}});
       type Hit = {conversation:{id:string}; message:{id:string} | null};
       const found = await searchChatMessages(user.id, 'quantumnebula thay chao', 'ALL', db) as Hit[];
       assert.ok(found.some(hit => hit.message?.id === searchable.id), 'Finds words in any order, across formatting and Vietnamese accents');
@@ -53,6 +63,8 @@ test('database messaging persists rich text/photos, deduplicates, and enforces m
       assert.ok(teacherChats.some(item => item.id === direct.id));
       const greeting = { conversationId: direct.id, clientRequestId: randomUUID(), body: 'Hello teacher', attachmentId: null };
       await service.send(studentUser.id, greeting);
+      assert.equal(await hasUnreadChatMessages(tutor.id, db), true);
+      assert.equal(await hasUnreadChatMessages(randomUUID(), db), false);
       assert.ok((await service.history(tutor.id,direct.id)).items.some(m => m.body === greeting.body));
       await assert.rejects(service.send(randomUUID(), {...greeting, clientRequestId:randomUUID()}));
       assert.equal((await listChatConversations(studentUser.id, db) as Chat[]).filter(item => item.id === direct.id).length,1);

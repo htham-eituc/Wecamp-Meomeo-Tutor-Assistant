@@ -6,15 +6,13 @@ import { Attendance } from "../src/pages/tutor/attendance";
 import { fixtures } from "../src/features/attendance/fixtures";
 import { matrix, period } from "../src/features/attendance/matrix";
 import {
-  billable,
-  consumes,
   draftFor,
   handoff,
   statuses,
   type Lesson,
   type Mark,
 } from "../src/features/attendance/rules";
-import { mockService } from "../src/features/attendance/service";
+import { mockService, billable, consumes } from "./attendance-mock";
 
 afterEach(cleanup);
 const now = new Date(2026, 5, 17, 12);
@@ -107,7 +105,8 @@ it("reserves and restores one enrollment credit across fixed private lessons", a
     const [current] = await service.list();
     const draft = draftFor(current);
     draft.marks[current.roster[0].id] = mark;
-    const [, next] = await service.save(current, { ...draft, delivered });
+    await service.save(current, { ...draft, delivered });
+    const [, next] = await service.list();
     return next.roster[0].prepaid;
   }
   expect(await save("Present", false)).toBe(1);

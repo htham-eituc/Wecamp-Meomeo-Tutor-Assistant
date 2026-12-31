@@ -1,9 +1,10 @@
+import { eligibleParticipant, validMakeUps, participationSelect, writeConflict } from "./participation.js";
 import { createHash } from "node:crypto";
 import { prisma } from "../config/prisma.js";
 import { Prisma, type BillItemType } from "../generated/prisma/client.js";
 import { billingId, billingInputError, billingMoney, billingMonth, billingScope, billingText, sessionCharge, vietnamMidnight } from "./billing-rules.js";
 import { isIsoDate } from "./enrollment-rules.js";
-import { pricingDay, requirePrice, resolvePrice } from "./pricing-service.js";
+import { requirePrice, resolvePrice } from "./pricing-service.js";
 import { ServiceError } from "./service-error.js";
 
 type Tx = Prisma.TransactionClient;
@@ -55,12 +56,17 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
   const sessions = scope && !monthly ? scope : null;
   const enrollments = await tx.enrollment.findMany({
     where: {
-      classId, studentId, id: enrollmentId,
-      ...(scope ? { startsOn: { lte: scope.end }, OR: [{ endsOn: null }, { endsOn: { gte: scope.start } }] } : {}),
+      classId, studentId, id: enrollmentId, cancelledAt: null,
+      ...(scope ? { startsOn: { lte: scope.end }, OR: [
+        { endsOn: null }, { endsOn: { gte: scope.start } },
+        ...(sessions ? [{ participants: { some: { makeUpForParticipantId: { not: null },
+          lessonSession: { tutorId, classId, status: { not: "CANCELLED" as const },
+            startsAt: { gte: vietnamMidnight(sessions.start), lt: vietnamMidnight(sessions.next) } } } } }] : []),
+      ] } : {}),
     },
     orderBy: { id: "asc" },
     select: {
-      id: true, startsOn: true, endsOn: true, fixedFeeSnapshot: true,
+      id: true, ...participationSelect, fixedFeeSnapshot: true,
       student: { select: { id: true, fullName: true } },
     },
   });
@@ -108,15 +114,17 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
         ...(scope ? { startsAt: { gte: vietnamMidnight(scope.start), lt: vietnamMidnight(scope.next) } } : {}),
       },
     },
-    select: { enrollmentId: true, lessonSession: { select: { startsAt: true } } },
+    select: { id: true, makeUpForParticipantId: true, enrollmentId: true, lessonSession: { select: { startsAt: true } } },
   }) : [];
+  const valid = await validMakeUps(tx, sessions ? participants : pendingFees, now);
   const enrollmentMap = new Map(enrollments.map((row) => [row.id, row]));
   const pendingEnrollmentIds = new Set(pendingFees.flatMap((row) => {
     const enrollment = enrollmentMap.get(row.enrollmentId);
-    const day = pricingDay(row.lessonSession.startsAt);
-    return enrollment && day >= enrollment.startsOn && (!enrollment.endsOn || day <= enrollment.endsOn) ? [row.enrollmentId] : [];
+    return enrollment && eligibleParticipant(enrollment, row.lessonSession.startsAt, row, valid) ? [row.enrollmentId] : [];
   }));
-  const rows = enrollments.map((enrollment) => {
+  const rows = enrollments.filter(e => !sessions || !e.endsOn || e.endsOn >= sessions.start ||
+    byEnrollment.get(e.id)?.some(p => valid.has(p.id) && p.lessonSession.status !== "CANCELLED")
+  ).map((enrollment) => {
     const items: ChargeSource[] = [];
     const periodStartsOn = scope?.start ?? enrollment.startsOn;
     const periodEndsOn = scope?.end ?? enrollment.endsOn ?? enrollment.startsOn;
@@ -134,8 +142,7 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
     }
     const lessons = (byEnrollment.get(enrollment.id) ?? []).flatMap((participant) => {
       const lesson = participant.lessonSession;
-      const day = pricingDay(lesson.startsAt);
-      if (day < enrollment.startsOn || (enrollment.endsOn && day > enrollment.endsOn)) return [];
+      if (!eligibleParticipant(enrollment, lesson.startsAt, participant, valid)) return [];
       const booked = policy !== "PER_BOOKED_SESSION" || lesson.availabilitySlotId !== null ||
         (participant.makeUpForParticipantId !== null && participant.billabilityOverride === true);
       const amount = sessionCharge(policy, {
@@ -212,6 +219,27 @@ async function lockedBill(tx: Tx, tutorId: string, id: string, lockSource = fals
   return bill;
 }
 
+// Both sides of the attendance/charge dependency must use Serializable.
+// Only retry known transaction aborts. Delivery stays outside this boundary.
+async function issueTransaction<T>(db: typeof prisma, run: (tx: Tx) => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await db.$transaction(run, { isolationLevel: "Serializable" });
+    } catch (error) {
+      if (error instanceof ServiceError) throw error;
+      const failure = error as { code?: string; meta?: { code?: string; driverAdapterError?: unknown } } | null;
+      const code = failure?.code;
+      // Raw enrollment locks can surface SQLSTATE inside Prisma P2010.
+      const state = code === "P2010" ? failure?.meta?.code : code;
+      const aborted = writeConflict(error) || state === "40001" || state === "40P01" ||
+        (code === "P2010" && writeConflict(failure?.meta?.driverAdapterError));
+      if (aborted && attempt < 2) continue;
+      if (aborted || code === "P2002") throw conflict("Charges changed. Preview them again before issuing.");
+      throw error;
+    }
+  }
+}
+
 export function createBillingService(db = prisma, clock = () => new Date()) {
   return {
     async options(tutorId: string) {
@@ -225,7 +253,7 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
       const classId = billingId(rawId);
       if (!await db.class.findFirst({ where: { id: classId, tutorId }, select: { id: true } })) throw notFound();
       const items = await db.enrollment.findMany({
-        where: { classId, class: { tutorId } }, orderBy: [{ student: { fullName: "asc" } }, { startsOn: "desc" }, { id: "asc" }],
+        where: { classId, cancelledAt: null, class: { tutorId } }, orderBy: [{ student: { fullName: "asc" } }, { startsOn: "desc" }, { id: "asc" }],
         select: { id: true, startsOn: true, endsOn: true, student: { select: { id: true, fullName: true } } },
       });
       return { items };
@@ -235,8 +263,9 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
     },
     async issue(tutorId: string, input: Input) {
       if (typeof input.revision !== "string") return billingInputError("Preview the charges before issuing bills.");
-      const adjustments = parseAdjustments(input.adjustments);
-      const { bills, notices } = await db.$transaction(async (tx) => {
+      const revision = input.revision;
+      const { bills, notices } = await issueTransaction(db, async (tx) => {
+        const adjustments = parseAdjustments(input.adjustments);
         const now = clock();
         const initial = await preview(tx, tutorId, input, now);
         for (const row of initial.rows) await lockEnrollment(tx, row.enrollmentId);
@@ -244,7 +273,7 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
         if (current.attendancePending) {
           throw new ServiceError(409, "ATTENDANCE_PENDING", "Complete pending attendance for the selected students before issuing bills.");
         }
-        if (current.revision !== input.revision) throw conflict("Charges changed. Preview them again before issuing.");
+        if (current.revision !== revision) throw conflict("Charges changed. Preview them again before issuing.");
         if ([...adjustments.keys()].some((id) => !current.rows.some((row) => row.enrollmentId === id && row.items.length))) {
           billingInputError("Adjustments require an eligible tuition charge.");
         }

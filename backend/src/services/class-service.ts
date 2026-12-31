@@ -1,3 +1,4 @@
+import { openMemberships } from "./participation.js";
 import { ClassStatus, ClassType, TuitionPolicy, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
 import { ALLOWED_POLICIES } from "../constants/class-rules.js";
@@ -134,12 +135,12 @@ async function hasHistory(classId: string): Promise<boolean> {
 
 export async function updateClass(tutorId: string, classId: string, input: UpdateClassInput, db: Pick<typeof prisma, "$transaction"> = prisma) {
   return db.$transaction(async tx => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${classId}, 1))`;
     return updateOwnedClass(tx, tutorId, classId, input);
   });
 }
 
-async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, classId: string, input: UpdateClassInput) {
+export async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, classId: string, input: UpdateClassInput) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${classId}, 1))`;
   const day = pricingDay();
   const include = { pricingTerms: defaultPriceTerms(day) };
   const existing = await tx.class.findFirst({ where: { id: classId, tutorId }, include });
@@ -190,7 +191,7 @@ async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, c
       }
     } else if (input.capacity != null) {
       const activeEnrollments = await tx.enrollment.count({
-        where: { classId, endsOn: null },
+        where: { classId, ...openMemberships(pricingDay()) },
       });
       if (input.capacity < activeEnrollments) {
         fields.capacity = `Capacity cannot be less than current active enrollment count (${activeEnrollments}).`;
@@ -316,7 +317,7 @@ export async function listClasses(tutorId: string, status?: ClassStatus) {
   return prisma.class.findMany({
     where: { tutorId, ...(status ? { status } : {}) },
     orderBy: [{ updatedAt: "desc" }],
-    include: { _count: { select: { enrollments: true } }, pricingTerms: defaultPriceTerms(pricingDay()) },
+    include: { _count: { select: { enrollments: { where: openMemberships(pricingDay()) } } }, pricingTerms: defaultPriceTerms(pricingDay()) },
   });
 }
 

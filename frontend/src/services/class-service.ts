@@ -28,7 +28,25 @@ export type ClassItem = {
   updatedAt: string;
 };
 
+export type UpcomingLesson = {
+  id: string; startsAt: string; endsAt: string; recurringScheduleId: string | null;
+  availability?: boolean;
+};
+
+export type ClassSchedule = {
+  date: string; start: string; end: string; requestId: string;
+  weekdays?: number[]; count?: number; until?: string;
+  lessonId?: string; originalStart?: string; originalEnd?: string; scope?: string;
+  availability?: boolean;
+};
+
+export async function fetchUpcomingLessons(id: string) {
+  const response = await apiRequest<{ items: UpcomingLesson[] }>(`/api/classes/${id}/upcoming`, { headers: await authHeaders() });
+  return response.items;
+}
+
 export type CreateClassPayload = {
+  schedule?: ClassSchedule;
   name: string;
   subject?: string;
   description?: string;
@@ -42,6 +60,7 @@ export type CreateClassPayload = {
 };
 
 export type UpdateClassPayload = {
+  schedule?: ClassSchedule;
   name?: string;
   subject?: string | null;
   description?: string | null;
@@ -53,13 +72,13 @@ export type UpdateClassPayload = {
   status?: ClassStatus;
 };
 
-export const CLASS_TYPE_LABELS: Record<ClassType, string> = {
+export const CLASS_TYPE_LABELS = {
   FIXED_GROUP: "Fixed Group",
   FIXED_PRIVATE: "Fixed Private",
   FLEXIBLE_PRIVATE: "Flexible Private",
   COURSE: "Fixed Course",
   WORKSHOP: "Workshop",
-};
+} as const satisfies Record<ClassType, string>;
 
 export const TUITION_POLICY_LABELS: Record<TuitionPolicy, string> = {
   FIXED_MONTHLY: "Fixed monthly",

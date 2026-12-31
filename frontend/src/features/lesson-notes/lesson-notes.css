@@ -1,0 +1,112 @@
+.lesson-notes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+  flex: none;
+  overflow-wrap: anywhere;
+}
+.lesson-notes h3 { font: var(--text-heading); }
+.lesson-notes p, .lesson-notes__row > span { color: var(--ink-muted); font: var(--text-body-sm); }
+.lesson-notes__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.lesson-notes textarea {
+  width: 100%;
+  padding: var(--space-3);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  resize: vertical;
+  min-height: 8rem;
+}
+.lesson-notes textarea:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.lesson-notes button { min-height: 44px; }
+.lesson-notes [role="alert"] { color: var(--danger); }
+.lesson-notes [role="status"] { color: var(--success); }
+.lesson-notes [role]:empty { margin-block: calc(var(--space-3) / -2); }
+.lesson-notes__latest { white-space: pre-wrap; }
+
+/* Keep the lesson context and close control reachable on narrow screens. */
+.student-feedback-dialog .pw-dialog__titles,
+.lesson-details .pw-dialog__titles {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  max-height: 20vh;
+  overflow-y: auto;
+}
+
+.feedback-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font: var(--text-body-sm);
+}
+.feedback-control [role="alert"] { color: var(--danger); }
+.feedback-control [role="status"] { color: var(--success); }
+.att-note-tools { padding: 0 var(--space-5) var(--space-3); }
+.feedback-action .pw-btn {
+  color: var(--accent-strong);
+  padding-inline: var(--space-1);
+  white-space: normal;
+  text-align: left;
+}
+.lesson-details .pw-stat__top { flex-wrap: wrap; gap: var(--space-2); }
+.lesson-details .pw-table__session { overflow-wrap: anywhere; }
+.lesson-details .pw-dialog__body > .pw-card { flex-shrink: 0; }
+@media (max-width: 600px) {
+  .feedback-action .pw-btn, .feedback-control .pw-btn { min-height: 44px; }
+  .lesson-details .pw-table :is(td, th) { padding-inline: var(--space-1); }
+  .lesson-details .pw-dialog__body { padding-inline: var(--space-3); }
+}
+.student-detail:has(.lesson-notes) { min-width: 0; overflow-wrap: anywhere; }
+.feedback-table { min-width: 0; }
+.feedback-table .pw-table { table-layout: fixed; }
+.feedback-table .pw-table td { overflow-wrap: anywhere; }
+.feedback-table .pw-table__session { max-width: 100%; }
+.feedback-table .pw-table__session > span { min-width: 0; }
+.feedback-selected { background: var(--accent-soft); }
+.feedback-expanded > td { padding: 0; }
+.feedback-selected > .lesson-notes, .feedback-expanded .lesson-notes {
+  background: var(--surface);
+  border-inline-start: 3px solid var(--accent-strong);
+  padding: var(--space-4);
+  scroll-margin-block: var(--space-4);
+}
+.feedback-selected .lesson-notes h3, .feedback-expanded h3 { font: var(--text-subheading); }
+.feedback-buttons { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.lesson-notes .pw-dialog-stage { padding: 0; background: transparent; }
+.lesson-notes .pw-dialog__foot { flex-wrap: wrap; }
+.lesson-notes .pw-dialog__title { font: var(--text-subheading); }
+.lesson-notes .pw-dialog { max-height: none; box-shadow: none; }
+.lesson-notes textarea { scroll-margin-block: 6rem; }
+.feedback-action small { display: block; color: var(--ink-muted); }
+:is(.feedback-expanded, .feedback-selected) .pw-toastregion--inline {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .lesson-details { max-height: calc(100dvh - 32px); }
+  .feedback-table .pw-table tr:not(.feedback-expanded) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
+    align-items: center;
+    border-top: 1px solid var(--line);
+  }
+  .feedback-table .pw-table :is(thead,tbody,tr.feedback-expanded,tr.feedback-expanded td) { display: block; }
+  .feedback-table .pw-table tr > :is(td, th) { border-top: none; padding-block: var(--space-2); }
+  .feedback-table .pw-table th:nth-child(3) { display: none; }
+  .feedback-table .pw-table td:nth-child(3) { grid-column: 1 / -1; padding-block: 0; }
+  .feedback-table .pw-table .feedback-expanded > td { padding: 0; }
+  .feedback-buttons { justify-content: flex-end; flex: 1 0 100%; }
+  .lesson-notes .pw-dialog__foot { padding: var(--space-2); }
+  .lesson-notes .pw-dialog__head { padding: var(--space-2); }
+}

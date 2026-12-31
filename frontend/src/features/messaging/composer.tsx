@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { useComposerDraft, nextDraftToken } from './composer-drafts';
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { InlineFormula, BlockFormula } from './formula-shortcuts';
@@ -13,14 +14,6 @@ import { ALLOWED_IMAGE_TYPES } from "./constants";
 import { checkCanSend } from "./messages";
 import type { MessagingService } from "./messaging-service";
 import type { AttachmentStatus, MessageAttachment } from "./types";
-
-type Draft = {
-  token: number;
-  file: File;
-  status: AttachmentStatus;
-  attachment: MessageAttachment | null;
-  previewUrl: string;
-};
 
 const STATUS_TEXT: Record<AttachmentStatus, { label: string; tone: BadgeTone }> = {
   UPLOADING: { label: "Uploading", tone: "neutral" },
@@ -41,18 +34,19 @@ function previewFor(file: File): string {
 }
 
 export function Composer({ service, onSend, conversationId, aiMessageId, onCloseAi }: Props) {
-  const [text, setText] = useState("");
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const savedDraft = useComposerDraft(service, conversationId);
+  const [text, setText] = useState(() => savedDraft.doc ? documentText(savedDraft.doc) : '');
+  const draft = savedDraft.photo;
+  const setDraft = savedDraft.setPhoto;
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const form = useRef<HTMLFormElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const tokens = useRef(0);
-  const previewUrl = draft?.previewUrl ?? "";
   const [formula, setFormula] = useState<FormulaDraft | null>(null);
   const [replacement, setReplacement] = useState<DocumentNode | null>(null);
   const editor = useEditor({
+    content: savedDraft.doc,
     shouldRerenderOnTransaction: true,
     extensions: [StarterKit.configure({ heading: false, blockquote: false, code: false, codeBlock: false, horizontalRule: false,
       link: { openOnClick: false } }), InlineFormula.configure({
@@ -62,7 +56,10 @@ export function Composer({ service, onSend, conversationId, aiMessageId, onClose
         katexOptions: { ...katexOptions, throwOnError: false },
         onClick: (node, pos) => setFormula({ latex: node.attrs.latex, block: true, pos, to: pos + node.nodeSize }),
       })],
-    onUpdate: ({ editor }) => setText(documentText(editor.getJSON() as DocumentNode)),
+    onUpdate: ({ editor }) => {
+      const doc = editor.getJSON() as DocumentNode;
+      setText(documentText(doc)); savedDraft.setDoc(doc);
+    },
     editorProps: {
       attributes: { role: "textbox", "aria-label": "Message", "aria-multiline": "true", "data-placeholder": "Write a message" },
       handleKeyDown: (view, event) => {
@@ -81,12 +78,6 @@ export function Composer({ service, onSend, conversationId, aiMessageId, onClose
       },
     },
   });
-
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-    };
-  }, [previewUrl]);
 
   function upload(file: File, token: number) {
     (service.uploadImageForConversation && conversationId ? service.uploadImageForConversation(conversationId, file) : service.uploadImage(file))
@@ -109,16 +100,15 @@ export function Composer({ service, onSend, conversationId, aiMessageId, onClose
       setNotice(problem);
       return;
     }
-    tokens.current += 1;
+    const token = nextDraftToken();
     setNotice("");
-    setDraft({ token: tokens.current, file, status: "UPLOADING", attachment: null, previewUrl: previewFor(file) });
-    upload(file, tokens.current);
+    setDraft({ token, file, status: "UPLOADING", attachment: null, previewUrl: previewFor(file) });
+    upload(file, token);
   }
 
   function retryUpload() {
     if (!draft) return;
-    tokens.current += 1;
-    const token = tokens.current;
+    const token = nextDraftToken();
     setNotice("");
     setDraft({ ...draft, token, status: "UPLOADING" });
     upload(draft.file, token);
@@ -143,6 +133,7 @@ export function Composer({ service, onSend, conversationId, aiMessageId, onClose
 
   function insertReply(doc: DocumentNode) {
     editor?.commands.setContent(doc);
+    savedDraft.setDoc(doc);
     setText(documentText(doc));
     setReplacement(null);
     onCloseAi?.();
@@ -220,8 +211,10 @@ export function Composer({ service, onSend, conversationId, aiMessageId, onClose
           </div>
         </div>
       </div>
+      <details className="msg-composer-help"><summary>Keyboard &amp; math shortcuts</summary>
       <p className="msg-hint">{editor?.isActive("listItem") ? "Enter for next item · Ctrl/Cmd+Enter to send" : "Enter to send · Shift+Enter for a new line"} · Drop or paste a photo</p>
       <p className="msg-hint">{'Math: type $x^2$ inline or $$x^2$$ on its own line. Ctrl/Cmd+Shift+M opens the formula editor.'}</p>
+      </details>
     </form>
     {formula && <FormulaDialog initial={formula} onClose={() => setFormula(null)} onSave={(latex, block) => {
       if (!editor) return;

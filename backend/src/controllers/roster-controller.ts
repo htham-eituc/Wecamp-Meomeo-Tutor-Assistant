@@ -11,7 +11,7 @@ import { createStudent, deleteStudent, getStudent, listStudents, updateStudent }
 function fail(res: Response, error: unknown) {
   if (error instanceof ServiceError) {
     return res.status(error.status).json({
-      error: { code: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}) },
+      error: { lessons: error.lessons, code: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}) },
     });
   }
   console.error("Unexpected roster error:", error);

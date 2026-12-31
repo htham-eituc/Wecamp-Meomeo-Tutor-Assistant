@@ -24,6 +24,7 @@ import type {
  * Rejections carry a message that is safe to show to the user.
  */
 export interface MessagingService {
+  hasUnreadMessages?(): Promise<boolean>;
   generateReply?(options: ReplyOptions, signal?: AbortSignal): Promise<Reply>;
   subscribe?(id: string, listener: () => void): () => void;
   uploadImageForConversation?(id: string, file: File): Promise<UploadedImage>;
