@@ -3,7 +3,7 @@ import { authClient } from "../lib/supabase";
 import type { InviteState } from "../features/students/invitation-service";
 
 export type ClassType = "FIXED_GROUP" | "FIXED_PRIVATE" | "FLEXIBLE_PRIVATE" | "COURSE" | "WORKSHOP";
-export type TuitionPolicy = "FIXED_MONTHLY" | "PER_SCHEDULED_SESSION" | "PER_ATTENDED_SESSION" | "PER_SESSION" | "HOURLY" | "PER_BOOKED_SESSION" | "FIXED_COURSE_FEE" | "ONE_TIME_WORKSHOP_FEE";
+export type TuitionPolicy = "FIXED_MONTHLY" | "PER_SCHEDULED_SESSION" | "PER_ATTENDED_SESSION" | "PER_SESSION" | "HOURLY" | "PER_BOOKED_SESSION" | "PREPAID_PACKAGE" | "FIXED_COURSE_FEE" | "ONE_TIME_WORKSHOP_FEE";
 export type ClassStatus = "DRAFT" | "PUBLISHED" | "COMPLETED" | "ARCHIVED";
 
 export type ClassItem = {
@@ -29,7 +29,25 @@ export type ClassItem = {
   updatedAt: string;
 };
 
+export type UpcomingLesson = {
+  id: string; startsAt: string; endsAt: string; recurringScheduleId: string | null;
+  availability?: boolean;
+};
+
+export type ClassSchedule = {
+  date: string; start: string; end: string; requestId: string;
+  weekdays?: number[]; count?: number; until?: string;
+  lessonId?: string; originalStart?: string; originalEnd?: string; scope?: string;
+  availability?: boolean;
+};
+
+export async function fetchUpcomingLessons(id: string) {
+  const response = await apiRequest<{ items: UpcomingLesson[] }>(`/api/classes/${id}/upcoming`, { headers: await authHeaders() });
+  return response.items;
+}
+
 export type CreateClassPayload = {
+  schedule?: ClassSchedule;
   name: string;
   subject?: string;
   description?: string;
@@ -43,6 +61,7 @@ export type CreateClassPayload = {
 };
 
 export type UpdateClassPayload = {
+  schedule?: ClassSchedule;
   name?: string;
   subject?: string | null;
   description?: string | null;
@@ -69,6 +88,7 @@ export const TUITION_POLICY_LABELS: Record<TuitionPolicy, string> = {
   PER_SESSION: "Per session",
   HOURLY: "Hourly",
   PER_BOOKED_SESSION: "Per booked session",
+  PREPAID_PACKAGE: "Prepaid package",
   FIXED_COURSE_FEE: "Fixed course fee",
   ONE_TIME_WORKSHOP_FEE: "One-time fee",
 };
@@ -80,14 +100,15 @@ export const TUITION_POLICY_SHORT: Record<TuitionPolicy, string> = {
   PER_SESSION: "/ session",
   HOURLY: "/ hour",
   PER_BOOKED_SESSION: "/ booked",
+  PREPAID_PACKAGE: "/ package",
   FIXED_COURSE_FEE: "/ course",
   ONE_TIME_WORKSHOP_FEE: "One-time",
 };
 
 export const ALLOWED_POLICIES: Record<ClassType, TuitionPolicy[]> = {
   FIXED_GROUP: ["FIXED_MONTHLY", "PER_SCHEDULED_SESSION", "PER_ATTENDED_SESSION"],
-  FIXED_PRIVATE: ["FIXED_MONTHLY", "PER_SCHEDULED_SESSION", "PER_SESSION", "HOURLY"],
-  FLEXIBLE_PRIVATE: ["PER_BOOKED_SESSION", "PER_SESSION", "HOURLY"],
+  FIXED_PRIVATE: ["FIXED_MONTHLY", "PER_SCHEDULED_SESSION", "PER_SESSION", "HOURLY", "PREPAID_PACKAGE"],
+  FLEXIBLE_PRIVATE: ["PER_BOOKED_SESSION", "PER_SESSION", "HOURLY", "PREPAID_PACKAGE"],
   COURSE: ["FIXED_COURSE_FEE", "PER_SCHEDULED_SESSION"],
   WORKSHOP: ["ONE_TIME_WORKSHOP_FEE"],
 };

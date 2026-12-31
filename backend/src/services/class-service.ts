@@ -136,12 +136,12 @@ async function hasHistory(classId: string): Promise<boolean> {
 
 export async function updateClass(tutorId: string, classId: string, input: UpdateClassInput, db: Pick<typeof prisma, "$transaction"> = prisma) {
   return db.$transaction(async tx => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${classId}, 1))`;
     return updateOwnedClass(tx, tutorId, classId, input);
   });
 }
 
-async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, classId: string, input: UpdateClassInput) {
+export async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, classId: string, input: UpdateClassInput) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${classId}, 1))`;
   const day = pricingDay();
   const include = { pricingTerms: defaultPriceTerms(day) };
   const existing = await tx.class.findFirst({ where: { id: classId, tutorId }, include });

@@ -57,13 +57,13 @@ export function submission(body: unknown) {
 }
 
 export function supportsPrepaid(kind: ClassType, policy: TuitionPolicy) {
-  return (kind === "FIXED_PRIVATE" || kind === "FLEXIBLE_PRIVATE") &&
+  return policy === "PREPAID_PACKAGE" || (kind === "FIXED_PRIVATE" || kind === "FLEXIBLE_PRIVATE") &&
     (policy === "PER_SESSION" || policy === "HOURLY" ||
       policy === (kind === "FIXED_PRIVATE" ? "PER_SCHEDULED_SESSION" : "PER_BOOKED_SESSION"));
 }
 
 export function needsRate(policy: TuitionPolicy) {
-  return !["FIXED_MONTHLY", "FIXED_COURSE_FEE", "ONE_TIME_WORKSHOP_FEE"].includes(policy);
+  return !["FIXED_MONTHLY", "FIXED_COURSE_FEE", "ONE_TIME_WORKSHOP_FEE", "PREPAID_PACKAGE"].includes(policy);
 }
 
 export function billable(policy: TuitionPolicy, mark: AttendanceStatus, delivered: boolean,

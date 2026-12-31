@@ -56,6 +56,7 @@ function privateLesson(l: Lesson) {
 }
 
 export function supportsPrepaid(l: Lesson) {
+  if (l.policy === "PREPAID_PACKAGE") return true;
   if (!privateLesson(l)) return false;
   return (
     l.policy === "PER_SESSION" ||
@@ -70,6 +71,7 @@ export function supportsPrepaid(l: Lesson) {
 export function tuitionLabel(policy: TuitionPolicy, row: ParticipantDto): string | null {
   if (row.attendanceStatus === "PENDING" || row.prepaidCovered) return null;
   switch (policy) {
+    case "PREPAID_PACKAGE": return "Prepaid package";
     case "FIXED_MONTHLY": return "Covered by monthly tuition";
     case "FIXED_COURSE_FEE": return "Covered by course fee";
     case "ONE_TIME_WORKSHOP_FEE": return "Covered by workshop fee";
@@ -83,6 +85,7 @@ export const noShowPolicy: Record<Lesson["policy"], string> = {
   PER_BOOKED_SESSION: "Billable if delivered",
   PER_SCHEDULED_SESSION: "Billable if delivered",
   PER_ATTENDED_SESSION: "No attendance charge",
+  PREPAID_PACKAGE: "No session deducted",
   FIXED_MONTHLY: "Fee unchanged",
   FIXED_COURSE_FEE: "Fee unchanged",
   ONE_TIME_WORKSHOP_FEE: "Fee unchanged",

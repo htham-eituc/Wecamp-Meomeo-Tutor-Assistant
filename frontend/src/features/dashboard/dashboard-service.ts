@@ -1,3 +1,4 @@
+import { authedRequest } from "../../services/authed";
 import { MOCK_STATS, mockLessons, mockTrends, mockUnpaidBills } from "./fixtures";
 import type {
   DashboardLesson,
@@ -31,10 +32,10 @@ type Providers = {
  * To move a section to the backend, add its function to `apiProviders` and set it to "api".
  */
 const SOURCES: Record<keyof Providers, "mock" | "api"> = {
-  stats: "mock",
-  lessons: "mock",
-  unpaidBills: "mock",
-  trends: "mock",
+  stats: "api",
+  lessons: "api",
+  unpaidBills: "api",
+  trends: "api",
 };
 
 const MOCK_DELAY_MS = 250;
@@ -59,8 +60,13 @@ const mockProviders: Providers = {
   },
 };
 
-/** Real endpoints go here as the backend provides them. */
-const apiProviders: Partial<Providers> = {};
+/** The backend answers in the same shapes as ./types, so nothing is mapped here. */
+const apiProviders: Partial<Providers> = {
+  stats: () => authedRequest<DashboardStats>("/api/dashboard/stats"),
+  lessons: () => authedRequest<DashboardLesson[]>("/api/dashboard/lessons"),
+  unpaidBills: () => authedRequest<UnpaidBill[]>("/api/dashboard/unpaid-bills"),
+  trends: () => authedRequest<Trends>("/api/dashboard/trends"),
+};
 
 function provider<K extends keyof Providers>(section: K): Providers[K] {
   if (SOURCES[section] === "api") {

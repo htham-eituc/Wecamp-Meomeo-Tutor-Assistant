@@ -10,7 +10,8 @@ import * as enrollments from "../src/features/students/enrollment-service";
 import * as invites from "../src/features/students/invitation-service";
 
 vi.mock("../src/services/class-service", async original => ({
-  ...await original<typeof classes>(), fetchClass: vi.fn(), fetchClassMembers: vi.fn(), updateClass: vi.fn(),
+  ...await original<typeof classes>(), fetchClass: vi.fn(), fetchClassMembers: vi.fn(),
+  fetchUpcomingLessons: vi.fn(), updateClass: vi.fn(),
 }));
 vi.mock("../src/features/students/student-service", async original => ({
   ...await original<typeof students>(), getStudent: vi.fn(), listStudents: vi.fn(),
@@ -41,6 +42,7 @@ const current: enrollments.Enrollment = {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(classes.fetchClass).mockResolvedValue(cls);
+  vi.mocked(classes.fetchUpcomingLessons).mockResolvedValue([]);
   vi.mocked(classes.fetchClassMembers).mockResolvedValue({
     class: { ...cls, activeStudentCount: 1 }, recurringSchedules: [],
     items: [{ ...current, status: "active", canEdit: true, student: {
@@ -62,7 +64,11 @@ function renderStudents() {
 }
 
 it("edits on Overview and keeps the same page on cancel and save", async () => {
-  vi.mocked(classes.updateClass).mockResolvedValue({ ...cls, name: "Math Grade 7", capacity: 10 });
+  const saved = { ...cls, name: "Math Grade 7", capacity: 10 };
+  vi.mocked(classes.updateClass).mockImplementation(async () => {
+    vi.mocked(classes.fetchClass).mockResolvedValue(saved);
+    return saved;
+  });
   const user = userEvent.setup();
   render(<MemoryRouter initialEntries={["/tutor/classes/math"]}>
     <Routes>

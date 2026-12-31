@@ -1,5 +1,6 @@
 import { fuzzySearch } from "@wecamp/search";
-import { useEffect, useMemo, useState, type SyntheticEvent } from "react";
+import { ClassListContext, createClassList } from "../../features/classes/class-list";
+import { useContext, useSyncExternalStore, useEffect, useMemo, useState, type SyntheticEvent } from "react";
 import { Link } from "react-router-dom";
 
 import defaultCover from "../../assets/class-cover-default.webp";
@@ -20,7 +21,6 @@ import { getImageSources } from "../../services/storage-service";
 import {
   CLASS_TYPE_LABELS,
   TUITION_POLICY_SHORT,
-  fetchClasses,
   updateClass,
   archiveClass,
   type ClassItem,
@@ -47,10 +47,16 @@ const TYPE_OPTIONS: { value: string; label: string }[] = [
   ...Object.entries(CLASS_TYPE_LABELS).map(([v, l]) => ({ value: v, label: l })),
 ];
 
+const EMPTY_CLASSES: ClassItem[] = [];
+
 export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}) {
   const [focusedId, setFocusedId] = useState(initialClassId);
-  const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const sharedList = useContext(ClassListContext);
+  const [localList] = useState(createClassList);
+  const list = sharedList ?? localList;
+  const snapshot = useSyncExternalStore(list.subscribe, list.getSnapshot);
+  const classes = snapshot.items ?? EMPTY_CLASSES;
+  const loading = !snapshot.items && !snapshot.error;
   const [error, setError] = useState("");
 
   const [search, setSearch] = useState("");
@@ -60,35 +66,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
   const [formTarget, setFormTarget] = useState<ClassItem | "new" | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<ClassItem | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        setLoading(true);
-        setError("");
-        const items = await fetchClasses();
-        if (!cancelled) setClasses(items);
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load classes.");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
-  async function load() {
-    try {
-      setLoading(true);
-      setError("");
-      const items = await fetchClasses();
-      setClasses(items);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load classes.");
-    } finally {
-      setLoading(false);
-    }
-  }
+  useEffect(() => { void list.refresh(); }, [list]);
 
   const filtered = useMemo(() => {
     if (focusedId) return classes.filter(c => c.id === focusedId);
@@ -99,38 +77,38 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
   }, [classes, search, filterStatus, filterType, focusedId]);
 
   async function handlePublish(cls: ClassItem) {
+    setError("");
     try {
-      await updateClass(cls.id, { status: "PUBLISHED" });
-      await load();
+      list.save(await updateClass(cls.id, { status: "PUBLISHED" }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Publish failed.");
     }
   }
 
   async function handleUnpublish(cls: ClassItem) {
+    setError("");
     try {
-      await updateClass(cls.id, { status: "DRAFT" });
-      await load();
+      list.save(await updateClass(cls.id, { status: "DRAFT" }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unpublish failed.");
     }
   }
 
   async function handleRestore(cls: ClassItem) {
+    setError("");
     try {
-      await updateClass(cls.id, { status: "DRAFT" });
-      await load();
+      list.save(await updateClass(cls.id, { status: "DRAFT" }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Restore failed.");
     }
   }
 
   async function handleArchive() {
+    setError("");
     if (!archiveTarget) return;
     try {
-      await archiveClass(archiveTarget.id);
+      list.save(await archiveClass(archiveTarget.id));
       setArchiveTarget(null);
-      await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Archive failed.");
     }
@@ -170,9 +148,10 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
         actions={<Button icon="plus" onClick={() => setFormTarget("new")}>New class</Button>}
       />
 
-      {error && classes.length > 0 && (
+      {(error || snapshot.error) && (
         <Card tone="sunken" padding="sm" className="mb-4">
-          <p style={{ color: "var(--danger)" }}>{error}</p>
+          <p style={{ color: "var(--danger)" }}>{error || snapshot.error}</p>
+          {snapshot.error && <Button variant="ghost" onClick={() => { setError(""); void list.refresh(); }}>Retry</Button>}
         </Card>
       )}
 
@@ -277,7 +256,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
 
       {formTarget && <ClassFormDialog editingClass={formTarget === "new" ? null : formTarget}
         onClose={() => setFormTarget(null)}
-        onSaved={() => { setFormTarget(null); void load(); }} />}
+        onSaved={saved => { list.save(saved); setFormTarget(null); }} />}
 
       <ConfirmDialog
         open={!!archiveTarget}

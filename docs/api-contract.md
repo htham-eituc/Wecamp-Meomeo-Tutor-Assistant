@@ -352,9 +352,9 @@ Deployment notes
 
 - The repository includes `20261227000000_align_tuition_billing_policies` for private prepaid policies, PER_SESSION, snapshots and billing. Deployment has not been verified. Older guards may cause 409 DATABASE_RULE_CONFLICT. Missing applicable PricingTerm returns 409 NO_PRICING. An existing snapshot (including zero) takes precedence, followed by an enrollment term, then the class default for the lesson day.
 
-### Shared prepaid synchronization deferred
+### Prepaid attendance
 
-WM-54 still writes LESSON_CONSUMPTION and REVERSAL entries directly inside its Serializable attendance transaction. WM-55 displays the coverage, balance, billability and mark locks returned by WM-54. The Billing helper `syncPrepaidAttendance` is available but is not called by Attendance. Replacing the existing writer and coordinating enrollment locks with Billing are separate follow-up work. Never run both writers for the same transition.
+WM-54 writes LESSON_CONSUMPTION and REVERSAL entries inside its Serializable attendance transaction. WM-55 displays the resulting coverage, balance, billability and mark locks. Paying a package bill credits sessions through the payment transaction.
 
 Rollback and concurrency have been exercised on disposable PostgreSQL with synthetic fixtures. The opt-in test first checks uncommitted lesson, participant and ledger writes, forces a failure, then compares a fresh database read with the original rows and balance before running the committing races. The separate integration/attendance-concurrency.ts script requires an already prepared disposable local attendance_test database, two past scheduled Flexible Private hourly/booked lessons with one pending participant each on the same enrollment and exactly one credit. Set ATTENDANCE_TEST_MODE=disposable-local, ATTENDANCE_TEST_URL (127.0.0.1 only), ATTENDANCE_TEST_TUTOR, ATTENDANCE_TEST_FIRST and ATTENDANCE_TEST_SECOND, then run `../node_modules/.bin/tsx src/tests/integration/attendance-concurrency.ts` from backend. It commits fixture changes. Never target shared data.
 
@@ -455,15 +455,18 @@ All routes in this section require a Tutor session and scope records to that tut
 | GET | /api/billing/bills/:id | Bill ID | 200 bill with items, adjustments and payment |
 | POST | /api/billing/bills/:id/void | reason (required) | 200 voided bill |
 | POST | /api/billing/bills/:id/payment | amount, paidAt, method, optional note | 201 paid bill |
-| GET | /api/billing/enrollments/:id/prepaid | Enrollment ID | 200 ledger with credited, used and remaining sessions |
+| GET | /api/billing/payments | Optional classId, studentId, month, search, sort, direction, page, pageSize | 200 with one paginated list of payments, including paid package bills |
+| GET | /api/billing/enrollments/:id/prepaid | Enrollment ID | 200 ledger with credited, used, remaining and the linked bill item ID on package credits |
 | POST | /api/billing/enrollments/:id/prepaid | reason, deltaSessions, optional description | 201 updated ledger |
 
 - Billing selection includes classId and optional studentId. Use month (YYYY-MM) for monthly tuition, startsOn/endsOn (inclusive YYYY-MM-DD in Vietnam time) for lesson/hourly tuition, or optional enrollmentId for fixed course or workshop fees.
 - An adjustment contains enrollmentId, signed amountDelta and a nonblank description. Submit the latest revision when issuing. A changed preview returns 409 and must be refreshed.
-- The preview returns `attendancePending` for the selected class, students or enrollments, and billing period. This flag is true when a past, non-canceled lesson in that scope has Pending attendance. When issuing, the server rechecks attendance and returns `409 ATTENDANCE_PENDING` before creating any bills. This applies to all policies. Preview totals for fixed fees are independent of attendance.
+- The preview returns `attendancePending` for the selected class, students or enrollments, and billing period. This flag is true when a past, non-canceled lesson in that scope has Pending attendance. When issuing, the server rechecks attendance and returns `409 ATTENDANCE_PENDING` before creating any bills. Package previews and issuance skip this check. Preview totals for fixed fees are independent of attendance.
 - Bill list status is UNPAID, PAID or VOID. view=payments lists recorded payments and filters month by payment date. The default bill view filters month by bill period and preserves unpaid bills for ended or archived students.
 - A payment requires the full bill total, a nonfuture paidAt and a method of CASH or BANK_TRANSFER. Use YYYY-MM-DD in Vietnam time or an ISO timestamp with an offset. An already paid or void bill returns 409. Paid bills and payments are immutable in P0.
-- Manual prepaid reasons are OPENING_BALANCE, MANUAL_CREDIT and MANUAL_ADJUSTMENT. A manual adjustment requires a description. WM-54 retains its own attendance ledger writer pending shared prepaid integration (§6).
+- Manual prepaid reasons are OPENING_BALANCE, MANUAL_CREDIT and MANUAL_ADJUSTMENT. A manual adjustment requires a description. WM-54 records attendance deductions and reversals (§6).
+- For PREPAID_PACKAGE, preview and issue take classId, enrollmentId, packageSessions (positive integer), and optional packageAmount (whole VND). The server uses the effective PricingTerm if packageAmount is omitted. The bill date is the local issue date. A package bill may be issued for a current or upcoming enrollment in a published class. Only one unpaid package bill per enrollment can be issued at a time. Payment and the linked PACKAGE_PURCHASE credit commit together.
+- Payment History uses the receipt date in Vietnam time and shows each bill payment once. Package payments are labeled with their session count. Totals include package bills. Manual credit and adjustment entries affect the session balance only.
 
 ## 8. Dashboard, search, reports, and portal
 

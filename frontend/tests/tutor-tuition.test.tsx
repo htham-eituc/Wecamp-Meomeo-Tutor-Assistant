@@ -23,14 +23,17 @@ const initialBill = {
   voidReason: null as string | null, paymentStatus: "UNPAID", enrollment: { student, class: { name: "Math" } },
   items: [item], adjustments: [{ id: "adj", amountDelta: "-50000", description: "Discount" }], payment: null as Payment | null,
 };
+const packageClass = { id: "package", name: "Private English", classType: "FIXED_PRIVATE", tuitionPolicy: "PREPAID_PACKAGE" };
+let showPackageClass = false;
 let bill = { ...initialBill };
 let remaining = 0;
-let ledgerEntries: { id: string; createdAt: string; reason: string; deltaSessions: number; description: string }[] = [];
+let ledgerEntries: { id: string; createdAt: string; reason: string; deltaSessions: number; description?: string }[] = [];
 let issued = false;
 let previewFails = false;
 let pendingDetail: Promise<void> | undefined;
 
 beforeEach(() => {
+  showPackageClass = false;
   bill = { ...initialBill };
   remaining = 0;
   ledgerEntries = [];
@@ -41,11 +44,17 @@ beforeEach(() => {
   api.mockImplementation(async (path, init) => {
     const resource = path.replace("/api/billing", "").split("?")[0];
     const body = init?.body;
-    if (resource === "/options") return { classes, students: [student] };
+    if (resource === "/options") return { classes: showPackageClass ? [...classes, packageClass] : classes, students: [student] };
     if (/^\/classes\/.+\/enrollments$/.test(resource)) return { items: [enrollment] };
     if (resource === "/preview") {
       if (previewFails) throw new Error("Unable to calculate tuition.");
-      const sessions = (body as { classId: string }).classId === "private";
+      const selection = body as { classId: string; packageSessions?: number; packageAmount?: string };
+      const sessions = selection.classId === "private";
+      const amount = selection.packageAmount ?? "3000000";
+      if (selection.classId === "package") return { revision: "package-revision", attendancePending: false, rows: [{
+        enrollmentId: enrollment.id, student, ...period, subtotal: amount, lessons: [],
+        items: [{ ...item, description: `Prepaid package (${selection.packageSessions} sessions)`, amount, unitAmount: amount }],
+      }] };
       return { revision: "server-revision", attendancePending: sessions, rows: [{ enrollmentId: enrollment.id, student, ...period,
         subtotal: "800000", items: [item], lessons: sessions ? [{
           id: "lesson", participantId: "participant", startsAt: "2024-02-10T18:00:00.000Z", topic: "Past lesson",
@@ -54,9 +63,25 @@ beforeEach(() => {
       }] };
     }
     if (resource === "/bills") {
-      if (init?.method === "POST") { issued = true; return { bills: [bill] }; }
+      if (init?.method === "POST") {
+        issued = true;
+        const selection = body as { packageSessions?: number; packageAmount?: string };
+        if (selection.packageSessions) {
+          const amount = selection.packageAmount ?? "3000000";
+          bill = { ...bill, items: [{ ...item, description: `Prepaid package (${selection.packageSessions} sessions)`, amount, unitAmount: amount }],
+            totalAmount: amount, balanceDue: amount, adjustments: [], enrollment: { student, class: { name: "Private English" } } };
+        }
+        return { bills: [bill] };
+      }
       const show = !path.includes("view=payments") || bill.payment !== null;
-      return { items: show ? [bill] : [], total: show ? 1 : 0, summary: { totalBilled: "750000", outstanding: bill.balanceDue, paymentsRecorded: bill.payment?.amount ?? "0" } };
+      const received = BigInt(bill.payment?.amount ?? "0");
+      return { items: show ? [bill] : [], total: show ? 1 : 0, summary: { totalBilled: "750000", outstanding: bill.balanceDue, paymentsRecorded: received.toString() } };
+    }
+    if (resource === "/payments") {
+      const items = [
+        ...(bill.payment ? [{ ...bill.payment, id: bill.id, kind: "BILL", reference: "BILL-01234567", student: student.fullName, className: "Math" }] : []),
+      ];
+      return { items, total: items.length };
     }
     if (resource === "/bills/" + billId) {
       await pendingDetail;
@@ -176,6 +201,27 @@ it("shows the persisted total once, records full payment and removes paid action
   expect(paid.getByText("Paid " + formatMoney(750000n))).toBeTruthy();
   expect(paid.queryByRole("button", { name: "Void bill" })).toBeNull();
   expect(paid.queryByRole("button", { name: "Record payment" })).toBeNull();
+});
+
+it("issues a private package bill with a custom price and without attendance or monthly dates", async () => {
+  showPackageClass = true;
+  renderTuition();
+  const dialog = await openGenerate();
+  fireEvent.change(dialog.getByLabelText("Class"), { target: { value: "package" } });
+  await dialog.findByRole("option", { name: /Minh An/ });
+  fireEvent.change(dialog.getByLabelText("Enrollment"), { target: { value: enrollment.id } });
+  fireEvent.change(dialog.getByLabelText("Package sessions"), { target: { value: "12" } });
+  fireEvent.change(dialog.getByLabelText("Package price (VND)"), { target: { value: "2500000" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
+  await dialog.findByText("Prepaid package (12 sessions)");
+  expect(dialog.queryByLabelText("Billing month")).toBeNull();
+  expect(dialog.queryByText("Complete attendance before issuing bills")).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Issue 1 bill" }));
+  await screen.findByText("1 bill issued.");
+  expect(api).toHaveBeenCalledWith("/api/billing/bills", { method: "POST", body: {
+    classId: "package", enrollmentId: enrollment.id, packageSessions: 12, packageAmount: "2500000", revision: "package-revision", adjustments: [],
+  } });
+  expect((await openBill()).getByText("Prepaid package (12 sessions)")).toBeTruthy();
 });
 
 it("requires a void reason and shows the saved reason", async () => {

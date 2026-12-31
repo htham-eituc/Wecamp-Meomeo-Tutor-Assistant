@@ -234,7 +234,9 @@ export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, s
                     {label && <small>{label}</small>}
                     {p.source && (p.source.prepaidCovered || p.source.prepaidRemaining !== null) && (
                       <small>
-                        {p.source.prepaidCovered ? "One prepaid session used." : "No prepaid session used."}
+                        {p.source.prepaidCovered ? "One prepaid session used."
+                          : l.policy === "PREPAID_PACKAGE" && p.source.prepaidRemaining === 0
+                            ? "No credits left. Renew the package." : "No prepaid session used."}
                         {p.source.prepaidRemaining !== null && " Remaining: " + p.source.prepaidRemaining}
                       </small>
                     )}

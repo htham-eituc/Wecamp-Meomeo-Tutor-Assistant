@@ -90,6 +90,25 @@ test("every policy in ALLOWED_POLICIES is a valid TuitionPolicy enum value", () 
   }
 });
 
+test("fixed group has the three tuition policies defined in the use case", () => {
+  assert.deepEqual(ALLOWED_POLICIES[ClassType.FIXED_GROUP], [
+    TuitionPolicy.FIXED_MONTHLY,
+    TuitionPolicy.PER_SCHEDULED_SESSION,
+    TuitionPolicy.PER_ATTENDED_SESSION,
+  ]);
+});
+
+test("prepaid package is available only for private class types", () => {
+  assert.deepEqual(CLASS_TYPES.filter(type => ALLOWED_POLICIES[type].includes(TuitionPolicy.PREPAID_PACKAGE)), [
+    ClassType.FIXED_PRIVATE,
+    ClassType.FLEXIBLE_PRIVATE,
+  ]);
+  assert.deepEqual(ALLOWED_POLICIES[ClassType.COURSE], [
+    TuitionPolicy.FIXED_COURSE_FEE,
+    TuitionPolicy.PER_SCHEDULED_SESSION,
+  ]);
+});
+
 test("workshop allows only ONE_TIME_WORKSHOP_FEE", () => {
   assert.deepEqual(ALLOWED_POLICIES[ClassType.WORKSHOP], [TuitionPolicy.ONE_TIME_WORKSHOP_FEE]);
 });

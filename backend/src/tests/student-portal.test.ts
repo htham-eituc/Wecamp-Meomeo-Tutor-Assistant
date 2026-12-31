@@ -112,7 +112,7 @@ test("bill total already includes adjustments, and a payment settles it", () => 
     createdAt: new Date(), updatedAt: new Date(),
     enrollment: { classId: CLASS_ID, class: { name: "Toán 9" } },
     items: [{
-      id: "i1", billId: "b1", enrollmentId: "e1", itemType: "MONTHLY", lessonParticipantId: null,
+      id: "i1", billId: "b1", enrollmentId: "e1", itemType: "MONTHLY", packageSessions: null, lessonParticipantId: null,
       billingMonth: new Date("2026-12-01"), description: "Tuition 12/2026", quantity: 1 as never,
       unitAmount: 1_200_000n, amount: 1_200_000n, voidedAt: null, createdAt: new Date(), lessonParticipant: null,
     }],
@@ -130,7 +130,7 @@ test("bill total already includes adjustments, and a payment settles it", () => 
 test("bill lines follow the lesson dates even when they were created together", () => {
   const createdAt = new Date("2026-12-31T03:00:00Z");
   const line = (id: string, startsAt: string) => ({
-    id, billId: "b1", enrollmentId: "e1", itemType: "SESSION" as const, lessonParticipantId: `p-${id}`, billingMonth: null,
+    id, billId: "b1", enrollmentId: "e1", itemType: "SESSION" as const, packageSessions: null, lessonParticipantId: `p-${id}`, billingMonth: null,
     description: "Lesson tuition", quantity: 1 as never, unitAmount: 200_000n, amount: 200_000n, voidedAt: null, createdAt,
     lessonParticipant: { lessonSession: { startsAt: new Date(startsAt) } },
   });

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { ClassScheduleFields, type ScheduleChange } from "./class-schedule-fields";
 import defaultCover from "../../assets/class-cover-default.webp";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
@@ -61,6 +62,8 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
   const [form, setForm] = useState(() => editingClass ? formForClass(editingClass) : INITIAL_FORM);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [schedule, setSchedule] = useState<ScheduleChange>();
+  const scheduleRequest = useRef<{ key: string; id: string } | null>(null);
   const pendingCovers = useRef(new Set<string>());
   const coverGeneration = useRef(0);
 
@@ -72,6 +75,7 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
   }, []);
 
   function handleClassTypeChange(ct: ClassType) {
+    setSchedule(undefined);
     const policies = ALLOWED_POLICIES[ct];
     setForm((prev) => {
       const wasPrivate = prev.classType === "FIXED_PRIVATE" || prev.classType === "FLEXIBLE_PRIVATE";
@@ -96,6 +100,8 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
     if (form.classType === "COURSE" && (!form.totalSessions || Number(form.totalSessions) <= 0)) {
       errors.totalSessions = "Required for a course.";
     }
+    if (schedule && schedule.end <= schedule.start) errors._form = "End time must be after start time.";
+    if (schedule?.weekdays?.length === 0) errors._form = "Select at least one weekday.";
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
       return;
@@ -103,6 +109,11 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
     const pending = editingClass?.pendingPrice;
     if (priceChanged && pending && !window.confirm(`Replace the price scheduled for ${pending.effectiveFrom}?`)) return;
 
+    const key = JSON.stringify({ form, schedule, id: editingClass?.id });
+    if (schedule && scheduleRequest.current?.key !== key) {
+      scheduleRequest.current = { key, id: crypto.randomUUID() };
+    }
+    const timing = schedule ? { schedule: { ...schedule, requestId: scheduleRequest.current!.id } } : {};
     setSaving(true);
     setFormErrors({});
     const generation = coverGeneration.current;
@@ -113,6 +124,7 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
       if (editingClass) {
         const isPrivateEdit = editingClass.classType === "FIXED_PRIVATE" || editingClass.classType === "FLEXIBLE_PRIVATE";
         saved = await updateClass(editingClass.id, {
+          ...timing,
           name: form.name.trim(),
           subject: form.subject.trim() || null,
           description: form.description.trim() || null,
@@ -123,6 +135,7 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
         });
       } else {
         saved = await createClass({
+          ...timing,
           name: form.name.trim(),
           subject: form.subject.trim() || undefined,
           description: form.description.trim() || undefined,
@@ -137,6 +150,11 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
       }
       if (editingClass?.coverImagePath && editingClass.coverImagePath !== form.coverImagePath) {
         void deleteFile("class-covers", editingClass.coverImagePath).catch(() => {});
+      }
+      if (typeof BroadcastChannel !== "undefined") {
+        const channel = new BroadcastChannel("meodesk-class-updates");
+        channel.postMessage("refresh");
+        channel.close();
       }
       if (generation === coverGeneration.current) onSaved(saved);
     } catch (err: unknown) {
@@ -284,7 +302,7 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
           />
         )}
         <TextField
-          label="Tuition amount (₫)"
+          label={form.tuitionPolicy === "PREPAID_PACKAGE" ? "Default package price (₫)" : "Tuition amount (₫)"}
           type="number"
           value={form.tuitionAmount}
           error={formErrors.tuitionAmount}
@@ -313,6 +331,10 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
             onChange={(e) => setForm((p) => ({ ...p, totalSessions: e.target.value }))}
             placeholder="Number of sessions in the course"
           />
+        )}
+        {editingClass?.status !== "COMPLETED" && editingClass?.status !== "ARCHIVED" && (
+          <ClassScheduleFields key={editingClass?.id ?? form.classType} classId={editingClass?.id}
+            classType={form.classType} totalSessions={Number(form.totalSessions)} onChange={setSchedule} />
         )}
         <div style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--space-4)" }}>
           <Switch

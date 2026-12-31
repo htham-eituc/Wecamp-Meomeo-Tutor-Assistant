@@ -1,4 +1,7 @@
-import { addDays, formatDMY, mondayOf, parseISO } from "../src/lib/date";
+import { MonthGrid, StatusBadge } from "../src/components/ui";
+import { fetchClasses } from "../src/services/class-service";
+import { fetchCalendar } from "../src/services/scheduling-service";
+import { addDays, formatDMY, mondayOf, parseISO, toISO } from "../src/lib/date";
 import { DatePicker } from "../src/components/ui/date-picker";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -401,4 +404,38 @@ for (const policy of ["FIXED_MONTHLY", "PER_SESSION"] as const) it(`allows only 
 it("allows separate make-up fees only for supported rate policies", () => {
   for (const policy of ["PER_SCHEDULED_SESSION", "PER_ATTENDED_SESSION", "HOURLY", "PER_BOOKED_SESSION"] as const) expect(canChargeMakeupSeparately(policy)).toBe(true);
   for (const policy of ["FIXED_MONTHLY", "PER_SESSION", "FIXED_COURSE_FEE", "ONE_TIME_WORKSHOP_FEE", undefined] as const) expect(canChargeMakeupSeparately(policy)).toBe(false);
+});
+
+it("starts the visible week before the class list resolves and reuses classes on navigation", async () => {
+  vi.mocked(fetchClasses).mockClear();
+  vi.mocked(fetchCalendar).mockClear();
+  let release!: () => void;
+  vi.mocked(fetchClasses).mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve([]);
+  }));
+  const monday = mondayOf(new Date());
+  render(<CalendarPage />);
+  expect(vi.mocked(fetchCalendar).mock.calls[0].slice(0, 2)).toEqual([toISO(monday), toISO(addDays(monday, 7))]);
+  release();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Schedule lessons" }).hasAttribute("disabled")).toBe(false));
+  await userEvent.setup().click(screen.getByRole("button", { name: "Next period" }));
+  expect(vi.mocked(fetchCalendar).mock.calls.at(-1)?.slice(0, 2)).toEqual([toISO(addDays(monday, 7)), toISO(addDays(monday, 14))]);
+  expect(fetchClasses).toHaveBeenCalledTimes(1);
+});
+
+it("distinguishes lesson statuses in the agenda and month grid", () => {
+  const tones = { completed: "success", scheduled: "accent", cancelled: "danger" } as const;
+  const rows = (Object.keys(tones) as Array<keyof typeof tones>).map(status => ({
+    id: status, status, student: status, start: "09:00", end: "10:00", date: "2090-01-20",
+  }));
+  const { container } = render(<>
+    {rows.map(row => <StatusBadge key={row.id} status={row.status} />)}
+    <MonthGrid year={2090} month={0} sessions={rows} />
+  </>);
+  for (const { status } of rows) {
+    const badge = container.querySelector(".pw-badge--" + tones[status]);
+    expect(badge?.textContent?.toLowerCase()).toBe(status);
+    expect(badge?.querySelector("svg")).toBeTruthy();
+    expect(container.querySelector(".pw-mchip--" + status + " svg")).toBeTruthy();
+  }
 });

@@ -1,5 +1,5 @@
 import { fuzzySearch } from "@wecamp/search";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { EmptyState } from "../../components/common/empty-state";
@@ -7,6 +7,7 @@ import { PageHeader } from "../../components/common/page-header";
 import { Badge, Banner, Button, Card, Dialog, Menu, Pagination, Select, StatusBadge, Table, Tabs, TextField, type TableColumn } from "../../components/ui";
 import { ClassCodeDialog } from "../../features/classes/class-code-dialog";
 import { ClassFormDialog } from "../../features/classes/class-form-dialog";
+import { ClassListContext } from "../../features/classes/class-list";
 import { EnrollmentsDialog } from "../../features/students/enrollments-dialog";
 import { listEnrollments, type Enrollment } from "../../features/students/enrollment-service";
 import { invitationClassNames } from "../../features/students/invitation-classes";
@@ -33,6 +34,7 @@ type StudentDialog =
 export function TutorClassMembersPage() {
   const { classId = "" } = useParams();
   const navigate = useNavigate();
+  const classList = useContext(ClassListContext);
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "students" ? "students" : "overview";
   const [data, setData] = useState<ClassMembers | null>(null);
@@ -67,6 +69,7 @@ export function TutorClassMembersPage() {
   function reload() {
     setError(null);
     setAttempt(value => value + 1);
+    void classList?.refresh();
   }
 
   async function openStudent(action: StudentAction, studentId: string, enrollmentId?: string) {
@@ -271,7 +274,7 @@ export function TutorClassMembersPage() {
 
       {codeOpen && <ClassCodeDialog cls={cls} onChange={setClass} onClose={() => setCodeOpen(false)} />}
       {editClassOpen && <ClassFormDialog editingClass={cls} onClose={() => setEditClassOpen(false)}
-        onSaved={saved => { setClass(saved); setEditClassOpen(false); }} />}
+        onSaved={saved => { setClass(saved); classList?.save(saved); setEditClassOpen(false); reload(); }} />}
       {picking && <ClassStudentPicker students={studentDirectory} busy={busy} error={actionError}
         onSelect={id => void openStudent("add", id)} onRetry={loadDirectory} onClose={() => {
           if (!busy) { setPicking(false); setActionError(""); }

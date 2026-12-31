@@ -160,20 +160,14 @@ export function StudentSchedulePage() {
         }
       />
 
-      {status === "loading" && (
-        <Card padding="lg">
-          <p>Loading schedule…</p>
-        </Card>
-      )}
-
       {status === "error" && (
         <Banner tone="danger" title="Could not load schedule">
           Refresh the page to try again.
         </Banner>
       )}
 
-      {status === "ready" && (
-        <div className="student-section">
+      <div className="student-section" aria-busy={status === "loading"}>
+          {status === "loading" && <p className="page-header__desc" role="status">Loading schedule…</p>}
           <div className="student-schedule-bar">
             <div className="student-schedule-bar__nav">
               <Button
@@ -226,7 +220,7 @@ export function StudentSchedulePage() {
             </div>
           </div>
 
-          {filteredSessions.length === 0 && (
+          {status === "ready" && filteredSessions.length === 0 && (
             <Banner title="No sessions scheduled">
               Lessons your tutor schedules for your classes will appear here.
             </Banner>
@@ -280,7 +274,6 @@ export function StudentSchedulePage() {
             </div>
           )}
         </div>
-      )}
 
       {selectedSession && (
         <Dialog

@@ -18,7 +18,7 @@ const CHIP_ICON: Record<SessionStatus, IconName | null> = {
   makeup: "repeat",
   pending: "clock",
   cancelled: "x",
-  scheduled: null,
+  scheduled: "clock",
   completed: "check",
 };
 
