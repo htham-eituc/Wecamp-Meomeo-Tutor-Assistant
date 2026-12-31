@@ -29,7 +29,7 @@ it("debounces input, groups matches and links to the Vietnam calendar date", asy
   expect(vi.mocked(authedRequest).mock.calls[0][0]).toBe("/api/search?q=minhh");
   const filter = screen.getByLabelText("Filter by record type");
   await user.selectOptions(filter, "classes");
-  expect(screen.getByRole("link", { name: /Algebra/ }).getAttribute("href")).toBe("/tutor/classes");
+  expect(screen.getByRole("link", { name: /Algebra/ }).getAttribute("href")).toBe("/tutor/classes/c");
   expect(screen.queryByRole("link", { name: "Minh" })).toBeNull();
   await user.selectOptions(filter, "notes");
   expect(screen.getByText("No matches found.")).toBeTruthy();

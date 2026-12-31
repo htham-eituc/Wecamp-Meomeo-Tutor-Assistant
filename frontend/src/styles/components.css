@@ -530,8 +530,11 @@
 .class-detail__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 .class-detail__heading, .class-detail__actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .class-detail__heading { justify-content: space-between; }
-.class-detail__actions { justify-content: flex-end; }
+.class-detail__actions { justify-content: flex-end; flex-wrap: nowrap; }
 .class-detail__facts, .class-detail__enrollment { display: grid; gap: var(--space-2); }
+.class-detail__facts--counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.class-detail__facts--counts > :not(.class-detail__count) { grid-column: 1 / -1; }
+.class-detail__count { align-self: end; }
 .class-detail__facts dt { color: var(--ink-muted); font: var(--text-caption); }
 .class-detail__facts dd { margin: 0; overflow-wrap: anywhere; }
 .class-detail__text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -545,6 +548,7 @@
   .class-detail__table .pw-table :is(th, td):nth-child(3):not([colspan]) { display: none; }
   .class-detail__table .pw-table :is(th, td) { padding-inline: var(--space-2); }
   .class-detail__mobile-account { display: inline-block; }
+  .class-detail__actions { flex-wrap: wrap; }
 }
 .class-card__stat {
   display: inline-flex; align-items: center; gap: 4px;

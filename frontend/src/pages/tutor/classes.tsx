@@ -224,8 +224,8 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
         <div className="classes-grid">
           {filtered.map((cls) => {
             const badge = STATUS_BADGE[cls.status];
-            const isPrivate = cls.classType === "FIXED_PRIVATE" || cls.classType === "FLEXIBLE_PRIVATE";
-            const capacity = cls.capacity != null ? String(cls.capacity) : isPrivate ? "1" : "∞";
+            // Flexible classes and groups without a limit have no seats to count against.
+            const capacity = cls.capacity ?? (cls.classType === "FIXED_PRIVATE" ? 1 : null);
             return (
               <Card key={cls.id} padding="none" className="class-card">
                 <div className="class-card__cover">
@@ -265,7 +265,9 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
                     </span>
                     <span className="class-card__stat class-card__stat--subtle">
                       <Icon name="users" size={14} />
-                      {cls.enrollmentCount} / {capacity} students
+                      {capacity === null
+                        ? `${cls.enrollmentCount} ${cls.enrollmentCount === 1 ? "student" : "students"}`
+                        : `${cls.enrollmentCount} / ${capacity} seats taken`}
                     </span>
                   </div>
                 </div>

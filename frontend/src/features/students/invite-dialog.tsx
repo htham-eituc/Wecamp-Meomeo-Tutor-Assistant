@@ -19,13 +19,15 @@ type InviteDialogProps = {
   onBack?: () => void;
   onClose: () => void;
   copyOnly?: boolean;
+  /** Opens the student form, so the tutor can fix what the student asked to correct. */
+  onEdit?: () => void;
 };
 
 function messageOf(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-export function InviteDialog({ student, classNames, onBack, onClose, copyOnly = false }: InviteDialogProps) {
+export function InviteDialog({ student, classNames, onBack, onClose, copyOnly = false, onEdit }: InviteDialogProps) {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [current, setCurrent] = useState<InviteStatus | null>(null);
   // The link exists only in the response that created it, so it is kept here.
@@ -163,6 +165,11 @@ export function InviteDialog({ student, classNames, onBack, onClose, copyOnly = 
           <Banner tone="warning" title="The student asked for a correction">
             “{previous.correctionNote}” Fix the details, then create a new link. The old link no longer
             works.
+            {onEdit && (
+              <div style={{ marginTop: "var(--space-2)" }}>
+                <Button variant="secondary" size="sm" disabled={saving} onClick={onEdit}>Edit student</Button>
+              </div>
+            )}
           </Banner>
         )}
 
