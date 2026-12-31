@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { EmptyState } from "../../components/common/empty-state";
 import { PageHeader } from "../../components/common/page-header";
+import { BreadcrumbContext } from "../../components/layout/breadcrumb-context";
 import { Banner, Button, Card, StatCard, StatusBadge, Tabs } from "../../components/ui";
 import { TutorProfileButton } from '../../features/profile/tutor-profile-button';
 import { BillCard } from "../../features/student-portal/bill-card";
@@ -29,12 +30,18 @@ type LoadState = { classId: string; status: "ready" | "missing" | "error"; data:
 export function StudentClassDetailPage() {
   const { classId = "" } = useParams();
   const navigate = useNavigate();
+  const setBreadcrumbLabel = useContext(BreadcrumbContext)?.setPageLabel;
   const [loaded, setLoaded] = useState<LoadState | null>(null);
   const [tab, setTab] = useState("schedule");
   // Until the result for this class arrives (also after moving to another class), show loading.
   const current = loaded?.classId === classId ? loaded : null;
   const status = current?.status ?? "loading";
   const data = current?.data ?? null;
+
+  useEffect(() => {
+    setBreadcrumbLabel?.(data?.cls.name);
+    return () => setBreadcrumbLabel?.(undefined);
+  }, [setBreadcrumbLabel, data?.cls.name]);
 
   useEffect(() => {
     let cancelled = false;
