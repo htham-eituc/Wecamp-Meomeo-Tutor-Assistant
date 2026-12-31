@@ -8,14 +8,17 @@ import { Header } from "../components/layout/header";
 import { studentNavItems } from "../components/layout/nav-items";
 import { Sidebar } from "../components/layout/sidebar";
 import { LinkPrompt } from "../features/student-portal/link-prompt";
+import { BreadcrumbContext } from "../components/layout/breadcrumb-context";
 import "./layouts.css";
 
 export function StudentLayout() {
   const hasUnreadMessages = useUnreadMessages();
   const { collapsed, toggle } = useSidebarCollapse();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [breadcrumbLabel, setBreadcrumbLabel] = useState<string>();
 
   return (
+    <BreadcrumbContext.Provider value={{ pageLabel: breadcrumbLabel, setPageLabel: setBreadcrumbLabel }}>
     <div className={`app-layout${collapsed ? " app-layout--sidebar-collapsed" : ""}`}>
       <Sidebar
         items={studentNavItems}
@@ -35,5 +38,6 @@ export function StudentLayout() {
         <Footer />
       </div>
     </div>
+    </BreadcrumbContext.Provider>
   );
 }
