@@ -588,7 +588,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
             />
           )}
           <TextField
-            label="Tuition amount (₫)"
+            label={form.tuitionPolicy === "PREPAID_PACKAGE" ? "Default package price (₫)" : "Tuition amount (₫)"}
             type="number"
             value={form.tuitionAmount}
             error={formErrors.tuitionAmount}

@@ -2,9 +2,8 @@ import { eligibleParticipant, validMakeUps, participationSelect, writeConflict }
 import { createHash } from "node:crypto";
 import { prisma } from "../config/prisma.js";
 import { Prisma, type BillItemType } from "../generated/prisma/client.js";
-import { billingId, billingInputError, billingMoney, billingMonth, billingScope, billingText, sessionCharge, vietnamMidnight } from "./billing-rules.js";
-import { isIsoDate } from "./enrollment-rules.js";
-import { requirePrice, resolvePrice } from "./pricing-service.js";
+import { billingId, billingInputError, billingMoney, billingMonth, billingPaymentInput, billingScope, billingText, sessionCharge, vietnamMidnight } from "./billing-rules.js";
+import { activePriceOn, pricingDay, requirePrice, resolvePrice } from "./pricing-service.js";
 import { ServiceError } from "./service-error.js";
 
 type Tx = Prisma.TransactionClient;
@@ -12,6 +11,7 @@ type Input = Record<string, unknown>;
 type ChargeSource = {
   itemType: BillItemType; lessonParticipantId: string | null; billingMonth: Date | null;
   description: string; quantity: number; unitAmount: bigint; amount: bigint;
+  packageSessions?: number;
 };
 
 const notFound = () => new ServiceError(404, "NOT_FOUND", "Billing record not found.");
@@ -49,6 +49,44 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
   });
   if (!cls) throw notFound();
   const policy = cls.tuitionPolicy;
+  if (policy === "PREPAID_PACKAGE") {
+    if (!enrollmentId || studentId) billingInputError("Choose one enrollment for the prepaid package.");
+    const packageSessions = input.packageSessions;
+    if (typeof packageSessions !== "number" || !Number.isInteger(packageSessions) || packageSessions < 1 || packageSessions > 2147483647) {
+      return billingInputError("Enter a positive whole number of sessions.");
+    }
+    const day = pricingDay(now);
+    const enrollment = await tx.enrollment.findFirst({
+      where: { id: enrollmentId, classId, cancelledAt: null, participationEndsAt: null,
+        OR: [{ endsOn: null }, { endsOn: { gte: day } }],
+        class: { status: "PUBLISHED" }, student: { status: { not: "ARCHIVED" } } },
+      select: { id: true, student: { select: { id: true, fullName: true } } },
+    });
+    if (!enrollment) throw notFound();
+    const unpaid = await tx.billItem.findFirst({
+      where: { enrollmentId, itemType: "PREPAID_PACKAGE", voidedAt: null, bill: { status: "ISSUED", payment: { is: null } } },
+      select: { id: true },
+    });
+    if (unpaid) throw conflict("This enrollment already has an unpaid package bill. Record payment or void it first.");
+    // Include the most recent claim even after payment or void, so replaying an old preview cannot sell a second package.
+    const latest = await tx.billItem.findFirst({
+      where: { enrollmentId, itemType: "PREPAID_PACKAGE" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true },
+    });
+    const terms = input.packageAmount === undefined
+      ? await tx.pricingTerm.findMany({ where: { classId, ...activePriceOn(day),
+        AND: [{ OR: [{ enrollmentId: null }, { enrollmentId }] }] } }) : [];
+    const amount = input.packageAmount === undefined
+      ? requirePrice(resolvePrice(terms, day, enrollmentId)) : billingMoney(input.packageAmount);
+    if (amount <= 0n) return billingInputError("Enter a positive package amount.");
+    const items: ChargeSource[] = [{ itemType: "PREPAID_PACKAGE", lessonParticipantId: null, billingMonth: null,
+      description: `Prepaid package (${packageSessions} sessions)`, quantity: 1, packageSessions, unitAmount: amount, amount }];
+    const result = { classId, policy, attendancePending: false, rows: [{
+      enrollmentId: enrollment.id, student: enrollment.student, periodStartsOn: day, periodEndsOn: day,
+      lessons: [], items, attendancePending: false, subtotal: amount,
+    }] };
+    return { ...result, revision: createHash("sha256").update(billingJson({ result, latest })).digest("hex") };
+  }
   const scope = billingScope(policy, input);
   if (enrollmentId && scope) billingInputError("Select an enrollment only for a course or workshop fee.");
   const monthly = policy === "FIXED_MONTHLY";
@@ -345,7 +383,8 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
       ]);
       const totalBilled = billed._sum.totalAmount ?? 0n;
       const outstanding = unpaid._sum.totalAmount ?? 0n;
-      return { items: bills.map(billView), total, page, pageSize, summary: { totalBilled, outstanding, paymentsRecorded: totalBilled - outstanding } };
+      return { items: bills.map(billView), total, page, pageSize,
+        summary: { totalBilled, outstanding, paymentsRecorded: totalBilled - outstanding } };
     },
     async detail(tutorId: string, rawId: string) {
       return db.$transaction(async (tx) => {
@@ -374,19 +413,11 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
     },
     async recordPayment(tutorId: string, rawId: string, input: Input) {
       const id = billingId(rawId);
-      const method = input.method;
-      if (method !== "CASH" && method !== "BANK_TRANSFER") return billingInputError("Choose Cash or Bank transfer.");
-      const now = clock();
-      const rawDate = input.paidAt;
-      const paidAt = isIsoDate(rawDate) ? new Date(`${rawDate}T00:00:00+07:00`) :
-        typeof rawDate === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(rawDate) && isIsoDate(rawDate.slice(0, 10)) ? new Date(rawDate) : new Date(NaN);
-      if (!Number.isFinite(+paidAt) || paidAt > now) return billingInputError("Choose a valid payment date that is not in the future.");
-      const amount = billingMoney(input.amount);
-      const note = billingText(input.note, "Payment note", false);
+      const paymentInput = billingPaymentInput(input, clock());
       const { result, notice } = await db.$transaction(async (tx) => {
-        const bill = await lockedBill(tx, tutorId, id);
-        if (amount <= 0n || amount !== bill.totalAmount) billingInputError("Record the full outstanding bill amount.");
-        const payment = await tx.payment.create({ data: { billId: id, amount, method, paidAt, note } });
+        const bill = await lockedBill(tx, tutorId, id, true);
+        if (paymentInput.amount <= 0n || paymentInput.amount !== bill.totalAmount) billingInputError("Record the full outstanding bill amount.");
+        const payment = await tx.payment.create({ data: { billId: id, ...paymentInput } });
         const notice = await queueNotice(tx, "PAYMENT_RECORDED", id, bill.enrollment.studentId);
         return { result: billView({ ...bill, payment }), notice };
       });

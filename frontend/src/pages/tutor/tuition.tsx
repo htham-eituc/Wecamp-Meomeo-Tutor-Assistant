@@ -9,8 +9,8 @@ import { TUITION_POLICY_LABELS } from "../../services/class-service";
 import { PrepaidSessions } from "../../features/tuition/prepaid-sessions";
 import {
   billingError, billingOptions, billDetail, classEnrollments, formatMoney, isEnrollmentFee, issueBills,
-  listBills, monthPeriod, PAYMENT_LABELS, previewBills, recordPayment, useBillingQuery, vietnamDay, voidBill,
-  type Bill, type BillingClass, type BillPreview, type PaymentMethod, type ReviewLine, type Selection,
+  listBills, listPaymentHistory, monthPeriod, PAYMENT_LABELS, previewBills, recordPayment, useBillingQuery, vietnamDay, voidBill,
+  type Bill, type BillingClass, type BillPreview, type PaymentMethod, type PaymentReceipt, type ReviewLine, type Selection,
 } from "../../features/tuition/tuition-api";
 import "./tuition.css";
 
@@ -95,6 +95,8 @@ function BillBreakdown({ bill }: { bill: Bill }) {
 function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]; onClose: () => void; onIssue: (count: number) => void }) {
   const [classId, setClassId] = useState(classes[0].id);
   const [student, setStudent] = useState("");
+  const [packageSessions, setPackageSessions] = useState("");
+  const [packageAmount, setPackageAmount] = useState("");
   const [month, setMonth] = useState(() => vietnamDay().slice(0, 7));
   const [startsOn, setStartsOn] = useState(() => monthPeriod(month)[0]);
   const [endsOn, setEndsOn] = useState(() => monthPeriod(month)[1]);
@@ -104,6 +106,7 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const cls = classes.find((entry) => entry.id === classId)!;
+  const prepaid = cls.tuitionPolicy === "PREPAID_PACKAGE";
   const monthly = cls.tuitionPolicy === "FIXED_MONTHLY";
   const enrollmentFee = isEnrollmentFee(cls.tuitionPolicy);
   const sessions = !monthly && !enrollmentFee;
@@ -129,9 +132,10 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
 
   async function handlePreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !enrollmentResult?.data) return;
+    if (busy || !enrollmentResult?.data || (prepaid && !student)) return;
     const selection: Selection = { classId, ...(student && (enrollmentFee ? { enrollmentId: student } : { studentId: student })),
-      ...(monthly ? { month } : sessions ? { startsOn, endsOn } : {}) };
+      ...(monthly ? { month } : sessions ? { startsOn, endsOn } : {}),
+      ...(prepaid ? { packageSessions: Number(packageSessions), packageAmount: packageAmount.trim() || undefined } : {}) };
     setBusy(true);
     setError("");
     setDrafts(null);
@@ -167,8 +171,17 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
           <Select label="Class" hint={TUITION_POLICY_LABELS[cls.tuitionPolicy]} options={classOptions(classes)} value={classId} onChange={(event) => {
             setClassId(event.target.value);
             setStudent("");
+            setPackageSessions("");
+            setPackageAmount("");
           }} />
-          <Select label={enrollmentFee ? "Enrollment" : "Student"} disabled={!enrollmentResult?.data} options={[{ value: "", label: "All enrolled students" }, ...students]} value={student} onChange={(event) => setStudent(event.target.value)} />
+          <Select label={enrollmentFee ? "Enrollment" : "Student"} disabled={!enrollmentResult?.data} options={[{ value: "", label: prepaid ? "Select an enrollment" : "All enrolled students" }, ...students]} value={student} onChange={(event) => setStudent(event.target.value)} />
+          {prepaid && <>
+            <TextField label="Package sessions" type="number" min={1} max={2147483647} step={1} required
+              value={packageSessions} onChange={(event) => setPackageSessions(event.target.value)} />
+            <TextField label="Package price (VND)" inputMode="numeric" pattern="[0-9]+"
+              hint="Leave blank to use the applicable tuition price."
+              value={packageAmount} onChange={(event) => setPackageAmount(event.target.value)} />
+          </>}
           {monthly && <DatePicker label="Billing month" precision="month-grid" value={`${month}-01`} onChange={(day) => { setMonth(day.slice(0, 7)); setDrafts(null); }} />}
           {!monthly && !enrollmentFee && (
             <>
@@ -177,7 +190,7 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
             </>
           )}
         </fieldset>
-        <div className="tuition-preview-action"><Button type="submit" disabled={busy || !enrollmentResult?.data}>Preview charges</Button></div>
+        <div className="tuition-preview-action"><Button type="submit" disabled={busy || !enrollmentResult?.data || (prepaid && !student)}>Preview charges</Button></div>
       </form>
       {!enrollmentResult?.data && <RequestState error={enrollmentResult?.error} loading="Loading enrollments…" onRetry={() => setRetry(retry + 1)} />}
       {error && <Banner tone="danger" title={error} />}
@@ -337,11 +350,13 @@ export function TuitionPage() {
   if (month) query.set("month", month);
   if (search.trim()) query.set("search", search.trim());
   if (status && tab === "bills") query.set("status", status.toUpperCase());
-  const result = useBillingQuery(query.toString(), listBills, refresh);
+  const isHistory = tab === "payments";
+  const bills = useBillingQuery(tab === "bills" ? query.toString() : "view=bills&pageSize=10", listBills, refresh);
+  const receipts = useBillingQuery(isHistory ? query.toString() : null, listPaymentHistory, refresh);
+  const result = isHistory ? receipts : bills;
   const visible = result?.data?.items ?? [];
   const total = result?.data?.total ?? 0;
-  const summary = result?.data?.summary;
-  const isHistory = tab === "payments";
+  const summary = bills?.data?.summary;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const first = (page - 1) * pageSize;
 
@@ -357,6 +372,11 @@ export function TuitionPage() {
     setSelected(undefined);
     setRefresh((value) => value + 1);
     setNotice(message);
+  }
+
+  function sortBy(key: string) {
+    setSort({ key, direction: sort.key === key && sort.direction === "asc" ? "desc" : "asc" });
+    setPage(1);
   }
 
   return (
@@ -376,7 +396,7 @@ export function TuitionPage() {
       {tab === "prepaid" && !options?.error && <PrepaidSessions classes={options?.data?.classes} />}
       {tab !== "prepaid" && <Card as="section" className="tuition-stack" role="tabpanel" id={`tutor-tuition-panel-${tab}`} aria-labelledby={`tutor-tuition-tab-${tab}`}>
         <div className="tuition-fields tuition-filters" onChange={() => setPage(1)}>
-          <TextField label="Search" type="search" icon="search" placeholder="Student or bill reference" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <TextField label="Search" type="search" icon="search" placeholder={isHistory ? "Student or payment reference" : "Student or bill reference"} value={search} onChange={(event) => setSearch(event.target.value)} />
           <Select label="Class" options={[{ value: "", label: "All classes" }, ...classOptions(classes)]} value={classId} onChange={(event) => setClassId(event.target.value)} />
           <Select label="Student" options={[{ value: "", label: "All students" }, ...students.map(({ id, fullName }) => ({ value: id, label: fullName }))]} value={student} onChange={(event) => setStudent(event.target.value)} />
           <div className="tuition-period-filter">
@@ -391,28 +411,38 @@ export function TuitionPage() {
         </div>
         {!result?.data ? <RequestState error={result?.error} loading="Loading billing records…" onRetry={() => setRefresh(refresh + 1)} /> : <>
         <p className="page-header__desc" role="status">{visible.length ? `${first + 1}–${first + visible.length} of ${total}` : `${total} results`}</p>
-        <Table rowKey="id" rows={visible} caption={isHistory ? "Payment history" : "Tuition bills"}
-          sortKey={sort.key} sortDir={sort.direction} onSort={(key) => {
-            setSort({ key, direction: sort.key === key && sort.direction === "asc" ? "desc" : "asc" });
-            setPage(1);
-          }}
+        {isHistory ? <Table<PaymentReceipt> rowKey="id" rows={receipts?.data?.items ?? []} caption="Payment history"
+          sortKey={sort.key} sortDir={sort.direction} onSort={sortBy}
+          empty={<EmptyState title="No matching payments" body="Try changing the filters." />}
+          columns={[
+            { key: "reference", header: "Reference", sortable: true },
+            { key: "kind", header: "Type", render: receipt => receipt.kind === "PREPAID" ? `Prepaid package · ${receipt.sessions} sessions` : "Bill payment" },
+            { key: "student", header: "Student", strong: true, sortable: true },
+            { key: "className", header: "Class" },
+            { key: "issued", header: "Date received", sortable: true, render: receipt => dateLabel(vietnamDay(receipt.paidAt)) },
+            { key: "method", header: "Method", render: receipt => PAYMENT_LABELS[receipt.method] },
+            { key: "total", header: "Amount", align: "right", sortable: true, render: receipt => formatMoney(BigInt(receipt.amount)) },
+            { key: "note", header: "Note", render: receipt => receipt.note || "—" },
+          ]}
+          rowActions={receipt => <Button size="sm" variant="ghost"
+            onClick={() => setSelected(receipt.id)} aria-label={`View ${receipt.reference} for ${receipt.student}`}>View bill</Button>} />
+        : <Table<Bill> rowKey="id" rows={bills?.data?.items ?? []} caption="Tuition bills"
+          sortKey={sort.key} sortDir={sort.direction} onSort={sortBy}
           onRowClick={(bill) => setSelected(bill.id)} selectedKey={selected}
-          empty={<EmptyState title={isHistory ? "No matching payments" : "No matching bills"} body="Try changing the filters." />}
+          empty={<EmptyState title="No matching bills" body="Try changing the filters." />}
           columns={[
             { key: "reference", header: "Bill reference", sortable: true },
             { key: "student", header: "Student", strong: true, sortable: true },
             { key: "class", header: "Class", render: (bill) => bill.className },
-            ...(!isHistory ? [{ key: "period", header: "Billing period", render: periodLabel }] : []),
-            { key: "issued", header: isHistory ? "Date received" : "Issued", sortable: true, render: (bill) => dateLabel(isHistory && bill.payment ? bill.payment.paidOn : bill.issuedOn) },
-            { key: "state", header: isHistory ? "Method" : "Status", render: (bill) => {
-              if (isHistory && bill.payment) return PAYMENT_LABELS[bill.payment.method];
+            { key: "period", header: "Billing period", render: periodLabel },
+            { key: "issued", header: "Issued", sortable: true, render: (bill) => dateLabel(bill.issuedOn) },
+            { key: "state", header: "Status", render: (bill) => {
               const state = bill.status;
               return state === "void" ? <Badge tone="neutral">Void</Badge> : <StatusBadge status={state} />;
             } },
-            { key: "total", header: "Amount", align: "right", sortable: true, render: (bill) => formatMoney(isHistory ? bill.payment?.amount ?? 0n : bill.total) },
-            ...(isHistory ? [{ key: "note", header: "Note", render: (bill: Bill) => bill.payment?.note || "—" }] : []),
+            { key: "total", header: "Amount", align: "right", sortable: true, render: (bill) => formatMoney(bill.total) },
           ]}
-          rowActions={(bill) => <Button size="sm" variant="ghost" onClick={() => setSelected(bill.id)} aria-label={`View ${bill.reference} for ${bill.student}`}>View bill</Button>} />
+          rowActions={(bill) => <Button size="sm" variant="ghost" onClick={() => setSelected(bill.id)} aria-label={`View ${bill.reference} for ${bill.student}`}>View bill</Button>} />}
           <div className="tuition-pagination">
             <Select label="Rows per page" value={String(pageSize)} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))}
               onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} />

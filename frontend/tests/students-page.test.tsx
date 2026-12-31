@@ -111,9 +111,9 @@ describe("StudentsPage list", () => {
   });
   afterEach(cleanup);
 
-  it("ranks Minh An ahead of partial and fuzzy matches until a column is sorted", async () => {
+  it("ranks exact and partial matches, then sorts the matching rows", async () => {
     vi.mocked(studentService.listStudents).mockResolvedValue([
-      student("1", "Linh An"), student("2", "Minh Anh"), student("3", "Minh An"),
+      student("1", "Linh An"), student("2", "Minh Anh", "0901000000"), student("3", "Minh An", "0902000000"),
     ]);
     render(<StudentsPage />);
     const user = userEvent.setup();
@@ -125,9 +125,9 @@ describe("StudentsPage list", () => {
     const rows = () => screen.getAllByRole("row").slice(1);
     expect(within(rows()[0]).getByText("Minh An")).toBeTruthy();
     expect(within(rows()[1]).getByText("Minh Anh")).toBeTruthy();
-    expect(within(rows()[2]).getByText("Linh An")).toBeTruthy();
-    await user.click(within(screen.getAllByRole("columnheader")[0]).getByRole("button"));
-    expect(within(rows()[0]).getByText("Linh An")).toBeTruthy();
+    expect(rows()).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Phone" }));
+    expect(within(rows()[0]).getByText("Minh Anh")).toBeTruthy();
   });
 
   it("combines student status with fuzzy search and preserves the query on reset", async () => {

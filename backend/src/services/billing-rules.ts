@@ -1,4 +1,4 @@
-import type { AttendanceStatus, LessonStatus, TuitionPolicy } from "../generated/prisma/client.js";
+import type { AttendanceStatus, LessonStatus, PaymentMethod, TuitionPolicy } from "../generated/prisma/client.js";
 import { fromDbDate, isIsoDate, toDbDate } from "./enrollment-rules.js";
 import { ServiceError } from "./service-error.js";
 
@@ -40,6 +40,21 @@ export function billingMoney(value: unknown): bigint {
     if (amount >= -9223372036854775808n && amount <= 9223372036854775807n) return amount;
   }
   return billingInputError("Enter a whole VND amount.");
+}
+
+export function billingPaymentInput(input: Record<string, unknown>, now: Date): {
+  method: PaymentMethod; paidAt: Date; amount: bigint; note: string | null;
+} {
+  const method = input.method;
+  if (method !== "CASH" && method !== "BANK_TRANSFER") return billingInputError("Choose Cash or Bank transfer.");
+  const rawDate = input.paidAt;
+  const paidAt = isIsoDate(rawDate) ? vietnamMidnight(toDbDate(rawDate)) :
+    typeof rawDate === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(rawDate) && isIsoDate(rawDate.slice(0, 10))
+      ? new Date(rawDate) : new Date(NaN);
+  if (!Number.isFinite(+paidAt) || paidAt > now) return billingInputError("Choose a valid payment date that is not in the future.");
+  const amount = billingMoney(input.amount);
+  const note = billingText(input.note, "Payment note", false);
+  return { method, paidAt, amount, note };
 }
 
 export function billingScope(policy: TuitionPolicy, input: Record<string, unknown>) {

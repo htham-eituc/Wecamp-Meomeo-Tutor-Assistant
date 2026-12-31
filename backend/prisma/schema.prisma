@@ -48,6 +48,7 @@ enum TuitionPolicy {
   PER_SESSION
   HOURLY
   PER_BOOKED_SESSION
+  PREPAID_PACKAGE
   FIXED_COURSE_FEE
   ONE_TIME_WORKSHOP_FEE
   @@map("tuition_policy")
@@ -93,6 +94,7 @@ enum AttendanceStatus {
 enum PrepaidLedgerReason {
   OPENING_BALANCE
   MANUAL_CREDIT
+  PACKAGE_PURCHASE
   LESSON_CONSUMPTION
   REVERSAL
   MANUAL_ADJUSTMENT
@@ -110,6 +112,7 @@ enum BillItemType {
   MONTHLY
   COURSE
   WORKSHOP
+  PREPAID_PACKAGE
   @@map("bill_item_type")
 }
 
@@ -424,6 +427,7 @@ model PrepaidSessionLedger {
   reason              PrepaidLedgerReason
   description         String?
   reversalOfId        String?             @map("reversal_of_id") @db.Uuid
+  packageBillItemId   String?             @unique @map("package_bill_item_id") @db.Uuid
   createdByUserId     String              @map("created_by_user_id") @db.Uuid
   createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
 
@@ -432,6 +436,7 @@ model PrepaidSessionLedger {
   reversalOf        PrepaidSessionLedger? @relation("LedgerReversal", fields: [reversalOfId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   reversals         PrepaidSessionLedger[] @relation("LedgerReversal")
   createdBy         AppUser @relation(fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  packageBillItem   BillItem? @relation(fields: [packageBillItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([enrollmentId, createdAt])
   @@index([lessonParticipantId])
@@ -472,6 +477,7 @@ model BillItem {
   billingMonth        DateTime?    @map("billing_month") @db.Date
   description         String
   quantity            Decimal
+  packageSessions     Int?         @map("package_sessions")
   unitAmount          BigInt       @map("unit_amount")
   amount              BigInt
   voidedAt            DateTime?    @map("voided_at") @db.Timestamptz(6)
@@ -484,6 +490,8 @@ model BillItem {
   @@index([billId])
   @@index([enrollmentId, itemType, billingMonth])
   @@index([lessonParticipantId])
+  packageCredit     PrepaidSessionLedger?
+
   // Active source claims use partial unique indexes in SQL migration.
   @@map("bill_items")
 }

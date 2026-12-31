@@ -34,8 +34,8 @@
 | Class type | Schedule and capacity | Tuition policies and session tracking |
 |---|---|---|
 | Fixed Group Class | Recurring lessons, configured capacity or unlimited | Fixed monthly, per scheduled session, per attended session |
-| Fixed Private Class | Recurring lessons, one active student | Fixed monthly, per scheduled session, per session, hourly; prepaid session balance tracking is available separately |
-| Flexible Private Class | Available slots, one student per slot | Per booked session, per session, hourly; prepaid session balance tracking is available separately |
+| Fixed Private Class | Recurring lessons, one active student | Fixed monthly, per scheduled session, per session, hourly, prepaid package. Existing eligible private enrollments also support legacy prepaid balances. |
+| Flexible Private Class | Available slots, one student per slot | Per booked session, per session, hourly, prepaid package. Existing eligible private enrollments also support legacy prepaid balances. |
 | Fixed Course | A set total of lessons, configured capacity or unlimited | Fixed course fee, per scheduled session |
 | Workshop | One event, configured capacity or unlimited | One-time fee |
 
@@ -51,12 +51,13 @@ Students can open published class details directly or through a shared link and 
 | Per session | Session rate | Each completed lesson marked Present or No-show; Absent is excused and not billed |
 | Hourly | Hourly rate | Completed lesson's scheduled duration in minutes / 60 multiplied by hourly rate |
 | Per booked session | Booking rate | Each completed private booking |
+| Prepaid package | Default package price | One package bill per purchase. The tutor sets the session count and can override the price. Full payment grants the recorded credits. |
 | Fixed course fee | Course fee per student | One fee for the course enrollment |
 | One-time fee | Workshop fee per student | One fee for the workshop enrollment |
 
-The system calculates tuition from the class policy, configured amount, enrollment, schedule, and attendance or booking records as applicable. Canceled lessons create no new session tuition. Monthly, course, and workshop fees are independent of attendance. Hourly and booked-session tuition applies to a delivered lesson even when its student is absent. For the per-session policy, the tutor decides per absence: Absent means excused (not billed), No-show means billable (the tutor had already prepared or traveled). Present is always billable. Prepaid session balances are not a tuition calculation: the tutor records the starting balance and UC12 tracks deductions separately.
+The system calculates tuition from the class policy, configured amount, enrollment, schedule, and attendance or booking records as applicable. Canceled lessons create no new session tuition. Monthly, course, and workshop fees are independent of attendance. Hourly and booked-session tuition applies to a delivered lesson even when its student is absent. For the per-session policy, the tutor decides per absence: Absent means excused (not billed), No-show means billable (the tutor had already prepared or traveled). Present is always billable. UC12 tracks prepaid credits and deductions by enrollment.
 
-The tutor reviews the calculated tuition, may adjust the amount with a description, and saves the tuition record. Payment is recorded manually after it is received outside the app; the app does not collect payments or connect to a payment gateway. Prepaid session balances are entered by the tutor and reduced when eligible lessons are attended.
+The tutor reviews the calculated tuition, may adjust the amount with a description, and saves the tuition record. Payment is recorded manually after it is received outside the app; the app does not collect payments or connect to a payment gateway. A paid package automatically adds credits. Eligible attendance consumes credits.
 
 ### Product defaults
 
@@ -390,9 +391,10 @@ The tutor reviews the calculated tuition, may adjust the amount with a descripti
   1. Select a class and choose one student or all students in the class. Choose the month or lesson period; for a course or workshop, choose the enrollment or all eligible enrollments.
   2. The system calculates tuition for the selected student or each eligible student using the class's configured policy and amount, and shows the itemized basis.
   3. Review each calculation. Optionally adjust an individual amount and enter a description explaining the adjustment.
-  4. Confirm. The system checks attendance again before issuing the reviewed tuition records with Unpaid status.
+  4. Confirm. Where the policy requires attendance, the system checks it again before issuing the reviewed tuition records with Unpaid status.
   5. Notify each affected student with a linked account through UC24.
 - **Alternative flows:**
+  - For PREPAID_PACKAGE, select one enrollment and enter the session count. The amount defaults to the applicable package price. Review or override it and issue without a month, lesson range or attendance check.
   - Missing class policy, amount, or required period is highlighted and cannot be calculated.
   - If no student has an eligible charge in the selected period, show an empty result and save nothing.
   - An adjustment without a description cannot be saved.
@@ -402,10 +404,10 @@ The tutor reviews the calculated tuition, may adjust the amount with a descripti
 - **Postconditions:** The confirmed action is saved and visible to authorized users. A rejected or canceled action preserves the existing records.
 - **Business rules:**
   - Calculate monetary tuition from the configured class policy and amount; prepaid session balances are managed separately in UC12.
-  - Apply the attendance check to every tuition policy. Check only the selected student or enrollment in the selected class. When the tutor selects all students, check all enrollments in that class within the billing scope. Use the selected month or date range, or the applicable enrollment dates for course and workshop fees. Future and canceled lessons do not block issuance. The check does not change the amount of a fixed fee.
+  - Apply the attendance check to every tuition policy except PREPAID_PACKAGE. Check only the selected student or enrollment in the selected class. When the tutor selects all students, check all enrollments in that class within the billing scope. Use the selected month or date range, or the applicable enrollment dates for course and workshop fees. Future and canceled lessons do not block issuance. The check does not change the amount of a fixed fee.
   - Keep any tutor adjustment and its description with the tuition record.
   - Class-wide generation creates a separate tuition record for each eligible enrolled student, using that student's lessons, attendance, bookings, and enrollment as applicable.
-  - Do not create a second tuition record for the same student, class, and period when the tutor retries generation.
+  - A retry must not issue a duplicate bill. A prepaid enrollment can have only one unpaid package bill. After payment or voiding, a fresh preview can issue a new package bill.
   - Saving a tuition record does not collect or transfer money.
   - Keep the calculation, adjustment description, class, period, and payment status visible to the tutor and linked student.
 
@@ -447,14 +449,15 @@ The tutor reviews the calculated tuition, may adjust the amount with a descripti
 - **ID:** UC12
 - **Diagram ref:** Flow 06
 - **Actor(s):** Tutor
-- **Preconditions:** The student is enrolled in a Private class (Fixed Private or Flexible Private) with a manually recorded prepaid session balance.
+- **Preconditions:** The student has an enrollment in a class with the PREPAID_PACKAGE policy, or a private class with an existing eligible prepaid balance.
 - **Basic flow:**
   1. Open the student's prepaid session balance.
   2. Review the recorded starting balance and session history.
-  3. When a booked lesson is completed with Present attendance, deduct one session tied to that lesson.
+  3. When an eligible lesson is completed with Present attendance, deduct one session for each enrolled student with credits available.
   4. Show sessions used and remaining.
 - **Alternative flows:**
-  - No remaining sessions is shown in the balance; the tutor can manually update the starting balance after arranging more sessions with the student.
+  - For a class using PREPAID_PACKAGE, the tutor selects one enrollment and enters the session count. The system previews the applicable package price, which the tutor can override. The tutor can issue the bill before any lessons exist and without checking attendance. When the tutor records full offline payment, the system credits the sessions in the same transaction.
+  - The tutor can set an opening balance or manually adjust sessions. These entries do not record money received.
   - Canceled, Absent, and No-show lessons consume no prepaid session.
   - Attendance correction reverses or applies the same lesson's deduction. The tutor can manually correct the starting balance when needed.
 - **Postconditions:** The confirmed action is saved and visible to authorized users. A rejected or canceled action preserves the existing records.
@@ -462,13 +465,15 @@ The tutor reviews the calculated tuition, may adjust the amount with a descripti
   - Booking leaves the session balance unchanged.
   - One prepaid session covers one class lesson.
   - Repeated saves deduct once; the tutor can manually correct the balance when necessary.
-  - The app does not sell sessions or process payment for them.
+  - A purchase applies to one enrollment. The credit balance available at the time of an eligible attendance save determines coverage. Lessons with an active bill item cannot consume a prepaid session.
+  - Each confirmed package payment adds its sessions once and appears once in Payment History. When credits run out, the tutor issues a renewal bill. The package policy has no per-lesson charges.
 
 ### Developer self-tests
 
 - **AC-12.01** - Record ten remaining sessions and complete two Present lessons. Verify eight remain.
 - **AC-12.02** - Repeat an attendance save and verify one deduction.
 - **AC-12.03** - Cancel a booking and verify the session balance stays unchanged.
+- **AC-12.04** - Issue a package of twelve sessions for an enrollment with two credits. Verify two credits while unpaid, fourteen after recording full payment, and one receipt even if the payment is retried.
 
 ## UC13 — Find and inspect a management record
 
