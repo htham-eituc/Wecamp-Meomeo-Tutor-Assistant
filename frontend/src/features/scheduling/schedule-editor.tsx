@@ -1,12 +1,13 @@
+import { ScheduleFields } from "./schedule-fields";
 import { useRef, useState } from "react";
 import {
-  Avatar, Badge, Banner, Button, Card, Checkbox, DatePicker, Dialog, FieldRow, Icon, RadioGroup, Select,
-  StatusBadge, Table, TextField, TimePicker,
+  Avatar, Badge, Banner, Button, Card, Checkbox, Dialog, Icon, RadioGroup, Select,
+  StatusBadge, Table, TextField,
 } from "../../components/ui";
 import { addDays, formatDMY, parseISO, toISO } from "../../lib/date";
 import { formatVND } from "../../lib/format";
 import {
-  availableMakeupStudents, buildPreview, canChargeMakeupSeparately, CLASSES, conflictsFor, DAYS, initialDraft,
+  availableMakeupStudents, buildPreview, canChargeMakeupSeparately, CLASSES, conflictsFor, initialDraft,
   type Draft, type Lesson, type Mode, type SchedulingClass,
 } from "./schedule-model";
 
@@ -129,31 +130,8 @@ export function ScheduleEditor({ mode, date, time, original, lessons, classes = 
           <div className="pw-table__session"><Icon name="repeat" size={16} /><p className="page-header__desc">One student per make-up lesson. Original attendance stays unchanged.</p></div>
         </Card>
       </>}
-      <DatePicker label={mode === "create" ? "Start date" : "New date"} value={draft.date} min={mode === "makeup" && original ? toISO(addDays(parseISO(original.date), 1)) : undefined} onChange={(value) => update("date", value)} />
-      <FieldRow>
-      <TimePicker label="Start time" value={draft.start} onChange={(value) => update("start", value)} />
-      <TimePicker label="End time" value={draft.end} onChange={(value) => update("end", value)} />
-      </FieldRow>
-      {mode === "create" && <>
-        <Checkbox label="Repeat weekly" checked={draft.repeat} onChange={(event) => update("repeat", event.target.checked)} />
-        {draft.repeat && <>
-          <fieldset className="pw-fieldset"><legend className="pw-visually-hidden">Repeat on</legend>
-            <div className="pw-radios">
-            <span className="pw-label" aria-hidden="true">Repeat on</span>
-            <div className="pw-radios pw-radios--inline">{DAYS.map((day, index) => <Checkbox key={day} label={day}
-              checked={draft.weekdays.includes(index)} onChange={(event) => update("weekdays", event.target.checked
-                ? [...draft.weekdays, index] : draft.weekdays.filter((value) => value !== index))} />)}</div>
-            </div>
-          </fieldset>
-          <FieldRow className="pw-field-row--compact-end">
-          <RadioGroup legend="Series ends" value={draft.ending} onChange={(value) => update("ending", value)}
-            options={[{ value: "count", label: "After a number of lessons" }, { value: "date", label: "On a date" }]} />
-          {draft.ending === "count" ? <TextField label="Number of lessons" type="number" min={1} max={104} value={draft.count}
-            onChange={(event) => update("count", Number(event.target.value))} />
-            : <DatePicker label="End date" min={draft.date} value={draft.until} onChange={(value) => update("until", value)} />}
-          </FieldRow>
-        </>}
-      </>}
+      <ScheduleFields mode={mode} draft={draft} update={update}
+        min={mode === "makeup" && original ? toISO(addDays(parseISO(original.date), 1)) : undefined} />
       {mode === "makeup" && <>
         <RadioGroup legend="Make-up fee" value={draft.fee} onChange={(value) => { if (value === "included" || canChargeSeparately) update("fee", value as Draft["fee"]); }} options={[
           { value: "included", label: "Included in existing fee", hint: "No additional charge or prepaid session deduction." },

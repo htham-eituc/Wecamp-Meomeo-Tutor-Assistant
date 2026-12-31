@@ -58,7 +58,7 @@ export function toCalendarLesson(item: SavedLesson): Lesson {
     history: item.cancellationReason ? [`Cancelled. ${item.cancellationReason}`] : [],
   };
 }
-export async function fetchCalendar(from: string, to: string, classes: SchedulingClass[]): Promise<Lesson[]> {
+export async function fetchCalendar(from: string, to: string, classOptions: SchedulingClass[] | Promise<SchedulingClass[]>): Promise<Lesson[]> {
   const auth = await headers();
   const first = new Date(`${from}T00:00:00Z`), last = new Date(`${to}T00:00:00Z`);
   if (!Number.isFinite(+first) || !Number.isFinite(+last) || first >= last || +last - +first > 3 * 366 * 86400000) throw new Error("Choose a calendar range within three years.");
@@ -66,7 +66,10 @@ export async function fetchCalendar(from: string, to: string, classes: Schedulin
   for (let current = +first; current < +last; current += 366 * 86400000) {
     ranges.push({ from: new Date(current).toISOString().slice(0, 10), to: new Date(Math.min(current + 366 * 86400000, +last)).toISOString().slice(0, 10) });
   }
-  const responses = await Promise.all(ranges.map(range => apiRequest<CalendarResult>(`${prefix}/lessons?${new URLSearchParams(range)}`, { headers: auth })));
+  const [responses, classes] = await Promise.all([
+    Promise.all(ranges.map(range => apiRequest<CalendarResult>(`${prefix}/lessons?${new URLSearchParams(range)}`, { headers: auth }))),
+    classOptions,
+  ]);
   const lessons = new Map<string, Lesson>();
   for (const response of responses) {
     for (const item of response.items) lessons.set(item.id, toCalendarLesson(item));
