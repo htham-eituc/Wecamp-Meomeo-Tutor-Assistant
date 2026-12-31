@@ -1,6 +1,6 @@
 import { Notifications } from "./notifications";
 import { GlobalSearch } from "./global-search";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../../auth/auth-context";
@@ -8,24 +8,43 @@ import { useTheme } from "../../hooks/use-theme";
 import { Avatar } from "../ui/avatar";
 import { Button } from "../ui/button";
 import { Menu } from "../ui/menu";
+import { BreadcrumbContext } from "./breadcrumb-context";
 
 type HeaderProps = {
   onMenuClick?: () => void;
   userName?: string;
 };
 
-const RECORD_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const ROUTE_LABELS: Record<string, string> = {
+  "tutor/dashboard": "Dashboard",
+  "tutor/classes": "Classes",
+  "tutor/students": "Students",
+  "tutor/calendar": "Calendar",
+  "tutor/attendance": "Attendance",
+  "tutor/tuition": "Tuition",
+  "tutor/messages": "Messages",
+  "tutor/profile": "Manage profile",
+  "tutor/settings": "Settings / Privacy",
+  "student/schedule": "Schedule",
+  "student/classes": "Classes",
+  "student/balance": "My Tuition",
+  "student/messages": "Messages",
+  "student/profile": "Manage profile",
+  "student/settings": "Settings / Privacy",
+};
 
-/** Path segments whose page has a different name. */
-const SEGMENT_LABELS: Record<string, string> = { balance: "My Tuition" };
+function toBreadcrumb(pathname: string, pageName?: string): string {
+  const segments = pathname.split("/").filter(Boolean);
+  if (!segments.length) return "";
 
-/** Record ids in the path mean nothing to the reader, so they are left out. */
-function toBreadcrumb(pathname: string): string {
-  return pathname
-    .split("/")
-    .filter((segment) => segment && !RECORD_ID.test(segment))
-    .map((segment) => SEGMENT_LABELS[segment] ?? segment.charAt(0).toUpperCase() + segment.slice(1))
-    .join(" / ");
+  const area = segments[0];
+  const isClassDetail = segments[1] === "classes" && segments.length > 2;
+  const areaLabel = area.charAt(0).toUpperCase() + area.slice(1);
+  const route = segments.slice(0, 2).join("/");
+  const pageLabel = ROUTE_LABELS[route] ?? (segments[1] ? segments[1].charAt(0).toUpperCase() + segments[1].slice(1) : "");
+  const labels = [areaLabel, pageLabel];
+  if (isClassDetail && pageName) labels.push(pageName);
+  return labels.filter(Boolean).join(" / ");
 }
 
 export function Header({ onMenuClick, userName = "Tutor" }: HeaderProps) {
@@ -33,6 +52,7 @@ export function Header({ onMenuClick, userName = "Tutor" }: HeaderProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { pathname } = useLocation();
+  const breadcrumb = useContext(BreadcrumbContext);
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
   // Both roles share this header; account pages live under the area in view.
@@ -57,7 +77,7 @@ export function Header({ onMenuClick, userName = "Tutor" }: HeaderProps) {
           onClick={onMenuClick}
         />
       )}
-      <span className="layout-header__title">{toBreadcrumb(pathname)}</span>
+      <span className="layout-header__title">{toBreadcrumb(pathname, breadcrumb?.pageLabel)}</span>
       <div className="layout-header__actions">
         {profile?.role === "TUTOR" && <GlobalSearch key={profile.id} />}
         <Button

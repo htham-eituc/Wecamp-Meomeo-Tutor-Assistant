@@ -125,3 +125,18 @@ it("offers two icon radio cards with no default role and supports keyboard selec
   expect(radios[1]).toHaveProperty("checked", true);
   expect(radios[0]).toHaveProperty("checked", false);
 });
+
+it("keeps the radio-group legend wrapper separate from the options grid", () => {
+  render(<AccountTypePicker value="" onChange={() => {}} />);
+  const fieldset = screen.getByRole("group", { name: "Choose your account type" });
+  const legendLabel = fieldset.querySelector(".pw-label");
+  const wrapper = fieldset.querySelector(".pw-radio-group");
+  const options = fieldset.querySelector(".pw-radios");
+
+  expect(legendLabel?.textContent).toBe("Choose your account type");
+  expect(wrapper).toBeTruthy();
+  expect(options).toBeTruthy();
+  expect(wrapper).not.toBe(options);
+  expect(wrapper?.contains(options)).toBe(true);
+  expect(wrapper?.classList.contains("pw-radios")).toBe(false);
+});
