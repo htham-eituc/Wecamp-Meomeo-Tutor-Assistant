@@ -13,7 +13,7 @@ export function ocrConfig(environment = process.env): Config {
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('Invalid internal OCR service URL');
   const timeoutMs = Number(environment.OCR_TIMEOUT_MS ?? '15000');
   if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 60000) throw new Error('OCR_TIMEOUT_MS must be between 100 and 60000');
-  return { enabled: true, url: url.href.replace(/\/$/, ''), timeoutMs, token: environment.OCR_SERVICE_TOKEN ?? '', namespace: environment.OCR_CACHE_NAMESPACE ?? 'paddleocr-vl-0.9b-v1' };
+  return { enabled: true, url: url.href.replace(/\/$/, ''), timeoutMs, token: environment.OCR_SERVICE_TOKEN ?? '', namespace: environment.OCR_CACHE_NAMESPACE ?? 'paddleocr-vl-0.9b-text-pad-v2' };
 }
 
 export function validateOcrResult(value: unknown): OcrResult {

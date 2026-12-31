@@ -11,6 +11,13 @@ class PaddleEngine:
     """No training code: PaddleOCR downloads official pretrained weights on first use."""
 
     def __init__(self):
+        height_ratio = float(os.getenv('OCR_TEXT_BOX_HEIGHT_RATIO', '1.2'))
+        if not math.isfinite(height_ratio) or not 1.0 <= height_ratio <= 1.5:
+            raise ValueError('OCR_TEXT_BOX_HEIGHT_RATIO must be between 1.0 and 1.5')
+        # PP-DocLayoutV2 text/title classes in the pinned PaddleOCR 3.3.2 runtime.
+        # Grow height by 20% (10% above and below), preserving width and leaving
+        # formula, table, chart and image boxes unchanged. Paddle clips to the image.
+        text_classes = (0, 1, 2, 4, 6, 7, 8, 9, 10, 12, 13, 17, 18, 19, 22, 23, 24)
         requested = os.getenv("OCR_DEVICE", "auto")
         # Check before importing Paddle's large runtime on explicitly CPU hosts.
         if requested == "cpu":
@@ -27,6 +34,7 @@ class PaddleEngine:
             use_doc_orientation_classify=False,
             use_doc_unwarping=False,
             use_layout_detection=True,
+            layout_unclip_ratio={class_id: (1.0, height_ratio) for class_id in text_classes},
             cpu_threads=int(os.getenv("OCR_CPU_THREADS", "4")),
         )
 

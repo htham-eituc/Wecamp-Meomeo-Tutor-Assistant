@@ -57,6 +57,8 @@ The GPU path requires compatible NVIDIA drivers and container toolkit; it cannot
 
 ## API
 
+Text/title recognition boxes are expanded vertically by 20% (10% above and below) to retain Vietnamese diacritics. Width is unchanged, and Paddle's normal box processing clamps coordinates to the image. Formula, table, chart and image boxes retain their existing dimensions. Set `OCR_TEXT_BOX_HEIGHT_RATIO` between `1.0` (no extra padding) and `1.5`; the default is `1.2`. This is inference-time crop configuration, not fine-tuning. Restart OCR to apply changes; bump `OCR_CACHE_NAMESPACE` and restart the backend when changing crop settings so old transcriptions are not reused. Accuracy improvement has not been tested.
+
 `GET /health` returns liveness independently of model loading. `GET /ready` returns HTTP 503 while loading or after initialization fails, and HTTP 200 with model/device when ready. Readiness is an actual initialization check, not a hardcoded success. The model is loaded once in a background startup task.
 
 `POST /ocr/extract` accepts multipart field `file` and optional `Authorization: Bearer <OCR_SERVICE_TOKEN>`. It accepts only original PNG/JPEG/WebP bytes up to 5 MiB and 12 megapixels; it rejects PDFs, URLs, mismatched MIME types, corrupt images and oversized streamed bodies. Inputs are not retained or stored under student-controlled filenames. FastAPI may spool multipart uploads to OS-private temporary storage; the upload is closed immediately after the bounded read, before inference. No image links or local model-input paths are returned.

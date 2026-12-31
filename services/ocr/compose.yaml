@@ -4,6 +4,7 @@ services:
     environment:
       OCR_DEVICE: ${OCR_DEVICE:-cpu}
       OCR_CPU_THREADS: ${OCR_CPU_THREADS:-4}
+      OCR_TEXT_BOX_HEIGHT_RATIO: ${OCR_TEXT_BOX_HEIGHT_RATIO:-1.2}
       OCR_CPU_MIN_AVAILABLE_GB: ${OCR_CPU_MIN_AVAILABLE_GB:-10}
       OCR_ALLOW_SWAP: ${OCR_ALLOW_SWAP:-false}
       OCR_SERVICE_TOKEN: ${OCR_SERVICE_TOKEN:?Set an internal OCR service token}
