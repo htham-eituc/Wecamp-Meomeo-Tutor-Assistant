@@ -53,9 +53,19 @@ Provider credentials/connections were not available in this workspace. These are
 ## First-release evidence to collect
 
 1. Record the approved PR URL, exact merge SHA and successful `main` Actions run URL. Demonstrate that an unapproved PR or failed required check blocks merge.
-2. Record Supabase staging migration results, verified backup/restore reference and approved production migration status.
+2. Record the shared Supabase read-only audit/status, verified backup/restore reference, any local rehearsal and explicit approval for database changes. See [database-readiness.md](database-readiness.md).
 3. Record the Render service/deploy ID and live SHA, pre-deploy migration result, successful `/health` and the production backend smoke job result. Confirm one deployment per release.
 4. Record Vercel production deployment URL/SHA, a PR preview URL, frontend smoke run and verified HTTPS/DNS for `meodesk.memeo.id.vn`. Verify the optional API domain or actual Render URL matches browser configuration.
-5. Complete the authenticated flows in the deployment guide, including preview access to staging and production AI drafts with OCR disabled. Confirm no production credentials were placed in preview/browser variables.
-6. Record a rollback rehearsal in staging with the last good application revisions and compatible database state. Do not destroy production data to prove rollback.
+5. Complete the authenticated flows in the deployment guide, including approved shared-data test accounts and AI drafts with OCR disabled. Confirm no backend secrets were placed in preview/browser variables.
+6. Record a rollback rehearsal locally with the last good application revisions and compatible database state. Do not destroy shared data to prove rollback.
 7. If OCR is later enabled, separately record its image digest, host, readiness and real extraction evidence before changing the production backend flag.
+
+## PR #50 follow-up
+
+The hosted [CI run for the inspected commit](https://github.com/htham-eituc/Wecamp-Meomeo-Tutor-Assistant/actions/runs/53017201558) was inspected after the initial verification above. OCR, dependency installation, lint and Prisma generation passed. Three calendar component tests failed; the production build step was skipped, and the backend deployment job was correctly skipped on a PR.
+
+The calendar fixture froze Vietnam midnight on Monday, 2090-01-02, which is still Sunday in the UTC runner. Calendar initialization therefore selected the previous week. The same three failures were reproduced locally with `TZ=UTC`. The fixture now sets the intended local date at midday. All ten tests in that file pass under both UTC and Asia/Ho_Chi_Minh.
+
+The full UTC run also exposed a tuition test's asynchronous reload assertion; it now waits for the refresh effect. After both test-only fixes, all 387 component tests across 45 files pass under UTC on Node 26.15.1, and targeted lint passes. These local fixes have not been pushed or validated by a new hosted run from this session. They do not change application behavior or database state.
+
+The later [shared database readiness audit](database-readiness.md) supersedes the initial record's lack of live schema inspection. It performed only read-only database operations; no migration or restore was applied.

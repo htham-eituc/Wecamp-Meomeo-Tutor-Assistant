@@ -1,4 +1,4 @@
-﻿import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+﻿import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { formatMoney, vietnamDay } from "../src/features/tuition/tuition-api";
@@ -151,7 +151,7 @@ it("sends a preview revision and signed adjustment and reloads issued bills", as
     classId: "monthly", month: vietnamDay().slice(0, 7), revision: "server-revision",
     adjustments: [{ enrollmentId: "enrollment", amountDelta: "-50000", description: "Discount" }],
   } });
-  expect(api.mock.calls.filter(([path]) => path.startsWith("/api/billing/bills?"))).toHaveLength(2);
+  await waitFor(() => expect(api.mock.calls.filter(([path]) => path.startsWith("/api/billing/bills?"))).toHaveLength(2));
 });
 
 it("counts reviewed students separately and updates the bill count when an adjustment leaves zero due", async () => {

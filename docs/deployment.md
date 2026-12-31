@@ -19,6 +19,8 @@ The existing `.github/workflows/ci.yml` is extended rather than replaced with a 
 
 The frontend and backend deploy independently. Changes must remain compatible with the previously deployed counterpart. A green build is not evidence that DNS, credentials, production migrations or a live deployment worked.
 
+The capstone reuses **one existing Supabase project** for development and deployment. All application writes share that data. See [the read-only database readiness audit](database-readiness.md) before creating the Blueprint; a separate staging or production Supabase project is not required. Database mutations require explicit approval.
+
 ## GitHub: required manual setup
 
 1. Enable GitHub Actions for the repository and allow the checkout, setup-node and setup-python actions used in the workflow. CI uses Node from `.nvmrc` (26) and Python 3.12. No production secrets are needed on PRs, including forks.
@@ -51,13 +53,13 @@ Merge queues are not configured by this change. If you later enable them, add th
 
 | Variable | Production | Preview |
 | --- | --- | --- |
-| `VITE_SERVER_ORIGIN` | Backend HTTPS origin, without trailing slash | Isolated staging backend HTTPS origin |
-| `VITE_SUPABASE_URL` | Production Supabase project URL | Staging Supabase URL |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Production browser publishable key | Staging browser publishable key |
+| `VITE_SERVER_ORIGIN` | Backend HTTPS origin, without trailing slash | Same backend, subject to its CORS policy |
+| `VITE_SUPABASE_URL` | Existing shared Supabase project URL | Same shared project URL |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Shared project's browser publishable key | Same browser publishable key |
 
 Never set database URLs, Supabase service-role keys, Gemini keys, OCR tokens or SMTP passwords as `VITE_` variables. A publishable key is intended for browsers; the service-role key is not.
 
-**Preview API access requires staging configuration.** Previews deploy automatically, but their API calls are not automatically authorized by production CORS. This application currently allows one `CLIENT_ORIGIN` for REST and Socket.IO. Set the staging backend's `CLIENT_ORIGIN` to the exact preview origin being tested, or use a stable Vercel staging branch domain. Do not use `*` or allow every `*.vercel.app` origin against production. Use a separate Supabase staging project. Preview shell smoke success alone does not establish that login/API flows work.
+**Preview URLs do not isolate data.** Previews deploy automatically, but their API calls are not automatically authorized by the deployed backend's CORS policy. This application currently allows one `CLIENT_ORIGIN` for REST and Socket.IO, so previews provide shell-only smoke checks by default. Full API access from trusted previews requires a separately reviewed exact-origin allowlist in both transports. Do not use `*`, allow every `*.vercel.app`, or give untrusted PRs access to shared accounts. Use designated test accounts; any authorized preview writes affect the same database. Preview shell smoke success alone does not establish that login/API flows work.
 
 ## Render: backend
 
@@ -108,7 +110,7 @@ The backend's current notification worker and chat event distribution are proces
 
 Do this in the authoritative DNS zone for `memeo.id.vn` (or its delegated zone). Remove conflicting records for those hosts. Do not invent fixed provider IPs: use the currently assigned targets from each dashboard. Wait for provider domain verification, DNS propagation and HTTPS certificate issuance. If using a DNS proxy, begin with DNS-only records until the provider validates the domain.
 
-In the production Supabase project, set the Auth Site URL to `https://meodesk.memeo.id.vn` and allow the application's `/auth/callback`, `/email-verified` and `/reset-password` redirects on that domain. Configure Google OAuth/provider callbacks and email templates/SMTP as described in [auth-email-password.md](auth-email-password.md). Configure staging redirects separately. Browser redirects use the frontend domain, not the optional backend domain.
+In the existing shared Supabase project, set the Auth Site URL to `https://meodesk.memeo.id.vn` and allow the application's `/auth/callback`, `/email-verified` and `/reset-password` redirects on that domain. Retain the exact localhost development redirects and approve any trusted preview redirects separately. Configure Google OAuth/provider callbacks and email templates/SMTP as described in [auth-email-password.md](auth-email-password.md). Browser redirects use the frontend domain, not the optional backend domain.
 
 ## Health checks and post-deployment verification
 
@@ -138,14 +140,14 @@ If a smoke test fails, Actions reports failure but does **not** automatically ro
 
 **Before enabling the production deployment variable:**
 
-1. Use a dedicated Supabase staging project with Auth and Storage installed. The migrations reference `auth.users`, `storage.buckets`, Supabase roles and extensions; an empty vanilla PostgreSQL container is not a substitute.
-2. Review every pending SQL file and rehearse `npm run db:deploy -w backend` against staging at the release SHA, with staging-only credentials. Run `npm run db:status -w backend` afterward. CI's mocked/in-memory tests and Prisma client generation do not apply migrations or prove database compatibility.
+1. Treat the existing shared Supabase project as live for both development and deployment. Begin with the read-only history/status/catalog checks in [database-readiness.md](database-readiness.md). Never reset, seed, baseline or apply migrations without explicit approval.
+2. Review every pending SQL file. Where a rehearsal is needed, restore an approved backup into a disposable local Supabase environment; the migrations reference `auth.users`, `storage.buckets`, Supabase roles and extensions, so empty vanilla PostgreSQL is insufficient. Do not rehearse by writing to the shared project. CI's mocked/in-memory tests and Prisma client generation do not apply migrations or prove database compatibility.
 3. For a fresh production project, review the initial migration's development-project warning and all subsequent migrations before first application. For an existing database, compare the schema and `_prisma_migrations` history. Baseline only if the existing schema exactly matches the reviewed migration; do not mark migrations applied to hide drift or errors.
-4. Establish working backups/PITR and perform a restore rehearsal on a separate project. Record the recovery point, last good backend/frontend revisions, owner and recovery window before schema-changing releases. Backups must cover the relevant Supabase Auth/Storage metadata and storage objects as appropriate, not just application tables.
+4. Establish working backups/PITR and rehearse recovery locally without creating another cloud project. Record the recovery point, last good backend/frontend revisions, owner and recovery window before schema-changing releases. Backups must cover the relevant Supabase Auth/Storage metadata and file objects, not just application tables. The current pre-deploy command can apply pending migrations automatically; obtain approval before enabling it, or adopt a reviewed status-only pre-deploy check that blocks pending migrations instead.
 
 **For each schema-changing PR:**
 
-- Include reviewed SQL, staging execution results, compatibility with the old running backend, expected lock/backfill costs, backup/restore reference and recovery steps in the PR. Approval should cover these facts.
+- Include reviewed SQL, any local rehearsal results, compatibility with the old running backend, expected lock/backfill costs, backup/restore reference and recovery steps in the PR. Approval must cover changes to the shared database explicitly.
 - Use expand/contract changes: add compatible structures first; deploy code using them; backfill separately; remove old structures only in a later release after the rollback window. Existing backend instances keep serving while the pre-deploy migration runs.
 - Never run `prisma migrate dev`, `prisma db push`, `migrate reset`, seed/fixture scripts or destructive automatic down migrations in production. Never edit an already applied migration.
 - The Render pre-deploy command runs `prisma migrate deploy` once per rollout, separately from build/start. A failed command stops the new rollout; previous application instances may remain live. Database SQL already committed is **not** undone by rollout failure. Prisma locking prevents overlapping migration runners, but does not make an unsafe SQL change safe.
@@ -156,7 +158,7 @@ If a smoke test fails, Actions reports failure but does **not** automatically ro
 1. Stop new releases and identify whether the failure is code, credentials, DNS, or schema. Save the failed SHA, deploy ID, migration name and current migration status without logging secrets.
 2. For a compatible schema, use Render's **Rollback** to the last known healthy deployment and Vercel's rollback/promote operation for the frontend. Verify provider rollout completion and rerun smoke checks with the rolled-back backend's actual SHA. Reverting code does not reverse migrations. A Render rollback may disable native auto-deploys; this setup already keeps them off, and Actions remains the release controller.
 3. For a migration failure, inspect actual SQL effects first. Prefer a reviewed forward repair. Use `prisma migrate resolve --rolled-back <migration>` only after any partial SQL effects have been reviewed and reversed safely; use `--applied` only when its SQL is confirmed to have completed manually. These commands change bookkeeping, not the schema itself.
-4. For destructive data/schema damage, restore the verified recovery point into a separate Supabase project, reconcile Auth/Storage and subsequent writes, validate it, and switch credentials in a controlled maintenance window. A restore can lose writes after the recovery point; it is an incident decision, not an automatic CI action.
+4. For destructive data/schema damage, stop shared writes, rehearse the verified recovery point locally, and obtain explicit approval for recovery of the existing project during a controlled maintenance window. Reconcile Auth/Storage and subsequent writes. A shared-project restore affects both development and the deployed capstone and can lose writes after the recovery point; it is an incident decision, not an automatic CI action.
 5. Record the recovery result, merge the repair/revert through protected CI, and re-enable deployment only after smoke and authenticated checks pass.
 
 See [Render pre-deploy commands](https://render.com/docs/deploys#pre-deploy-command) and [Prisma production migration troubleshooting](https://www.prisma.io/docs/orm/prisma-migrate/workflows/patching-and-hotfixing).

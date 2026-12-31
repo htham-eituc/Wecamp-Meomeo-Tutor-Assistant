@@ -18,7 +18,8 @@ let serverConflicts: boolean;
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
   vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2090-01-02T00:00:00+07:00"));
+  // Calendar navigation uses the device's local date in both UTC CI and Vietnam.
+  vi.setSystemTime(new Date(2090, 0, 2, 12));
   stored = []; writes = []; failNextSave = false; failReads = false; serverConflicts = false;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer verified-tutor");
