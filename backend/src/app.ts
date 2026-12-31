@@ -14,6 +14,7 @@ import { studentPortalRouter } from "./routes/student-portal-routes.js";
 import { attendanceRouter } from "./routes/attendance-routes.js";
 import { schedulingRouter } from "./routes/scheduling-routes.js";
 import { billingRouter } from "./routes/billing-routes.js";
+import { dashboardRouter } from "./routes/dashboard-routes.js";
 
 import { notificationRouter } from "./routes/notification-routes.js";
 
@@ -33,5 +34,6 @@ app.use(studentPortalRouter);
 
 app.use(schedulingRouter);
 app.use(billingRouter);
+app.use(dashboardRouter);
 
 app.use(notificationRouter);
