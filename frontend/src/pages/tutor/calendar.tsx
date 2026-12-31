@@ -180,12 +180,12 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
       actions={<Button disabled={loading || Boolean(loadError)} icon="plus" onClick={() => setEditor({ mode: "create", date })}>Schedule lessons</Button>} />
     {loadError && <Banner tone="danger" title="Unable to load schedule">{loadError} <Button variant="ghost" size="sm" onClick={() => setReload(value => value + 1)}>Retry</Button></Banner>}
     <div className="pw-radios" aria-busy={loading}>
-    <Card as="section" aria-label="Teaching calendar" padding="md"><div className="pw-radios">
       <div className="pw-table__session">
         <SegmentedControl aria-label="Calendar mode" value={view} onChange={changeCalendarView} options={[
           { value: "week", label: "Week" }, { value: "month", label: "Month" }, { value: "year", label: "Year" },
         ]} />
       </div>
+    <Card as="section" aria-label="Teaching calendar" padding="md"><div className="pw-radios">
       <div className="pw-table__session">
         <nav className="page-header__actions" aria-label="Calendar navigation">
           <Button variant="secondary" onClick={() => changeCalendarDate(toISO(new Date()))}>To today</Button>
