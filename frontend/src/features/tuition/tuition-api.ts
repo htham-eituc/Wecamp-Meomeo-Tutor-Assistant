@@ -8,7 +8,7 @@ export type PaymentMethod = keyof typeof PAYMENT_LABELS;
 export type Student = { id: string; fullName: string };
 export type BillingClass = { id: string; name: string; classType: ClassType; tuitionPolicy: TuitionPolicy };
 export type Enrollment = { id: string; startsOn: string; endsOn: string | null; student: Student };
-export type Selection = { classId: string; studentId?: string; enrollmentId?: string; month?: string; startsOn?: string; endsOn?: string };
+export type Selection = { classId: string; studentId?: string; enrollmentId?: string; month?: string; startsOn?: string; endsOn?: string; packageSessions?: number; packageAmount?: string };
 type Item = { id?: string; description: string; quantity: number | string; amount: string; unitAmount: string;
   billingMonth: string | null; lessonParticipantId: string | null; lessonStartsAt?: string };
 type Lesson = { id: string; startsAt: string; attendance: string; participantId: string; topic: string | null;
@@ -21,8 +21,13 @@ type BillPayload = { id: string; issuedAt: string; periodStartsOn: string; perio
   payment: { method: PaymentMethod; paidAt: string; amount: string; note: string | null } | null };
 type Summary = { totalBilled: string; paymentsRecorded: string; outstanding: string };
 export type LedgerReason = "OPENING_BALANCE" | "MANUAL_CREDIT" | "MANUAL_ADJUSTMENT";
+export type PaymentReceipt = {
+  amount: string; method: PaymentMethod; paidAt: string; note: string | null;
+  id: string; kind: "BILL" | "PREPAID"; reference: string; student: string; className: string; sessions: number | null;
+};
 export type Ledger = { credited: number; used: number; remaining: number; entries: {
-  id: string; createdAt: string; reason: LedgerReason | "LESSON_CONSUMPTION" | "REVERSAL"; deltaSessions: number; description: string | null;
+  id: string; createdAt: string; reason: LedgerReason | "LESSON_CONSUMPTION" | "REVERSAL" | "PACKAGE_PURCHASE";
+  deltaSessions: number; description: string | null; packageBillItemId?: string | null;
 }[] };
 
 const api = <T>(path: string, body?: unknown) => authedRequest<T>("/api/billing" + path, body === undefined ? {} : { method: "POST", body });
@@ -36,6 +41,7 @@ export const recordPayment = (id: string, body: { amount: string; method: Paymen
 export const voidBill = (id: string, reason: string) => api<BillPayload>("/bills/" + id + "/void", { reason });
 export const prepaidHistory = (id: string, body?: { reason: LedgerReason; deltaSessions: number; description: string }) =>
   api<Ledger>("/enrollments/" + id + "/prepaid", body);
+export const listPaymentHistory = (query: string) => api<{ items: PaymentReceipt[]; total: number }>("/payments?" + query);
 
 export async function listBills(query: string) {
   const result = await api<{ items: BillPayload[]; total: number; summary: Summary }>("/bills?" + query);
@@ -50,7 +56,7 @@ export function monthPeriod(month: string) {
   const [year, number] = month.split("-").map(Number);
   return [month + "-01", toISO(new Date(year, number, 0))] as const;
 }
-export const isEnrollmentFee = (policy: TuitionPolicy) => policy === "FIXED_COURSE_FEE" || policy === "ONE_TIME_WORKSHOP_FEE";
+export const isEnrollmentFee = (policy: TuitionPolicy) => policy === "FIXED_COURSE_FEE" || policy === "ONE_TIME_WORKSHOP_FEE" || policy === "PREPAID_PACKAGE";
 const period = (row: { periodStartsOn: string; periodEndsOn: string }) =>
   ({ startsOn: row.periodStartsOn.slice(0, 10), endsOn: row.periodEndsOn.slice(0, 10) });
 const charge = (item: Item) => ({ description: item.description, quantity: Number(item.quantity), amount: BigInt(item.amount), unitAmount: BigInt(item.unitAmount) });

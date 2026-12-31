@@ -44,8 +44,9 @@ async function loadOverview(key: string) {
 }
 
 export function PrepaidSessions({ classes }: { classes: BillingClass[] | undefined }) {
-  const eligible = classes?.filter((cls) => ["FIXED_PRIVATE", "FLEXIBLE_PRIVATE"].includes(cls.classType)
-    && ["PER_SCHEDULED_SESSION", "PER_SESSION", "PER_BOOKED_SESSION", "HOURLY"].includes(cls.tuitionPolicy));
+  const eligible = classes?.filter((cls) => cls.tuitionPolicy === "PREPAID_PACKAGE" ||
+    (["FIXED_PRIVATE", "FLEXIBLE_PRIVATE"].includes(cls.classType) &&
+      ["PER_SCHEDULED_SESSION", "PER_SESSION", "PER_BOOKED_SESSION", "HOURLY"].includes(cls.tuitionPolicy)));
   const classNames = new Map(eligible?.map(({ id, name }) => [id, name]));
   const [classId, setClassId] = useState("");
   const [search, setSearch] = useState("");
