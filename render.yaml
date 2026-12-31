@@ -1,0 +1,44 @@
+# Import as a Blueprint. CI is the only automatic deployment trigger.
+services:
+  - type: web
+    name: meodesk-api
+    runtime: node
+    plan: starter
+    region: singapore
+    branch: main
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci --include=dev && npm run build -w backend
+    preDeployCommand: npm run db:deploy:production -w backend
+    startCommand: npm run start -w backend
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: '26'
+      - key: NODE_ENV
+        value: production
+      - key: CLIENT_ORIGIN
+        value: https://meodesk.memeo.id.vn
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_MIGRATION_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: AI_REPLY_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: AI_REPLY_TIMEOUT_MS
+        value: '120000'
+      - key: OCR_ENABLED
+        value: 'false'
+      - key: OCR_TIMEOUT_MS
+        value: '15000'
+      - key: OCR_CACHE_NAMESPACE
+        value: paddleocr-vl-0.9b-text-pad-v2
