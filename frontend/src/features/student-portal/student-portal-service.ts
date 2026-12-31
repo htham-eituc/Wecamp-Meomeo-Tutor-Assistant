@@ -34,6 +34,7 @@ export type StudentClassItem = {
   selfEnrollmentEnabled: boolean;
   publicCode: string | null;
   tutorName: string;
+  tutorId?: string;
   tutorAvatarPath?: string | null;
   scheduleSummary: string;
   /** Enrollment dates ("yyyy-mm-dd", inclusive) when enrolled; null for open discoverable classes. */

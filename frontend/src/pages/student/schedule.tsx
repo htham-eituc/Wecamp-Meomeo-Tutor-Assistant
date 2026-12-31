@@ -1,3 +1,5 @@
+import { isSavedLesson } from "../../services/lesson-note-service";
+import { TutorFeedback } from "../../features/lesson-notes/tutor-feedback";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -158,20 +160,14 @@ export function StudentSchedulePage() {
         }
       />
 
-      {status === "loading" && (
-        <Card padding="lg">
-          <p>Loading schedule…</p>
-        </Card>
-      )}
-
       {status === "error" && (
         <Banner tone="danger" title="Could not load schedule">
           Refresh the page to try again.
         </Banner>
       )}
 
-      {status === "ready" && (
-        <div className="student-section">
+      <div className="student-section" aria-busy={status === "loading"}>
+          {status === "loading" && <p className="page-header__desc" role="status">Loading schedule…</p>}
           <div className="student-schedule-bar">
             <div className="student-schedule-bar__nav">
               <Button
@@ -224,7 +220,7 @@ export function StudentSchedulePage() {
             </div>
           </div>
 
-          {filteredSessions.length === 0 && (
+          {status === "ready" && filteredSessions.length === 0 && (
             <Banner title="No sessions scheduled">
               Lessons your tutor schedules for your classes will appear here.
             </Banner>
@@ -278,12 +274,12 @@ export function StudentSchedulePage() {
             </div>
           )}
         </div>
-      )}
 
       {selectedSession && (
         <Dialog
           open
           size="sm"
+          className="student-feedback-dialog"
           title={selectedSession.className}
           description={`${formatDMY(parseISO(selectedSession.date))} · ${selectedSession.start}${selectedSession.end ? ` – ${selectedSession.end}` : ""}`}
           onClose={() => setSelectedSession(null)}
@@ -332,13 +328,14 @@ export function StudentSchedulePage() {
                   <dd>{ATTENDANCE_LABELS[selectedSession.attendance]}</dd>
                 </>
               )}
-              {selectedSession.tutorNote && (
+              {!isSavedLesson(selectedSession.id) && selectedSession.tutorNote && (
                 <>
                   <dt>Tutor note</dt>
                   <dd>{selectedSession.tutorNote}</dd>
                 </>
               )}
             </dl>
+            <TutorFeedback lessonId={selectedSession.id} />
           </div>
         </Dialog>
       )}

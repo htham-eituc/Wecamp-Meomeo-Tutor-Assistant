@@ -1,8 +1,10 @@
 import { createMockMessagingService, mockFailures } from "./mock-messaging-service";
+import { createApiMessagingService } from './api-messaging-service';
 import { fetchClasses } from "../../services/class-service";
 import { listStudents } from "../students/student-service";
 import { listStudentClasses } from "../student-portal/student-portal-service";
 import type { Directory } from "./fixtures";
+import type { Reply, ReplyOptions } from '@wecamp/messaging';
 import type {
   Conversation,
   ConversationFilter,
@@ -22,6 +24,10 @@ import type {
  * Rejections carry a message that is safe to show to the user.
  */
 export interface MessagingService {
+  hasUnreadMessages?(): Promise<boolean>;
+  generateReply?(options: ReplyOptions, signal?: AbortSignal): Promise<Reply>;
+  subscribe?(id: string, listener: () => void): () => void;
+  uploadImageForConversation?(id: string, file: File): Promise<UploadedImage>;
   listConversations(): Promise<Conversation[]>;
   /** Messages created after `since` (an ISO time), or the whole thread when `since` is null. */
   listMessages(conversationId: string, since: string | null): Promise<Message[]>;
@@ -79,7 +85,7 @@ const services = new Map<string, MessagingService>();
 export function getMessagingService(user: CurrentUser): MessagingService {
   let service = services.get(user.id);
   if (!service) {
-    service = createMockMessagingService({
+    service = import.meta.env.MODE !== 'test' ? createApiMessagingService() : createMockMessagingService({
       user,
       // In development, name an image "fail" or send the message "/fail" to try the error states.
       failures: import.meta.env.DEV ? mockFailures({ uploadNameIncludes: "fail", sendBodyOnce: "/fail" }) : mockFailures(),

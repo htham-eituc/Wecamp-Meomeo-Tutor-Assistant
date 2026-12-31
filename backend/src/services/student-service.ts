@@ -1,3 +1,5 @@
+import { closeEnrollments } from "./archive-service.js";
+import { changeMembership } from "./participation.js";
 import { fuzzySearch } from "@wecamp/search";
 import { InvitationStatus, StudentStatus, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
@@ -70,7 +72,12 @@ export async function createStudent(tutorId: string, body: Record<string, unknow
 }
 
 export async function updateStudent(tutorId: string, studentId: string, body: Record<string, unknown>) {
-  const saved = await findOwnedStudent(tutorId, studentId);
+  return changeMembership(prisma, tx => patchStudent(tx, tutorId, studentId, body));
+}
+
+async function patchStudent(tx: Prisma.TransactionClient, tutorId: string, studentId: string, body: Record<string, unknown>) {
+  const saved = await tx.student.findFirst({ where: { id: studentId, tutorId } });
+  if (!saved) throw new ServiceError(404, "NOT_FOUND", "Student not found.");
   const { value, errors } = parseStudentInput(body, true);
 
   // A patch that touches the phones must leave the profile with at least one. Archiving alone is fine.
@@ -92,7 +99,9 @@ export async function updateStudent(tutorId: string, studentId: string, body: Re
   }
   if (Object.keys(errors).length > 0) invalid(errors);
 
-  const updated = await prisma.student.update({
+  if (status === "ARCHIVED" && saved.status === "ACTIVE")
+    await closeEnrollments(tx, tutorId, studentId, new Date());
+  const updated = await tx.student.update({
     where: { id: studentId },
     data: { ...value, ...(status ? { status } : {}) },
     include: withLinks,

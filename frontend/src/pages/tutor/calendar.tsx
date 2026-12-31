@@ -36,6 +36,12 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [reload, setReload] = useState(0);
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("meodesk-class-updates");
+    channel.onmessage = () => setReload(value => value + 1);
+    return () => channel.close();
+  }, []);
   const [savingCancel, setSavingCancel] = useState(false);
   const [cancelError, setCancelError] = useState("");
   const cancelPending = useRef(false);
@@ -62,19 +68,35 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
     : view === "month" ? new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0) : addDays(week, 6);
   const startDate = agendaDates?.start ?? toISO(periodStart);
   const endDate = agendaDates?.end ?? toISO(periodEnd);
-  const seriesDate = editor?.original?.seriesId ? editor.original.date : selected?.seriesId ? selected.date : undefined;
-  const seriesEnd = seriesDate ? toISO(addDays(parseISO(seriesDate), 731)) : "";
-  const fetchFrom = [toISO(new Date(anchor.getFullYear(), 0, 1)), toISO(periodStart), startDate].sort()[0];
-  const fetchTo = toISO(addDays(parseISO([toISO(new Date(anchor.getFullYear(), 11, 31)), toISO(periodEnd), endDate, seriesEnd].sort().at(-1)!), 1));
+  // Fetch the rest of a series only when a change can affect those lessons.
+  const target = editor?.original ?? (cancelling && cancelScope === "future" ? selected : undefined);
+  const seriesEnd = target && (target.seriesId || editor?.mode === "makeup")
+    ? toISO(addDays(parseISO(target.date), 731)) : "";
+  const fetchFrom = startDate && startDate < toISO(periodStart) ? startDate : toISO(periodStart);
+  const lastDay = [toISO(periodEnd), endDate, seriesEnd].sort().at(-1)!;
+  const fetchTo = toISO(addDays(parseISO(lastDay), 1));
+  const classRequest = useRef<{ reload: number; options: Promise<SchedulingClass[]> } | null>(null);
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true); setLoadError("");
       try {
-        const savedClasses = await fetchClasses();
-        const options: SchedulingClass[] = savedClasses.map(item => ({ id: item.id, name: item.name, classType: item.classType, tuitionPolicy: item.tuitionPolicy, status: item.status, enrollmentCount: item.enrollmentCount, students: [] }));
-        const savedLessons = await fetchCalendar(fetchFrom, fetchTo, options);
-        if (!cancelled) { setClasses(options); setLessons(savedLessons); }
+        if (classRequest.current?.reload !== reload) {
+          const options = fetchClasses().then(items => items.map(item => ({
+            id: item.id, name: item.name, classType: item.classType, tuitionPolicy: item.tuitionPolicy,
+            status: item.status, enrollmentCount: item.enrollmentCount, students: [],
+          })));
+          classRequest.current = { reload, options };
+        }
+        const options = classRequest.current.options;
+        const [savedClasses, savedLessons] = await Promise.all([options, fetchCalendar(fetchFrom, fetchTo, options)]);
+        if (!cancelled) {
+          setClasses(savedClasses);
+          setLessons(current => {
+            const history = new Map(current.map(lesson => [lesson.id, lesson.history]));
+            return savedLessons.map(lesson => ({ ...lesson, history: history.get(lesson.id) ?? lesson.history }));
+          });
+        }
       } catch (error) {
         if (!cancelled) setLoadError(error instanceof Error ? error.message : "Unable to load the schedule.");
       } finally { if (!cancelled) setLoading(false); }
@@ -83,9 +105,10 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
   }, [fetchFrom, fetchTo, reload]);
   const periodLabel = view === "year" ? String(anchor.getFullYear()) : view === "month" ? monthLabel(anchor, "en")
     : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).formatRange(week, periodEnd);
+  const classNames = new Map(classes.map(item => [item.id, item.name]));
   const calendarLessons = lessons.map((lesson) => ({
     ...lesson,
-    student: classes.find((item) => item.id === lesson.classId)?.name ?? "Lesson",
+    student: classNames.get(lesson.classId) ?? "Lesson",
     subject: undefined,
     note: undefined,
     hasAbsences: lesson.absentStudents.length > 0,
@@ -97,7 +120,7 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
     return (classId === "all" || lesson.classId === classId) &&
       (status === "all" || lesson.status === status) &&
       (!startDate || lesson.date >= startDate) && (!endDate || lesson.date <= endDate);
-  }), query, lesson => [lesson.student, lesson.subject, classes.find(item => item.id === lesson.classId)?.name,
+  }), query, lesson => [lesson.student, lesson.subject, classNames.get(lesson.classId),
     ...lessonStudents(lesson)]).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
   const agendaPageCount = Math.max(1, Math.ceil(agenda.length / AGENDA_PAGE_SIZE));
   const currentAgendaPage = Math.min(agendaPage, agendaPageCount);
@@ -157,12 +180,12 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
       actions={<Button disabled={loading || Boolean(loadError)} icon="plus" onClick={() => setEditor({ mode: "create", date })}>Schedule lessons</Button>} />
     {loadError && <Banner tone="danger" title="Unable to load schedule">{loadError} <Button variant="ghost" size="sm" onClick={() => setReload(value => value + 1)}>Retry</Button></Banner>}
     <div className="pw-radios" aria-busy={loading}>
-    <Card as="section" aria-label="Teaching calendar" padding="md"><div className="pw-radios">
       <div className="pw-table__session">
         <SegmentedControl aria-label="Calendar mode" value={view} onChange={changeCalendarView} options={[
           { value: "week", label: "Week" }, { value: "month", label: "Month" }, { value: "year", label: "Year" },
         ]} />
       </div>
+    <Card as="section" aria-label="Teaching calendar" padding="md"><div className="pw-radios">
       <div className="pw-table__session">
         <nav className="page-header__actions" aria-label="Calendar navigation">
           <Button variant="secondary" onClick={() => changeCalendarDate(toISO(new Date()))}>To today</Button>
@@ -216,7 +239,7 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
       </div>
       <p className="page-header__desc" role="status">Showing {shownAgenda.length ? agendaOffset + 1 : 0}–{agendaOffset + shownAgenda.length} of {agenda.length} lessons</p>
       <Table caption="Lesson agenda" rowKey="id" rows={shownAgenda}
-        empty={loading ? <p>Loading lessons?</p> : loadError ? <p>Unable to load lessons.</p> : <EmptyState title={hasAgendaFilters ? "No matching lessons" : "No lessons yet"}
+        empty={loading ? <p>Loading lessons...</p> : loadError ? <p>Unable to load lessons.</p> : <EmptyState title={hasAgendaFilters ? "No matching lessons" : "No lessons yet"}
           body={hasAgendaFilters ? "Try another search or clear the filters." : "Schedule a lesson to get started."} />}
 
         columns={[
@@ -244,7 +267,7 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
       onClose={() => { if (!cancelPending.current) { setSelectedId(undefined); setCancelling(false); } }}
       footer={<>
         <Button variant="secondary" disabled={savingCancel} onClick={() => setCancelling(false)}>Keep lessons</Button>
-        <Button variant="danger-solid" loading={savingCancel} disabled={savingCancel || loading} onClick={cancelLessons}>Confirm cancellation</Button>
+        <Button variant="danger-solid" loading={savingCancel} disabled={savingCancel || loading || !!loadError} onClick={cancelLessons}>Confirm cancellation</Button>
       </>}>
       {cancelError && <Banner tone="danger" title="Unable to cancel lesson">{cancelError}</Banner>}
       {selected.seriesId && <RadioGroup legend="Cancel" value={cancelScope} onChange={setCancelScope} options={[
@@ -253,6 +276,7 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
       <TextField label="Cancellation reason (optional)" multiline value={reason} onChange={(event) => setReason(event.target.value)} />
       <Card tone="sunken" padding="sm" className="pw-radios" role="status">
         <p><strong>{affected.length} {affected.length === 1 ? "lesson will" : "lessons will"} be cancelled</strong></p>
+        {selected.bookedSlot && <p>Cancelling this booking makes the time available again. The original booking stays in your history.</p>}
         <p>Lessons stay in the calendar history. Cancelled lessons create no new tuition charge or prepaid session deduction.</p>
       </Card>
       <Table caption="Lessons to cancel" rowKey="id" rows={affected} columns={[
@@ -260,7 +284,7 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
         { key: "time", header: "Time", render: (lesson) => `${lesson.start}–${lesson.end}` },
       ]} />
     </Dialog>}
-    {editor && <ScheduleEditor {...editor} busy={loading} onPreview={previewCalendarSchedule} classes={classes} lessons={lessons} onClose={() => setEditor(undefined)} onSave={save} />}
+    {editor && <ScheduleEditor {...editor} busy={loading || !!loadError} onPreview={previewCalendarSchedule} classes={classes} lessons={lessons} onClose={() => setEditor(undefined)} onSave={save} />}
     <ToastRegion toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((toast) => toast.id !== id))} />
   </>;
 }

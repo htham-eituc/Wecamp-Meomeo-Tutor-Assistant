@@ -1,3 +1,4 @@
+import { openMemberships } from "./participation.js";
 import { ClassStatus, ClassType, TuitionPolicy, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
 import { ALLOWED_POLICIES } from "../constants/class-rules.js";
@@ -13,6 +14,7 @@ const defaultPriceTerms = (day: Date) => ({
 
 const classPriceInfo = (day: Date) => ({
   pricingTerms: defaultPriceTerms(day),
+  enrollments: { where: openMemberships(day), select: { id: true } },
   _count: { select: { enrollments: true, lessonSessions: true } },
 });
 
@@ -148,16 +150,16 @@ async function hasHistory(classId: string): Promise<boolean> {
 
 export async function updateClass(tutorId: string, classId: string, input: UpdateClassInput, db: Pick<typeof prisma, "$transaction"> = prisma) {
   return db.$transaction(async tx => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${classId}, 1))`;
-    if (input.tuitionAmount !== undefined) {
-      // Serialize with LessonSession writes, which lock the same class in the database trigger.
-      await tx.$executeRaw`SELECT id FROM public.classes WHERE id = ${classId}::uuid AND tutor_id = ${tutorId}::uuid FOR UPDATE`;
-    }
     return updateOwnedClass(tx, tutorId, classId, input);
   });
 }
 
-async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, classId: string, input: UpdateClassInput) {
+export async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, classId: string, input: UpdateClassInput) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${classId}, 1))`;
+  if (input.tuitionAmount !== undefined) {
+    // Serialize price changes with lesson writes after taking the shared class advisory lock.
+    await tx.$executeRaw`SELECT id FROM public.classes WHERE id = ${classId}::uuid AND tutor_id = ${tutorId}::uuid FOR UPDATE`;
+  }
   const day = pricingDay();
   const include = classPriceInfo(day);
   const existing = await tx.class.findFirst({ where: { id: classId, tutorId }, include });
@@ -208,7 +210,7 @@ async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, c
       }
     } else if (input.capacity != null) {
       const activeEnrollments = await tx.enrollment.count({
-        where: { classId, endsOn: null },
+        where: { classId, ...openMemberships(pricingDay()) },
       });
       if (input.capacity < activeEnrollments) {
         fields.capacity = `Capacity cannot be less than current active enrollment count (${activeEnrollments}).`;
@@ -362,6 +364,7 @@ export function serializeClass(cls: {
   coverImagePath: string | null;
   status: ClassStatus; publishedAt: Date | null; archivedAt: Date | null;
   createdAt: Date; updatedAt: Date;
+  enrollments?: { id: string }[];
   _count?: { enrollments: number; lessonSessions?: number };
 }) {
   const day = pricingDay();
@@ -383,7 +386,7 @@ export function serializeClass(cls: {
     totalSessions: cls.plannedSessionCount,
     selfEnrollmentEnabled: cls.selfEnrollmentEnabled,
     publicCode: cls.publicCode,
-    enrollmentCount: cls._count?.enrollments ?? 0,
+    enrollmentCount: cls.enrollments?.length ?? cls._count?.enrollments ?? 0,
     status: cls.status,
     publishedAt: cls.publishedAt,
     archivedAt: cls.archivedAt,

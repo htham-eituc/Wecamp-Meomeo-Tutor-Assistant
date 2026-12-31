@@ -4,6 +4,7 @@ import { verifySessionUser } from "../config/auth.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { ServiceError } from "../services/service-error.js";
 import { studentPortalService, type StudentPortalService } from "../services/student-portal-service.js";
+import { getStudentTutorProfile } from '../services/tutor-profile-service.js';
 
 /**
  * Student-only, read-only portal routes. The account id always comes from the verified
@@ -12,6 +13,7 @@ import { studentPortalService, type StudentPortalService } from "../services/stu
 export function createStudentPortalRouter(
   service: StudentPortalService = studentPortalService,
   auth: RequestHandler = authenticate(verifySessionUser, prisma.appUser),
+  tutorProfile = getStudentTutorProfile,
 ) {
   const router = Router();
   const guard = [auth, requireRole("STUDENT")];
@@ -29,6 +31,7 @@ export function createStudentPortalRouter(
   };
 
   router.get("/api/student/link-status", ...guard, handle((userId) => service.linkStatus(userId)));
+  router.get('/api/student/tutors/:id', ...guard, handle((userId, req) => tutorProfile(userId, String(req.params.id))));
   router.get("/api/student/lessons", ...guard, handle((userId, req) => service.lessons(userId, req.query)));
   router.get("/api/student/bills", ...guard, handle((userId, req) => service.bills(userId, req.query)));
   return router;

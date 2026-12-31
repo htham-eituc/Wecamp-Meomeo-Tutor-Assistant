@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { EmptyState } from "../../components/common/empty-state";
 import { PageHeader } from "../../components/common/page-header";
-import { Avatar, Banner, Button, Card, StatCard, StatusBadge, Tabs } from "../../components/ui";
+import { BreadcrumbContext } from "../../components/layout/breadcrumb-context";
+import { Banner, Button, Card, StatCard, StatusBadge, Tabs } from "../../components/ui";
+import { TutorProfileButton } from '../../features/profile/tutor-profile-button';
 import { BillCard } from "../../features/student-portal/bill-card";
 import { RemainingCard } from "../../features/student-portal/remaining-card";
 import { AttendanceHistoryTable, LessonScheduleTable } from "../../features/student-portal/lesson-lists";
@@ -28,12 +30,18 @@ type LoadState = { classId: string; status: "ready" | "missing" | "error"; data:
 export function StudentClassDetailPage() {
   const { classId = "" } = useParams();
   const navigate = useNavigate();
+  const setBreadcrumbLabel = useContext(BreadcrumbContext)?.setPageLabel;
   const [loaded, setLoaded] = useState<LoadState | null>(null);
   const [tab, setTab] = useState("schedule");
   // Until the result for this class arrives (also after moving to another class), show loading.
   const current = loaded?.classId === classId ? loaded : null;
   const status = current?.status ?? "loading";
   const data = current?.data ?? null;
+
+  useEffect(() => {
+    setBreadcrumbLabel?.(data?.cls.name);
+    return () => setBreadcrumbLabel?.(undefined);
+  }, [setBreadcrumbLabel, data?.cls.name]);
 
   useEffect(() => {
     let cancelled = false;
@@ -106,8 +114,7 @@ export function StudentClassDetailPage() {
 
       <div className="student-section">
         <div className="student-class-head">
-          <Avatar name={cls.tutorName} size="sm" />
-          <span>{cls.tutorName}</span>
+          <TutorProfileButton tutorId={cls.tutorId} name={cls.tutorName} avatarPath={cls.tutorAvatarPath} label />
           <span aria-hidden="true">·</span>
           <span>{cls.scheduleSummary}</span>
           {enrollment && <StatusBadge status={enrollment === "ACTIVE" ? "active" : enrollment === "UPCOMING" ? "upcoming" : "ended"} />}

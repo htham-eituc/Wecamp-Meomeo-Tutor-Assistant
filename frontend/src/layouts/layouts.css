@@ -96,6 +96,39 @@
 
 .layout-sidebar .pw-nav {
   height: 100%;
+  overflow-y: auto;
+}
+
+.layout-sidebar__toggle { margin-top: auto; flex-shrink: 0; align-self: center; }
+@media (min-width: 769px) {
+  .layout-sidebar { transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
+  .app-layout__main { transition: margin-left 240ms cubic-bezier(.2, .8, .2, 1); }
+  .app-layout__content { transition: max-width 240ms cubic-bezier(.2, .8, .2, 1); }
+  .app-layout--sidebar-collapsed .app-layout__content { max-width: 100%; padding-inline: clamp(32px, 4vw, 72px); }
+  .layout-sidebar .pw-nav { width: 100%; padding: 16px 12px; overflow-x: hidden; }
+  .layout-sidebar .pw-nav__item { padding-inline: 14px; white-space: nowrap; transition: background-color 150ms ease, gap 240ms ease; }
+  .layout-sidebar .pw-nav__brand { padding: 8px 6px; }
+  .layout-sidebar .brand > img { flex-shrink: 0; }
+  .layout-sidebar .brand { transition: gap 240ms ease; }
+  .layout-sidebar .pw-nav__label, .layout-sidebar .brand__name, .layout-sidebar__toggle > span { max-width: 200px; opacity: 1; white-space: nowrap; overflow: hidden; transition: max-width 240ms ease, opacity 120ms ease; }
+  .layout-sidebar__toggle { width: 100%; justify-content: flex-start; padding-inline: 14px; gap: 12px; white-space: nowrap; transition: gap 240ms ease; }
+  .layout-sidebar__toggle > svg { flex-shrink: 0; transition: transform 240ms ease; }
+  .app-layout--sidebar-collapsed { --sidebar-w: 72px; }
+  .app-layout--sidebar-collapsed .pw-nav__item { gap: 0; }
+  .app-layout--sidebar-collapsed .pw-nav__label,
+  .app-layout--sidebar-collapsed .brand__name,
+  .app-layout--sidebar-collapsed .layout-sidebar__toggle > span { max-width: 0; opacity: 0; flex: 0; }
+  .app-layout--sidebar-collapsed .brand { gap: 0; }
+  .app-layout--sidebar-collapsed .layout-sidebar__toggle { gap: 0; }
+  .app-layout--sidebar-collapsed .layout-sidebar__toggle > svg { transform: rotate(180deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .layout-sidebar, .app-layout__main, .app-layout__content, .layout-sidebar .pw-nav__item, .layout-sidebar .brand,
+  .layout-sidebar .pw-nav__label, .layout-sidebar .brand__name, .layout-sidebar__toggle,
+  .layout-sidebar__toggle > span, .layout-sidebar__toggle > svg { transition: none; }
+}
+@media (max-width: 768px) {
+  .layout-sidebar__toggle { display: none; }
 }
 
 .layout-backdrop {

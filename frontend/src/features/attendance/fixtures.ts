@@ -55,7 +55,7 @@ export function fixtures(now: Date) {
       confirmed: kind === "Flexible Private",
       mark,
     }));
-    return { id, classId, name, date, time, kind, policy, status, roster, revision: 0 };
+    return { id, classId, name, date, time, kind, policy, status, roster, revision: "0" };
   }
   const group = lesson("english", "english-a1", "08:00", "Fixed Group", "PER_ATTENDED_SESSION", [
     "Pending",

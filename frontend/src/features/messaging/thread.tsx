@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { EmptyState } from "../../components/common/empty-state";
 import { Avatar, Banner, Button } from "../../components/ui";
@@ -8,6 +8,7 @@ import { kindLabel, unconfirmed } from "./messages";
 import type { MessagingService } from "./messaging-service";
 import type { Conversation, CurrentUser } from "./types";
 import { useThread } from "./use-thread";
+import { TutorProfileButton } from '../profile/tutor-profile-button';
 
 type Props = {
   service: MessagingService;
@@ -31,6 +32,10 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
   });
   const heading = useRef<HTMLHeadingElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const [aiMessageId, setAiMessageId] = useState<string | null>(null);
+  const memberRoles = new Map(conversation.members.map(member => [member.id, member.role]));
+  const directTutor = currentUser.role === 'STUDENT' && conversation.kind === 'DIRECT' ? conversation.members.find(member => member.role === 'TUTOR') : undefined;
+  const studentMessageIds = new Set(messages.filter(m => !m.system && (m.senderRole ?? memberRoles.get(m.senderId)) === 'STUDENT').map(m => m.id));
 
   useEffect(() => {
     heading.current?.focus();
@@ -40,9 +45,11 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
     ...messages.map((m): BubbleData => ({
       key: m.clientRequestId,
       messageId: m.id,
+      tutorProfileId: currentUser.role === 'STUDENT' && (m.senderRole ?? memberRoles.get(m.senderId)) === 'TUTOR' ? m.senderId : undefined,
       system: m.system === true,
       mine: m.senderId === currentUser.id,
       senderName: m.senderName,
+      senderAvatarPath: m.senderAvatarPath ?? conversation.members.find(member => member.id === m.senderId)?.avatarPath,
       body: m.body,
       attachment: m.attachment,
       createdAt: m.createdAt,
@@ -54,6 +61,7 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
       system: false,
       mine: true,
       senderName: currentUser.name,
+      senderAvatarPath: currentUser.avatarPath,
       body: p.body,
       attachment: p.attachment,
       createdAt: p.createdAt,
@@ -84,7 +92,7 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
             Back
           </Button>
         )}
-        <Avatar name={conversation.name} size="sm" />
+        {directTutor ? <TutorProfileButton tutorId={directTutor.id} name={directTutor.name} avatarPath={directTutor.avatarPath ?? conversation.avatarPath} avatarOnly /> : <Avatar name={conversation.name} avatarPath={conversation.avatarPath} size="sm" />}
         <div className="msg-thread__title">
           <h2 className="msg-thread__name" ref={heading} tabIndex={-1}>
             {conversation.name}
@@ -104,7 +112,6 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
       </header>
 
       <div className="msg-thread__scroll" ref={scroller} role="region" aria-label="Messages" tabIndex={0}>
-        {status === "loading" && <p role="status">Loading messages...</p>}
         {status === "error" && (
           <Banner
             tone="danger"
@@ -122,7 +129,8 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
         {status === "ready" && bubbles.length > 0 && (
           <ul className="msg-messages">
             {bubbles.map((bubble) => (
-              <MessageBubble key={bubble.key} data={bubble} kind={conversation.kind} service={service} onRetry={retry} />
+              <MessageBubble key={bubble.key} data={bubble} kind={conversation.kind} service={service} onRetry={retry}
+                onAiReply={currentUser.role === 'TUTOR' && bubble.messageId && studentMessageIds.has(bubble.messageId) ? setAiMessageId : undefined} />
             ))}
           </ul>
         )}
@@ -133,7 +141,7 @@ export function Thread({ service, conversation, currentUser, onBack, onChanged, 
         {announcement.text && <span key={announcement.id}>{announcement.text}</span>}
       </div>
 
-      <Composer service={service} onSend={send} />
+      <Composer service={service} conversationId={conversation.id} onSend={send} aiMessageId={aiMessageId} onCloseAi={() => setAiMessageId(null)} />
     </section>
   );
 }

@@ -3,6 +3,9 @@ import { cx } from "../../lib/cx";
 type Shape = [string, Record<string, string | number>];
 
 const ICONS = {
+  "chevrons-left": [["path", { d: "m11 6-6 6 6 6m8-12-6 6 6 6" }]],
+  "sidebar-hide": [["rect", { x: 3, y: 3, width: 18, height: 18, rx: 4 }], ["path", { d: "M10 3v18M6.5 7h.5M6.5 11h.5M6.5 15h.5m9-6-3 3 3 3" }]],
+  "sidebar-show": [["rect", { x: 3, y: 3, width: 18, height: 18, rx: 4 }], ["path", { d: "M10 3v18M6.5 7h.5M6.5 11h.5M6.5 15h.5m6-6 3 3-3 3" }]],
   eye: [["path", { d: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" }], ["circle", { cx: 12, cy: 12, r: 3 }]],
   "eye-off": [["path", { d: "m3 3 18 18M10.5 5.1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3 4M6.3 6.3C3.5 8.5 2 12 2 12s3.5 7 10 7c2.2 0 4.1-.8 5.7-1.8M10 10a3 3 0 0 0 4 4" }]],
   home: [["rect", { x: 3.5, y: 3.5, width: 7, height: 7, rx: 2 }], ["rect", { x: 13.5, y: 3.5, width: 7, height: 7, rx: 2 }], ["rect", { x: 3.5, y: 13.5, width: 7, height: 7, rx: 2 }], ["rect", { x: 13.5, y: 13.5, width: 7, height: 7, rx: 2 }]],

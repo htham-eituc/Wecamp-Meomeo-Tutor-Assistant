@@ -14,7 +14,7 @@ const RELATIONS: Record<string, Record<string, [string, string]>> = {
   class: { tutor: ["appUser", "tutorId"] },
   enrollment: { class: ["class", "classId"], student: ["student", "studentId"] },
   invitation: { student: ["student", "studentId"] },
-  studentAccess: { student: ["student", "studentId"] },
+  studentAccess: { user: ["appUser", "userId"], student: ["student", "studentId"] },
 };
 
 /** _count relations: child table and the child's key pointing back at this row. */
@@ -25,7 +25,7 @@ const COUNTS: Record<string, Record<string, [string, string]>> = {
 
 /** List relations: child table and the child's key pointing back at this row. */
 const LISTS: Record<string, Record<string, [string, string]>> = {
-  student: { invitations: ["invitation", "studentId"] },
+  student: { access: ["studentAccess", "studentId"], invitations: ["invitation", "studentId"] },
   class: {
     recurringSchedules: ["recurringSchedule", "classId"],
     pricingTerms: ["pricingTerm", "classId"],
@@ -35,7 +35,9 @@ const LISTS: Record<string, Record<string, [string, string]>> = {
 const DEFAULTS: Record<string, () => Row> = {
   student: () => ({ status: "ACTIVE", phone: null, email: null, parentName: null, parentPhone: null, parentEmail: null, notes: null }),
   invitation: () => ({ status: "PENDING", acceptedAt: null, correctionNote: null }),
-  enrollment: () => ({ endsOn: null, fixedFeeSnapshot: null }),
+  lessonSession: () => ({}),
+  notificationOutbox: () => ({}),
+  enrollment: () => ({ participationEndsAt: null, cancelledAt: null, endsOn: null, fixedFeeSnapshot: null }),
   studentAccess: () => ({}),
   appUser: () => ({}),
   class: () => ({}),

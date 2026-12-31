@@ -81,7 +81,8 @@ export function MessagesScreen({ currentUser }: Props) {
   }, [load]);
 
   // Keep unread counts and previews fresh for threads that are not open.
-  usePolling(refresh, POLL_INTERVAL_MS, status === "ready");
+  usePolling(refresh, service.subscribe ? 30000 : POLL_INTERVAL_MS, status === "ready");
+  useEffect(() => service.subscribe?.('*', refresh), [service, refresh]);
 
   useEffect(() => {
     if (!searching) return;
@@ -131,6 +132,12 @@ export function MessagesScreen({ currentUser }: Props) {
     <div className="msg-pane msg-pane--list">
       <div className="msg-listhead">
         <div className="msg-listhead__row">
+          <h1 className="msg-listhead__title">Messages</h1>
+          {isTutor && (
+            <Button variant="ghost" iconOnly icon="edit" title="New chat" aria-label="New chat" onClick={() => setNewChatOpen(true)} />
+          )}
+        </div>
+        <div className="msg-listhead__row">
           <div className="msg-search">
             <TextField
               type="search"
@@ -153,9 +160,6 @@ export function MessagesScreen({ currentUser }: Props) {
               />
             )}
           </div>
-          {isTutor && (
-            <Button variant="secondary" iconOnly icon="plus" aria-label="New chat" onClick={() => setNewChatOpen(true)} />
-          )}
         </div>
         <Tabs
           aria-label="Filter conversations"
@@ -186,7 +190,6 @@ export function MessagesScreen({ currentUser }: Props) {
           </>
         ) : (
           <>
-            {status === "loading" && <p role="status">Loading conversations...</p>}
             {status === "error" && (
               <Banner
                 tone="danger"
