@@ -1,0 +1,9 @@
+{
+  "python": "3.12.3",
+  "machine": "x86_64",
+  "model_executed": false,
+  "error_type": "VersionError",
+  "error": "Detected incompatible Protobuf Gencode/Runtime versions when loading sentencepiece_model.proto: gencode 7.36.1 runtime 5.29.6. Runtime version cannot be older than the linked gencode version. See Protobuf version guarantees at https://protobuf.dev/support/cross-version-runtime-guarantee.",
+  "elapsed_ms": 376540.869556,
+  "peak_rss_bytes": 1482723328
+}

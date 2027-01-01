@@ -26,7 +26,7 @@ vi.mock("../src/features/students/invitation-service", async original => ({
 const cls: classes.ClassItem = {
   id: "math", tutorId: "tutor", name: "Math", subject: "Math", description: null, coverImagePath: null,
   classType: "FIXED_GROUP", tuitionPolicy: "FIXED_MONTHLY", tuitionAmount: 500000, capacity: 8,
-  totalSessions: null, selfEnrollmentEnabled: true, publicCode: null, enrollmentCount: 1,
+  totalSessions: null, selfEnrollmentEnabled: true, publicCode: null, enrollmentCount: 1, nextPriceEffectiveFrom: "2027-02-01",
   status: "PUBLISHED", publishedAt: null, archivedAt: null, createdAt: "", updatedAt: "",
 };
 const an: students.Student = {
@@ -82,6 +82,7 @@ it("edits on Overview and keeps the same page on cancel and save", async () => {
   expect(screen.getByText("No lessons scheduled yet")).toBeTruthy();
   await user.click(edit);
   const editor = screen.getByRole("dialog", { name: "Edit class" });
+  expect(within(editor).getByText(/New price takes effect on 1 February 2027/)).toBeTruthy();
   expect(screen.getByRole("tabpanel", { hidden: true })).toBeTruthy();
   await user.click(within(editor).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).toBeNull();

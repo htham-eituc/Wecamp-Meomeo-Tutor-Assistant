@@ -1,0 +1,26 @@
+{
+  "httpStatus": 200,
+  "wall_ms": 42956.79879199997,
+  "result": {
+    "schema_version": 1,
+    "status": "success",
+    "model": "PaddleOCR-VL-0.9B",
+    "blocks": [
+      {
+        "type": "text",
+        "content": "$ \\frac{3}{4} + \\frac{1}{8} $",
+        "latex": null,
+        "bbox": [
+          74.0,
+          106.0,
+          195.0,
+          177.0
+        ]
+      }
+    ],
+    "markdown": "$ \\frac{3}{4} + \\frac{1}{8} $",
+    "latex": [],
+    "duration_ms": 42117.21532300004,
+    "rss_bytes": 5595422720
+  }
+}

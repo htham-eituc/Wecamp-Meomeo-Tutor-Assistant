@@ -1,0 +1,46 @@
+name: Publish OCR image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: read
+  packages: write
+
+concurrency:
+  group: publish-ocr
+  cancel-in-progress: false
+
+jobs:
+  image:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - name: Require successful CI for this exact revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" > "$RUNNER_TEMP/checks.json"
+          node --input-type=module - "$RUNNER_TEMP/checks.json" <<'JS'
+          import { readFileSync } from 'node:fs';
+          const checks = JSON.parse(readFileSync(process.argv[2], 'utf8')).check_runs;
+          for (const name of ['Lint, test and build', 'OCR contract tests']) {
+            const latest = checks.filter(check => check.name === name && check.app.slug === 'github-actions')
+              .sort((a, b) => b.id - a.id)[0];
+            if (latest?.conclusion !== 'success') throw new Error(`Successful CI required: ${name}`);
+          }
+          JS
+      - name: Build and publish a CPU image tagged with the source revision
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/ocr:sha-$GITHUB_SHA"
+          docker build --tag "$image" services/ocr
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$image"
+          echo "Published $image" >> "$GITHUB_STEP_SUMMARY"
+          docker inspect --format '{{index .RepoDigests 0}}' "$image" >> "$GITHUB_STEP_SUMMARY"
+          echo 'No OCR service has been deployed or enabled by this workflow.' >> "$GITHUB_STEP_SUMMARY"

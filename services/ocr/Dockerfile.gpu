@@ -1,0 +1,15 @@
+# Requires an NVIDIA host with a compatible CUDA 12.6 driver and container toolkit.
+FROM nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv libgl1 libglib2.0-0 libgomp1 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+COPY requirements.txt ./
+RUN pip install --no-cache-dir paddlepaddle-gpu==3.2.1 --index-url https://www.paddlepaddle.org.cn/packages/stable/cu126/ && pip install --no-cache-dir -r requirements.txt
+RUN useradd --create-home --uid 10001 ocr && mkdir -p /home/ocr/.paddlex /home/ocr/.cache/huggingface && chown -R ocr:ocr /home/ocr
+COPY ocr_service ./ocr_service
+USER ocr
+ENV HOME=/home/ocr HF_HOME=/home/ocr/.cache/huggingface OCR_DEVICE=gpu:0
+EXPOSE 8001
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15m CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/ready', timeout=4)"
+CMD ["uvicorn", "ocr_service.app:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1", "--no-access-log"]

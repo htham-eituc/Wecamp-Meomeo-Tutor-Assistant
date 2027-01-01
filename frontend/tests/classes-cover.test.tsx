@@ -58,6 +58,24 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+it("shows the server's effective date and explains that frozen lesson rates stay in place", async () => {
+  vi.mocked(classService.fetchClasses).mockResolvedValue([{
+    ...BASE_CLASS,
+    tuitionPolicy: "PER_SCHEDULED_SESSION",
+    nextPriceEffectiveFrom: "2027-01-11",
+  }]);
+
+  renderClassesPage();
+  const user = userEvent.setup();
+  await screen.findByRole("link", { name: BASE_CLASS.name });
+  await user.click(screen.getByRole("button", { name: "Actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+
+  expect(await screen.findByText(
+    "New price takes effect on 11 January 2027 (Vietnam time). Lessons that already have a frozen rate keep that rate.",
+  )).toBeTruthy();
+});
+
 describe("ClassesPage cover image", () => {
   it("keeps class filters available while the list loads", async () => {
     let finish!: (classes: ClassItem[]) => void;
