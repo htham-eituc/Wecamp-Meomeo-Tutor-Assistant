@@ -22,8 +22,10 @@ Examples: `feat: record lesson attendance`, `fix: calculate tuition correctly`, 
 ## Code review process
 
 1. Create a branch from `main` for your change.
-2. Run `npm ci` to install dependencies and `npm run lint` to check the code. CI runs both on pull requests.
+2. Run `npm ci`, `npm run prisma:generate -w backend`, `npm run lint`, `npm test`, and `npm run build`. CI runs these on pull requests and pushes to `main`, alongside the OCR contract tests.
 3. Open a pull request into `main`. Summarize the change and explain how it was checked.
 4. Address reviewer feedback and wait for at least one approval and passing CI before merging.
 
 Do not push changes directly to `main`.
+
+Maintainers must enforce the approval and required-check rules in GitHub; workflow files alone cannot protect a branch. See [the deployment guide](docs/deployment.md) for the exact checks, provider setup, domains, migration review and rollback procedures.

@@ -9,10 +9,26 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   quality:
-    name: Install dependencies and lint
+    name: Lint, test and build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Deliberately unreachable fixtures: CI never uses production credentials.
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:1/ci
+      SUPABASE_URL: https://ci.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: ci-publishable-key
+      PORT: '4000'
+      CLIENT_ORIGIN: http://localhost:5173
+      VITE_SERVER_ORIGIN: http://localhost:4000
+      VITE_SUPABASE_URL: https://ci.supabase.co
+      VITE_SUPABASE_PUBLISHABLE_KEY: ci-publishable-key
+      OCR_ENABLED: 'false'
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -28,3 +44,73 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Generate Prisma client
+        run: npm run prisma:generate -w backend
+
+      - name: Test application and deployment tooling
+        run: npm test
+
+      - name: Production builds
+        run: npm run build
+
+  ocr:
+    name: OCR contract tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/ocr
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: services/ocr/requirements*.txt
+      - name: Install pinned CPU runtime and test dependencies
+        run: python -m pip install -r requirements-cpu.txt -r requirements-test.txt
+      - run: python -m pip check
+      - name: Test API and crop configuration without loading model weights
+        run: python -m pytest -q tests
+
+  production:
+    name: Deploy backend and smoke test
+    needs: [quality, ocr]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.RENDER_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment: production
+    concurrency:
+      group: render-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Skip superseded commits
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$latest" = "$GITHUB_SHA" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Superseded by a newer main commit; no deployment."
+          fi
+      - name: Deploy exact tested commit and wait for Render
+        if: steps.current.outputs.deploy == 'true'
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          DEPLOY_COMMIT: ${{ github.sha }}
+        run: node scripts/deploy-render.mjs
+      - name: Check database readiness, revision, CORS and authentication boundary
+        if: steps.current.outputs.deploy == 'true'
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+          FRONTEND_URL: https://meodesk.memeo.id.vn
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: node scripts/smoke.mjs backend

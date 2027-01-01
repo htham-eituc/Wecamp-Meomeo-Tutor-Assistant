@@ -42,7 +42,7 @@ If PowerShell permits `npm`, `npm` and `npm.cmd` are equivalent. This repository
 
 Set `DATABASE_URL` in `backend/.env` to the Session pooler connection string from the shared Supabase project. Do not commit this file or expose its password.
 
-The client calls `GET /health` through the Vite development proxy. The endpoint verifies that Express can connect to Supabase PostgreSQL through Prisma.
+The client calls `GET /health` at `VITE_SERVER_ORIGIN`. The endpoint verifies that Express can connect to Supabase PostgreSQL through Prisma, both locally and when the frontend and backend are hosted separately.
 
 Application tables will be defined in `backend/prisma/schema.prisma`. Once the team agrees on a table design, create and apply a migration with `npm run db:migrate -w backend`. Commit the generated `backend/prisma/migrations/` files; do not create application tables manually in the Supabase dashboard.
 
@@ -62,3 +62,7 @@ See [docs/architecture.md](docs/architecture.md) for the client-server architect
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the pull request and review process.
+
+## Production deployment
+
+See [docs/deployment.md](docs/deployment.md) for GitHub CI and branch protection, Vercel previews and `meodesk.memeo.id.vn`, Render deployment after CI, environment variables, smoke checks, migrations, rollback and independent OCR releases. The guide records which checks have actually run; configuration files do not mean a production deployment has succeeded.
