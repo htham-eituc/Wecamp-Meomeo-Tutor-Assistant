@@ -1,9 +1,82 @@
+import { useState, type ComponentType } from "react";
+
+import { Card } from "../../components/ui/card";
 import { ChangePassword } from "../../components/common/change-password";
 import { PageHeader } from "../../components/common/page-header";
+import { ProfileForm } from "../../features/profile/profile-form";
+import "./settings.css";
+
+type SettingsSection = {
+  id: string;
+  label: string;
+  description: string;
+  component: ComponentType;
+};
+
+function PrivacySettings() {
+  return (
+    <Card as="section" padding="lg" className="settings-page__placeholder">
+      <h3 className="heading">Privacy controls</h3>
+      <p>Privacy settings will be available here in a future update.</p>
+    </Card>
+  );
+}
+
+const settingsSections: SettingsSection[] = [
+  {
+    id: "profile",
+    label: "Edit profile",
+    description: "Manage how your profile appears to others.",
+    component: ProfileForm,
+  },
+  {
+    id: "privacy",
+    label: "Privacy",
+    description: "Manage your account privacy preferences.",
+    component: PrivacySettings,
+  },
+  {
+    id: "password",
+    label: "Password",
+    description: "Update your password and review your sign-in options.",
+    component: ChangePassword,
+  },
+];
 
 export function SettingsPage() {
-  return <>
-    <PageHeader title="Settings / Privacy" description="Account security and privacy." />
-    <ChangePassword />
-  </>;
+  const [activeId, setActiveId] = useState(settingsSections[0].id);
+  const activeSection = settingsSections.find((section) => section.id === activeId) ?? settingsSections[0];
+  const ActiveSection = activeSection.component;
+
+  return (
+    <>
+      <PageHeader title="Settings" description="Manage your profile, privacy, and account security." />
+      <div className="settings-page">
+        <nav className="settings-page__sidebar" aria-label="Settings sections">
+          <h2 className="settings-page__nav-heading">Account settings</h2>
+          <ul className="settings-page__list">
+            {settingsSections.map((section) => (
+              <li key={section.id}>
+                <button
+                  type="button"
+                  className="settings-page__item"
+                  aria-current={activeSection.id === section.id ? "page" : undefined}
+                  onClick={() => setActiveId(section.id)}
+                >
+                  {section.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <section className="settings-page__main" aria-labelledby="settings-section-title">
+          <header className="settings-page__section-header">
+            <h2 id="settings-section-title" className="heading">{activeSection.label}</h2>
+            <p>{activeSection.description}</p>
+          </header>
+          <ActiveSection />
+        </section>
+      </div>
+    </>
+  );
 }

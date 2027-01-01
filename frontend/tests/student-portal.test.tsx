@@ -454,9 +454,9 @@ describe("Header breadcrumb", () => {
     expect(screen.getByText("Student / My Tuition")).toBeTruthy();
   });
 
-  it("uses the settings menu title for the current route", () => {
+  it("uses the settings title for the current route", () => {
     render(<MemoryRouter initialEntries={["/tutor/settings"]}><Header /></MemoryRouter>);
-    expect(screen.getByText("Tutor / Settings / Privacy")).toBeTruthy();
+    expect(screen.getByText("Tutor / Settings")).toBeTruthy();
   });
 });
 
