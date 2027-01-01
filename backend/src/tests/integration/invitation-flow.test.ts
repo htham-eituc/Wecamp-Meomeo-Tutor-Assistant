@@ -117,12 +117,13 @@ async function call(as: keyof typeof USERS, method: string, path: string, body?:
 test("class members shows enrollment history only to the owning tutor", async () => {
   const originalStudents = tables.student;
   const originalEnrollments = tables.enrollment;
+  const originalLessons = tables.lessonSession;
   const { pricingDay } = await import("../../services/pricing-service.js");
   const today = pricingDay();
   const next = new Date(+today + 86_400_000);
   const previous = new Date(+today - 86_400_000);
   tables.student = [
-    { id: "an", tutorId: TUTOR_ID, fullName: "An", status: "ACTIVE", email: "private@example.com" },
+    { id: "an", tutorId: TUTOR_ID, fullName: "An", status: "ACTIVE", phone: "0901234567", email: "private@example.com" },
     { id: "binh", tutorId: TUTOR_ID, fullName: "Binh", status: "ACTIVE" },
   ];
   tables.enrollment = [
@@ -133,15 +134,22 @@ test("class members shows enrollment history only to the owning tutor", async ()
     { id: "cutoff", classId: MATH, studentId: "binh", startsOn: previous, endsOn: today, participationEndsAt: previous },
     { id: "elsewhere", classId: ENGLISH, studentId: "binh", startsOn: today, endsOn: null },
   ];
+  tables.lessonSession = [
+    { classId: MATH, status: "SCHEDULED", endsAt: new Date(Date.now() + 86_400_000), recurringScheduleId: null },
+    { classId: MATH, status: "SCHEDULED", endsAt: previous },
+    { classId: MATH, status: "CANCELLED", endsAt: new Date(Date.now() + 86_400_000) },
+    { classId: ENGLISH, status: "SCHEDULED", endsAt: new Date(Date.now() + 86_400_000) },
+  ];
   try {
     const path = `/api/classes/${MATH}/enrollments`;
     const result = await call("tutor", "GET", path);
     assert.equal(result.status, 200);
     assert.equal(result.body.class.activeStudentCount, 1);
+    assert.equal(result.body.class.scheduledLessonCount, 1);
     assert.deepEqual(Object.fromEntries(result.body.items.map((row: { id: string; status: string }) => [row.id, row.status])),
       { old: "ended", current: "active", future: "upcoming", cancelled: "cancelled", cutoff: "ended" });
     assert.deepEqual(result.body.items.find((row: { id: string }) => row.id === "current").student,
-      { id: "an", fullName: "An", linked: false, inviteState: "none", canInvite: true });
+      { id: "an", fullName: "An", phone: "0901234567", avatarPath: null, linked: false, inviteState: "none", canInvite: true });
     assert.equal(result.body.items.find((row: { id: string }) => row.id === "cancelled").canEdit, false);
     const classes = await call("tutor", "GET", "/api/classes");
     assert.equal(classes.status, 200);
@@ -151,6 +159,7 @@ test("class members shows enrollment history only to the owning tutor", async ()
   } finally {
     tables.student = originalStudents ?? [];
     tables.enrollment = originalEnrollments ?? [];
+    tables.lessonSession = originalLessons ?? [];
   }
 });
 

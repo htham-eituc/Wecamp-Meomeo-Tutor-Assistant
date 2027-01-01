@@ -22,7 +22,7 @@ const RELATIONS: Record<string, Record<string, [string, string]>> = {
 /** _count relations: child table and the child's key pointing back at this row. */
 const COUNTS: Record<string, Record<string, [string, string]>> = {
   student: { access: ["studentAccess", "studentId"], enrollments: ["enrollment", "studentId"] },
-  class: { enrollments: ["enrollment", "classId"] },
+  class: { enrollments: ["enrollment", "classId"], lessonSessions: ["lessonSession", "classId"] },
 };
 
 /** List relations: child table and the child's key pointing back at this row. */

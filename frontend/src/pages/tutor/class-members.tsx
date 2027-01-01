@@ -1,13 +1,15 @@
 import { fuzzySearch } from "@wecamp/search";
-import { useContext, useEffect, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useContext, useEffect, useId, useState, type KeyboardEvent } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { EmptyState } from "../../components/common/empty-state";
 import { PageHeader } from "../../components/common/page-header";
-import { Badge, Banner, Button, Card, Dialog, Menu, Pagination, Select, StatusBadge, Table, Tabs, TextField, type TableColumn } from "../../components/ui";
+import { Icon } from "../../components/ui/icon";
+import { Avatar, Badge, Banner, Button, Card, Dialog, Menu, Pagination, Select, StatusBadge, Table, Tabs, TextField, type TableColumn } from "../../components/ui";
 import { ClassCodeDialog } from "../../features/classes/class-code-dialog";
 import { ClassFormDialog } from "../../features/classes/class-form-dialog";
 import { ClassListContext } from "../../features/classes/class-list";
+import { useDebouncedValue } from "../../features/messaging/use-debounced-value";
 import { EnrollmentsDialog } from "../../features/students/enrollments-dialog";
 import { listEnrollments, type Enrollment } from "../../features/students/enrollment-service";
 import { invitationClassNames } from "../../features/students/invitation-classes";
@@ -25,6 +27,10 @@ const PAGE_SIZE = 10;
 const timeFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+function enrollmentDate(date: string | null) {
+  return date ? <time dateTime={date}>{timeFormat.format(new Date(date))}</time> : "—";
+}
+
 type StudentAction = "profile" | "invite" | "add" | "edit" | "end";
 type StudentDialog =
   | { kind: "profile" | "manage" | "add"; student: Student }
@@ -35,7 +41,6 @@ type StudentDialog =
 
 export function TutorClassMembersPage() {
   const { classId = "" } = useParams();
-  const navigate = useNavigate();
   const classList = useContext(ClassListContext);
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "students" ? "students" : "overview";
@@ -123,6 +128,7 @@ export function TutorClassMembersPage() {
   }
 
   function openPicker() {
+    setStudentDirectory(null);
     setPicking(true);
     void loadDirectory();
   }
@@ -145,32 +151,49 @@ export function TutorClassMembersPage() {
     setDialog(classNames ? { kind: "invite", student, classNames } : { kind: "profile", student });
   }
 
-  const visible = fuzzySearch(data?.items.filter(row => !status || row.status === status) ?? [], query, row => [row.student.fullName]);
+  const visible = fuzzySearch(data?.items.filter(row => !status || row.status === status) ?? [], query,
+    row => [row.student.fullName], row => [row.student.phone]);
   const pageCount = Math.ceil(visible.length / PAGE_SIZE);
   const currentPage = Math.max(1, Math.min(page, pageCount));
   const start = (currentPage - 1) * PAGE_SIZE;
-  const back = <Button variant="secondary" icon="chevron-left" onClick={() => navigate("/tutor/classes")}>All classes</Button>;
+  const back = (
+    <Link className="class-detail__action class-detail__back" to="/tutor/classes">
+      <Icon name="chevron-left" size={16} /> All classes
+    </Link>
+  );
   const columns: TableColumn<ClassEnrollment>[] = [
-    { key: "student", header: "Student", strong: true, render: ({ student }) => (
-      <div className="class-detail__enrollment">
-        <button type="button" className="student-profile-link" disabled={busy} onClick={() => void openStudent("profile", student.id)}>
-          {student.fullName}
-        </button>
-        <span className="class-detail__mobile-account"><StudentAccountBadge {...student} /></span>
+    { key: "student", header: "Student", render: ({ student, startsOn, endsOn, status }) => (
+      <div className="student-directory__student">
+        <div className="student-directory__identity">
+          <Avatar avatarPath={student.avatarPath} name={student.fullName} size="sm" />
+          <button type="button" className="student-profile-link class-detail__student-name" disabled={busy}
+            onClick={() => void openStudent("profile", student.id)}>{student.fullName}</button>
+        </div>
+        <div className="class-detail__mobile-enrollment">
+          {student.phone && <span className="student-directory__phone">{student.phone}</span>}
+          <div className="class-detail__date-range">
+            <span><span className="pw-visually-hidden">Start date </span>{enrollmentDate(startsOn)}</span>
+            <span aria-hidden="true">to</span>
+            <span><span className="pw-visually-hidden">End date </span>{enrollmentDate(endsOn)}</span>
+          </div>
+          <div className="student-directory__badges">
+            <StatusBadge status={status} />
+            <StudentAccountBadge {...student} />
+          </div>
+        </div>
       </div>
     ) },
-    { key: "enrollment", header: "Enrollment", render: row => (
-      <div className="class-detail__enrollment">
-        <StatusBadge status={row.status} />
-        <span>{timeFormat.format(new Date(row.startsOn))}{row.endsOn ? ` – ${timeFormat.format(new Date(row.endsOn))}` : " · Ongoing"}</span>
-      </div>
-    ) },
+    { key: "phone", header: "Phone", render: ({ student }) => student.phone ?? "—" },
+    { key: "startsOn", header: "Start date", render: row => enrollmentDate(row.startsOn) },
+    { key: "endsOn", header: "End date", render: row => enrollmentDate(row.endsOn) },
+    { key: "status", header: "Enrollment status", render: row => <StatusBadge status={row.status} /> },
     { key: "access", header: "Account access", render: ({ student }) => <StudentAccountBadge {...student} /> },
   ];
 
   if (!data || !cls) return (
     <>
-      <PageHeader title="Class" actions={back} />
+      {back}
+      <PageHeader title="Class" />
       {error === "missing" ? <EmptyState title="Class not found" body="Choose a class from your list." />
         : error ? <Banner tone="danger" title="Could not load class"><Button size="sm" variant="secondary" onClick={reload}>Try again</Button></Banner>
         : <Card padding="lg"><p role="status">Loading class…</p></Card>}
@@ -189,10 +212,11 @@ export function TutorClassMembersPage() {
 
   return (
     <>
-      <PageHeader title={cls.name} actions={back} />
+      {back}
+      <PageHeader title={cls.name} />
       <div className="student-section">
         <div className="student-class-head">
-          <span>{CLASS_TYPE_LABELS[cls.classType]}</span><Badge tone="neutral">{classLabel}</Badge>
+          <strong className="class-detail__value">{CLASS_TYPE_LABELS[cls.classType]}</strong><Badge tone="neutral">{classLabel}</Badge>
         </div>
         <Tabs idPrefix="tutor-class" aria-label="Class sections" activeId={tab} onChange={id => setParams(id === "students" ? { tab: id } : {}, { replace: true })}
           tabs={[{ id: "overview", label: "Overview" }, { id: "students", label: "Students", count: data.class.activeStudentCount }]} />
@@ -204,11 +228,11 @@ export function TutorClassMembersPage() {
             <Card>
               <div className="class-detail__heading">
                 <h2>Class information</h2>
-                {cls.status !== "ARCHIVED" && <Button variant="secondary" size="sm"
-                  onClick={() => setEditClassOpen(true)}>Edit class</Button>}
+                {cls.status !== "ARCHIVED" && <button type="button" className="class-detail__action"
+                  onClick={() => setEditClassOpen(true)}><Icon name="edit" size={16} /> Edit class</button>}
               </div>
               <dl className="class-detail__facts class-detail__facts--counts">
-                {cls.subject && <div><dt>Subject</dt><dd>{cls.subject}</dd></div>}
+                {cls.subject && <div><dt>Subject</dt><dd className="class-detail__value">{cls.subject}</dd></div>}
                 <div className="class-detail__count"><dt>Active students</dt><dd>{activeCount}</dd></div>
                 <div className="class-detail__count"><dt>Upcoming students</dt><dd>{upcomingCount}</dd></div>
                 <div className="class-detail__count"><dt>Seats</dt><dd>{cls.capacity ?? "No limit"}</dd></div>
@@ -218,8 +242,14 @@ export function TutorClassMembersPage() {
             <Card>
               <h2>Tuition</h2>
               <dl className="class-detail__facts">
-                <div><dt>Policy</dt><dd>{TUITION_POLICY_LABELS[cls.tuitionPolicy]}</dd></div>
-                <div><dt>Current amount</dt><dd>{cls.tuitionAmount == null ? "Price not set" : `${formatVND(cls.tuitionAmount)} ${TUITION_POLICY_SHORT[cls.tuitionPolicy]}`}</dd></div>
+                <div>
+                  <dt>Current amount</dt>
+                  <dd>{cls.tuitionAmount == null ? "Price not set" : <>
+                    <strong className="class-detail__amount">{formatVND(cls.tuitionAmount)}</strong>{" "}
+                    <span className="class-detail__unit">{TUITION_POLICY_SHORT[cls.tuitionPolicy]}</span>
+                  </>}</dd>
+                </div>
+                <div><dt>Policy</dt><dd className="class-detail__value">{TUITION_POLICY_LABELS[cls.tuitionPolicy]}</dd></div>
                 {cls.pendingPrice && <div><dt>Scheduled price</dt><dd>{formatVND(cls.pendingPrice.amount)} from {timeFormat.format(new Date(cls.pendingPrice.effectiveFrom))}</dd></div>}
               </dl>
             </Card>
@@ -227,7 +257,7 @@ export function TutorClassMembersPage() {
               <div className="class-detail__heading">
                 <h2>Class access</h2>
                 {(cls.status === "DRAFT" || cls.status === "PUBLISHED") &&
-                  <Button variant="secondary" size="sm" onClick={() => setCodeOpen(true)}>Class code</Button>}
+                  <button type="button" className="class-detail__action" onClick={() => setCodeOpen(true)}>Class code</button>}
               </div>
               <dl className="class-detail__facts">
                 <div><dt>Self-enrollment</dt><dd>{cls.selfEnrollmentEnabled ? "Enabled" : "Disabled"}</dd></div>
@@ -235,12 +265,18 @@ export function TutorClassMembersPage() {
               </dl>
             </Card>
             <Card>
-              <h2>Schedule</h2>
-              {data.recurringSchedules.length ? (
+              <div className="class-detail__heading">
+                <h2>Schedule</h2>
+                <Link className="class-detail__action" to="/tutor/calendar">View calendar</Link>
+              </div>
+              {data.class.scheduledLessonCount === 0 ? (
+                <p className="class-detail__schedule-empty">
+                  <Icon name="calendar" size={16} /> No lessons scheduled yet
+                </p>
+              ) : data.recurringSchedules.length ? (
                 <ul className="class-detail__schedule">{data.recurringSchedules.map((entry, index) =>
                   <li key={index}>{weekdays[entry.weekday - 1]} · {entry.startTime}–{entry.endTime}</li>)}</ul>
-              ) : <p>{cls.classType === "FLEXIBLE_PRIVATE" ? "Students book available slots." : "Not scheduled"}</p>}
-              <Button variant="secondary" size="sm" onClick={() => navigate("/tutor/calendar")}>Open calendar</Button>
+              ) : <p>{data.class.scheduledLessonCount} scheduled {data.class.scheduledLessonCount === 1 ? "lesson" : "lessons"}</p>}
             </Card>
           </section>
         ) : (
@@ -253,7 +289,7 @@ export function TutorClassMembersPage() {
               <>
                 <div className="student-filters">
                   <TextField label="Search students" type="search" icon="search" className="student-filters__search"
-                    placeholder="Search by name" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />
+                    placeholder="Search by name or phone..." value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />
                   <Select label="Enrollment status" value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}
                     options={[
                       { value: "active", label: "Active" }, { value: "upcoming", label: "Upcoming" },
@@ -316,29 +352,89 @@ function ClassStudentPicker({ students, busy, error, onSelect, onClose, onRetry 
 }) {
   const [query, setQuery] = useState("");
   const [studentId, setStudentId] = useState("");
+  const [highlighted, setHighlighted] = useState(-1);
+  const [showOptions, setShowOptions] = useState(false);
+  const inputId = useId();
+  const listId = `${inputId}-suggestions`;
+  const search = query.trim();
+  const debounced = useDebouncedValue(search, 300);
   const active = students?.filter(student => student.status === "ACTIVE") ?? [];
-  const options = fuzzySearch(active, query, student => [student.fullName], student => [student.phone]);
   const selected = active.find(student => student.id === studentId);
-  if (selected && !options.some(student => student.id === selected.id)) options.push(selected);
+  const searching = showOptions && !selected && search !== "";
+  const current = searching && search === debounced && !busy && !error;
+  const matches = current ? fuzzySearch(active, debounced, student => [student.fullName], student => [student.phone]) : [];
+  const phoneQuery = /^[+()\d .-]+$/.test(debounced) ? debounced.replace(/\D/g, "") : "";
+  if (phoneQuery) {
+    const exactPhone = (student: Student) => student.phone?.replace(/\D/g, "") === phoneQuery;
+    matches.sort((a, b) => Number(exactPhone(b)) - Number(exactPhone(a)));
+  }
+  const options = matches.slice(0, 3);
+  const expanded = options.length > 0;
+  const optionId = (index: number) => `${listId}-${index}`;
+
+  function selectStudent(student: Student) {
+    setStudentId(student.id);
+    setQuery("");
+    setHighlighted(-1);
+    setShowOptions(false);
+  }
+
+  function handleKeys(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Escape" && searching) {
+      event.stopPropagation();
+      setShowOptions(false);
+      setHighlighted(-1);
+    } else if (search && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      event.preventDefault();
+      setShowOptions(true);
+      if (expanded) setHighlighted(index => {
+        if (event.key === "ArrowDown") return (index + 1) % options.length;
+        return index <= 0 ? options.length - 1 : index - 1;
+      });
+    } else if (event.key === "Enter" && options[highlighted]) {
+      event.preventDefault();
+      selectStudent(options[highlighted]);
+    }
+  }
+
   return (
     <Dialog open title="Enroll student" onClose={onClose}
       footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
-        <Button disabled={!selected} loading={busy} onClick={() => onSelect(studentId)}>Continue</Button></>}>
+        <Button disabled={!selected} loading={busy} onClick={() => { if (selected && !busy) onSelect(selected.id); }}>Continue</Button></>}>
       <div className="student-section">
         {error && <Banner tone="danger" title="Could not load student information">{error}
           {!students && <Button variant="secondary" size="sm" onClick={onRetry}>Try again</Button>}</Banner>}
         {!students && busy && <p role="status">Loading students…</p>}
         {students && active.length === 0 && <EmptyState title="No active students" body="Add or restore a student from Students first." />}
-        {active.length > 0 && (
-          <>
-            <TextField label="Search students" type="search" value={query} onChange={event => setQuery(event.target.value)} />
-            <Select label="Student" value={studentId} onChange={event => setStudentId(event.target.value)} options={[
-              { value: "", label: "Choose a student" },
-              ...options.map(student => ({ value: student.id, label: student.phone ? `${student.fullName} · ${student.phone}` : student.fullName })),
-            ]} />
-            {options.length === 0 && <p>No students match your search.</p>}
-          </>
-        )}
+        <div className="class-student-picker">
+          <TextField id={inputId} label="Search students" placeholder="Search by name or phone..." icon="search"
+            role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={expanded}
+            aria-controls={expanded ? listId : undefined} aria-activedescendant={options[highlighted] ? optionId(highlighted) : undefined}
+            disabled={!students || busy || active.length === 0} value={selected?.fullName ?? query}
+            onKeyDown={handleKeys} onFocus={() => setShowOptions(true)} onBlur={() => { setShowOptions(false); setHighlighted(-1); }}
+            onChange={event => {
+              setStudentId("");
+              setQuery(event.target.value);
+              setHighlighted(-1);
+              setShowOptions(true);
+            }} />
+          {selected && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
+            setStudentId("");
+            document.getElementById(inputId)?.focus();
+          }}>Clear selection</Button>}
+          {searching && !current && !busy && !error && <p role="status">Searching students…</p>}
+          {current && !expanded && <p role="status">No students match your search.</p>}
+          {expanded && <ul id={listId} role="listbox" aria-label="Matching students" className="class-student-picker__results">
+            {options.map((student, index) => (
+              <li key={student.id} id={optionId(index)} role="option" aria-selected={highlighted === index}
+                className="class-student-picker__result"
+                onMouseDown={event => event.preventDefault()} onClick={() => selectStudent(student)}>
+                <Avatar avatarPath={student.avatarPath} name={student.fullName} size="sm" />
+                <span><strong>{student.fullName}</strong>{student.phone && <small>{student.phone}</small>}</span>
+              </li>
+            ))}
+          </ul>}
+        </div>
       </div>
     </Dialog>
   );

@@ -29,7 +29,9 @@ afterEach(cleanup);
 
 function renderOverview(cls: ClassItem) {
   vi.mocked(classService.fetchClass).mockResolvedValue(cls);
-  vi.mocked(classService.fetchClassMembers).mockResolvedValue({ class: { ...cls, activeStudentCount: 2 }, items: [], recurringSchedules: [] });
+  vi.mocked(classService.fetchClassMembers).mockResolvedValue({
+    class: { ...cls, activeStudentCount: 2, scheduledLessonCount: 0 }, items: [], recurringSchedules: [],
+  });
   render(<MemoryRouter initialEntries={["/tutor/classes/cls-1"]}>
     <Routes><Route path="/tutor/classes/:classId" element={<TutorClassMembersPage />} /></Routes>
   </MemoryRouter>);

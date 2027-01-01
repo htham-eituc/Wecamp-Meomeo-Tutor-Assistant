@@ -338,6 +338,7 @@ export async function listClassEnrollments(tutorId: string, classId: string) {
     where: { id: classId, tutorId },
     select: {
       id: true, name: true, classType: true, status: true, capacity: true,
+      _count: { select: { lessonSessions: { where: { status: "SCHEDULED", endsAt: { gt: now } } } } },
       recurringSchedules: {
         where: { isActive: true }, orderBy: [{ weekday: "asc" }, { startTime: "asc" }],
         select: { weekday: true, startTime: true, endTime: true },
@@ -347,7 +348,8 @@ export async function listClassEnrollments(tutorId: string, classId: string) {
         orderBy: [{ student: { fullName: "asc" } }, { startsOn: "desc" }, { id: "asc" }],
         select: { id: true, startsOn: true, endsOn: true, cancelledAt: true, participationEndsAt: true,
           student: { select: {
-            id: true, fullName: true, status: true,
+            id: true, fullName: true, phone: true, status: true,
+            access: { where: { accessType: "SELF" }, take: 1, select: { user: { select: { avatarPath: true } } } },
             _count: { select: { access: true, enrollments: { where: { ...openMemberships(day), class: { tutorId } } } } },
             invitations: {
               where: { status: { notIn: ["REVOKED", "ACCEPTED"] } },
@@ -360,7 +362,7 @@ export async function listClassEnrollments(tutorId: string, classId: string) {
   });
   if (!cls) throw new ClassError(404, "NOT_FOUND", "Class not found.");
 
-  const { enrollments, recurringSchedules, ...classInfo } = cls;
+  const { enrollments, recurringSchedules, _count, ...classInfo } = cls;
   const items = enrollments.map(({ startsOn, endsOn, cancelledAt, participationEndsAt, student, id }) => {
     let status = "active";
     if (cancelledAt) status = "cancelled";
@@ -371,7 +373,8 @@ export async function listClassEnrollments(tutorId: string, classId: string) {
       id, startsOn: fromDbDate(startsOn), endsOn: endsOn ? fromDbDate(endsOn) : null,
       status, canEdit: student.status === "ACTIVE" && !cancelledAt && !participationEndsAt,
       student: {
-        id: student.id, fullName: student.fullName, linked,
+        id: student.id, fullName: student.fullName, phone: student.phone, linked,
+        avatarPath: student.access[0]?.user.avatarPath ?? null,
         inviteState: tutorInviteState(student.invitations, now),
         canInvite: student.status === "ACTIVE" && !linked && student._count.enrollments > 0,
       },
@@ -379,7 +382,8 @@ export async function listClassEnrollments(tutorId: string, classId: string) {
   });
   const count = new Set(items.filter(row => row.status === "active").map(row => row.student.id)).size;
   return {
-    class: { ...classInfo, capacity: resolveCapacity(cls.classType, cls.capacity), activeStudentCount: count },
+    class: { ...classInfo, capacity: resolveCapacity(cls.classType, cls.capacity), activeStudentCount: count,
+      scheduledLessonCount: _count.lessonSessions },
     items,
     recurringSchedules: recurringSchedules.map(s => ({
       weekday: s.weekday, startTime: s.startTime.toISOString().slice(11, 16), endTime: s.endTime.toISOString().slice(11, 16),

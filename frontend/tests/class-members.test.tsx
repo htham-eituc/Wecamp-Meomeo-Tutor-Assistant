@@ -44,9 +44,9 @@ beforeEach(() => {
   vi.mocked(classes.fetchClass).mockResolvedValue(cls);
   vi.mocked(classes.fetchUpcomingLessons).mockResolvedValue([]);
   vi.mocked(classes.fetchClassMembers).mockResolvedValue({
-    class: { ...cls, activeStudentCount: 1 }, recurringSchedules: [],
+    class: { ...cls, activeStudentCount: 1, scheduledLessonCount: 0 }, recurringSchedules: [],
     items: [{ ...current, status: "active", canEdit: true, student: {
-      id: an.id, fullName: an.fullName, linked: false, inviteState: "none", canInvite: true,
+      id: an.id, fullName: an.fullName, phone: an.phone, avatarPath: null, linked: false, inviteState: "none", canInvite: true,
     } }],
   });
   vi.mocked(students.getStudent).mockImplementation(async id => id === an.id ? an : binh);
@@ -77,6 +77,9 @@ it("edits on Overview and keeps the same page on cancel and save", async () => {
     </Routes>
   </MemoryRouter>);
   const edit = await screen.findByRole("button", { name: "Edit class" });
+  expect(screen.getByRole("link", { name: "All classes" }).getAttribute("href")).toBe("/tutor/classes");
+  expect(screen.getByRole("link", { name: "View calendar" }).getAttribute("href")).toBe("/tutor/calendar");
+  expect(screen.getByText("No lessons scheduled yet")).toBeTruthy();
   await user.click(edit);
   const editor = screen.getByRole("dialog", { name: "Edit class" });
   expect(screen.getByRole("tabpanel", { hidden: true })).toBeTruthy();
@@ -98,10 +101,11 @@ it("edits on Overview and keeps the same page on cancel and save", async () => {
 
 it("separates active, upcoming and seats", async () => {
   const row = (id: string, status: "active" | "upcoming") => ({ ...current, id, status, canEdit: true, student: {
-    id, fullName: id, linked: false, inviteState: "none" as const, canInvite: true,
+    id, fullName: id, phone: null, avatarPath: null, linked: false, inviteState: "none" as const, canInvite: true,
   } });
   vi.mocked(classes.fetchClassMembers).mockResolvedValue({
-    class: { ...cls, activeStudentCount: 1 }, recurringSchedules: [], items: [row("a", "active"), row("b", "upcoming")],
+    class: { ...cls, activeStudentCount: 1, scheduledLessonCount: 0 },
+    recurringSchedules: [], items: [row("a", "active"), row("b", "upcoming")],
   });
   renderStudents();
   expect(await screen.findByText("1 active, 1 upcoming, 8 seats")).toBeTruthy();
@@ -124,7 +128,16 @@ it("fixes the student from a correction request, then returns to the invitation"
 it("opens a read-only profile, then opens the existing editor only on request", async () => {
   const user = userEvent.setup();
   renderStudents();
-  await user.click(await screen.findByRole("button", { name: "Minh An" }));
+  const studentButton = await screen.findByRole("button", { name: "Minh An" });
+  const table = within(screen.getByRole("table", { name: "Class enrollments" }));
+  expect(table.getAllByRole("columnheader").map(cell => cell.textContent)).toEqual([
+    "Student", "Phone", "Start date", "End date", "Enrollment status", "Account access", "Actions",
+  ]);
+  const cells = within(studentButton.closest("tr")!).getAllByRole("cell");
+  expect(cells.slice(1, 6).map(cell => cell.textContent?.trim())).toEqual([an.phone, "1 Jan 2026", "—", "Active", "Not linked"]);
+  await user.type(screen.getByRole("searchbox", { name: "Search students" }), "090 123-4567");
+  expect(table.getByRole("button", { name: "Minh An" })).toBeTruthy();
+  await user.click(studentButton);
   const profile = await screen.findByRole("dialog", { name: "Student details" });
   expect(within(profile).getByText("Prefers morning sessions")).toBeTruthy();
   expect(within(profile).queryByRole("textbox")).toBeNull();
@@ -154,9 +167,22 @@ it("enrolls an active student using the preselected class and reloads the roster
   renderStudents();
   await user.click(await screen.findByRole("button", { name: "Enroll student" }));
   const picker = await screen.findByRole("dialog", { name: "Enroll student" });
-  const select = await within(picker).findByRole("combobox", { name: "Student" });
-  expect(within(picker).queryByRole("option", { name: /Archived learner/ })).toBeNull();
-  await user.selectOptions(select, binh.id);
+  const search = await within(picker).findByRole("combobox", { name: "Search students" });
+  expect(within(picker).queryByRole("listbox")).toBeNull();
+  await user.type(search, "Archived learner");
+  expect(await within(picker).findByText("No students match your search.")).toBeTruthy();
+  await user.clear(search);
+  await user.type(search, "Gia Binh");
+  const option = await within(picker).findByRole("option", { name: /Gia Binh/ });
+  await user.keyboard("{ArrowDown}");
+  expect(search.getAttribute("aria-activedescendant")).toBe(option.id);
+  await user.keyboard("{Enter}");
+  expect(within(picker).queryByRole("listbox")).toBeNull();
+  await user.click(within(picker).getByRole("button", { name: "Clear selection" }));
+  expect((search as HTMLInputElement).value).toBe("");
+  expect(within(picker).getByRole<HTMLButtonElement>("button", { name: "Continue" }).disabled).toBe(true);
+  await user.type(search, "Gia Binh");
+  await user.click(await within(picker).findByRole("option", { name: /Gia Binh/ }));
   await user.click(within(picker).getByRole("button", { name: "Continue" }));
   const form = await screen.findByRole("dialog", { name: "Enroll in a class" });
   expect(within(form).getByText("Enroll Gia Binh in Math.")).toBeTruthy();

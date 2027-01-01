@@ -135,7 +135,7 @@ export async function fetchClass(id: string): Promise<ClassItem> {
 
 export type ClassEnrollment = {
   id: string;
-  student: { id: string; fullName: string; linked: boolean; canInvite: boolean; inviteState: InviteState };
+  student: { id: string; fullName: string; phone: string | null; avatarPath: string | null; linked: boolean; canInvite: boolean; inviteState: InviteState };
   startsOn: string;
   endsOn: string | null;
   status: "active" | "upcoming" | "ended" | "cancelled";
@@ -143,7 +143,10 @@ export type ClassEnrollment = {
 };
 
 export type ClassMembers = {
-  class: Pick<ClassItem, "id" | "name" | "classType" | "status" | "capacity"> & { activeStudentCount: number };
+  class: Pick<ClassItem, "id" | "name" | "classType" | "status" | "capacity"> & {
+    activeStudentCount: number;
+    scheduledLessonCount: number;
+  };
   items: ClassEnrollment[];
   recurringSchedules: { weekday: number; startTime: string; endTime: string }[];
 };

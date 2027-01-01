@@ -532,25 +532,99 @@
 .class-detail__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 .class-detail__heading, .class-detail__actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .class-detail__heading { justify-content: space-between; }
+.class-detail__grid h2 { font: var(--text-heading); }
+.class-detail__action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent-strong);
+  font: var(--text-label);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.class-detail__action:hover { text-decoration-thickness: 2px; }
+.class-detail__action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.class-detail__back { margin-bottom: var(--space-2); }
 .class-detail__actions { justify-content: flex-end; flex-wrap: nowrap; }
-.class-detail__facts, .class-detail__enrollment { display: grid; gap: var(--space-2); }
+.class-detail__facts { display: grid; gap: var(--space-2); }
 .class-detail__facts--counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .class-detail__facts--counts > :not(.class-detail__count) { grid-column: 1 / -1; }
 .class-detail__count { align-self: end; }
 .class-detail__facts dt { color: var(--ink-muted); font: var(--text-caption); }
 .class-detail__facts dd { margin: 0; overflow-wrap: anywhere; }
+.class-detail__value, .class-detail__count dd { color: var(--ink); font: var(--text-subheading); }
+.class-detail__amount { color: var(--ink); font: var(--text-heading); font-variant-numeric: tabular-nums; }
+.class-detail__unit { color: var(--ink-muted); white-space: nowrap; }
 .class-detail__text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .student-profile-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
 .student-profile-link:hover, .student-profile-link:focus-visible { text-decoration: underline; }
-.class-detail__enrollment > * { justify-self: start; }
 .class-detail__schedule { margin: var(--space-2) 0; }
-.class-detail__mobile-account { display: none; }
+.class-detail__schedule-empty {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  color: var(--ink-muted);
+  font: var(--text-body-sm);
+}
+.class-detail__table { container: class-roster / inline-size; }
+.class-detail__table .pw-table :is(th, td) { padding: var(--space-3); vertical-align: middle; }
+.class-detail__table .pw-table thead th:first-child { width: 26%; }
+.class-detail__table .pw-table :is(th, td):nth-child(n+2):nth-child(-n+6):not([colspan]) { white-space: nowrap; }
+.class-detail__table .pw-table__actions { text-align: right; }
+.class-detail__student-name { min-width: 0; font: var(--text-subheading); }
+.class-student-picker { display: grid; gap: var(--space-2); }
+.class-student-picker > .pw-btn { justify-self: start; }
+.class-student-picker > [role="status"] { color: var(--ink-muted); font: var(--text-body-sm); }
+.class-student-picker__results {
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.class-student-picker__result {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.class-student-picker__result > :first-child { flex-shrink: 0; }
+.class-student-picker__result > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.class-student-picker__result small { display: block; color: var(--ink-muted); font: var(--text-body-sm); }
+.class-student-picker__result:hover, .class-student-picker__result[aria-selected="true"] { background: var(--accent-soft); }
+.class-student-picker__result[aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.class-detail__table .student-directory__identity > :first-child { flex-shrink: 0; }
+.class-detail__mobile-enrollment { display: none; }
+.class-detail__date-range {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-1);
+  color: var(--ink-muted);
+  font: var(--text-body-sm);
+}
+.class-detail__date-range time { white-space: nowrap; }
+@container class-roster (max-width: 900px) {
+  .class-detail__table .pw-table { table-layout: fixed; }
+  .class-detail__table .pw-table thead th:first-child { width: auto; }
+  .class-detail__table .pw-table :is(th, td):nth-child(n+2):nth-child(-n+6):not([colspan]) { display: none; }
+  .class-detail__table .pw-table :is(th, td) { padding-inline: var(--space-2); }
+  .class-detail__table .pw-table__actions { width: clamp(82px, 33cqw, 148px); white-space: normal; }
+  .class-detail__actions { flex-wrap: wrap; }
+  .class-detail__actions .pw-btn { max-width: 100%; white-space: normal; }
+  .class-detail__mobile-enrollment { display: grid; gap: var(--space-1); }
+}
 @media (max-width: 640px) {
   .class-detail__grid { grid-template-columns: minmax(0, 1fr); }
-  .class-detail__table .pw-table :is(th, td):nth-child(3):not([colspan]) { display: none; }
-  .class-detail__table .pw-table :is(th, td) { padding-inline: var(--space-2); }
-  .class-detail__mobile-account { display: inline-block; }
-  .class-detail__actions { flex-wrap: wrap; }
 }
 .class-card__stat {
   display: inline-flex; align-items: center; gap: 4px;
@@ -681,6 +755,7 @@
 
 .student-directory__student { display: grid; gap: var(--space-1); }
 .student-directory__identity { display: flex; align-items: center; gap: var(--space-2); }
+.student-directory__phone { color: var(--ink-muted); font: var(--text-body-sm); }
 .student-directory__badges { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .student-directory__actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 @media (max-width: 640px) {

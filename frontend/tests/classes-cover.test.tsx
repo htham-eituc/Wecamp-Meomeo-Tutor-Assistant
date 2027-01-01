@@ -276,7 +276,7 @@ describe("Class schedule", () => {
       schedule: expect.objectContaining({ lessonId: "lesson", start: "08:00", end: "10:00", scope: "future" }),
     })));
     expect(await screen.findByText("Edited")).toBeTruthy();
-    expect(screen.getByText("2 / 8 students")).toBeTruthy();
+    expect(screen.getByText("2 / 8 seats taken")).toBeTruthy();
     expect(classService.fetchClasses).toHaveBeenCalledTimes(1);
   });
 });

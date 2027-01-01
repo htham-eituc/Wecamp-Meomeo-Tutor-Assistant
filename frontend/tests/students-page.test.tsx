@@ -120,6 +120,7 @@ describe("StudentsPage list", () => {
     vi.mocked(studentService.listStudents).mockReturnValue(new Promise(resolve => { finish = resolve; }));
     render(<StudentsPage />);
     const table = screen.getByRole("table", { name: "Students" });
+  expect(within(table).getByRole("columnheader", { name: "Phone" })).toBeTruthy();
     expect(within(table).getByRole("columnheader", { name: "Account access" })).toBeTruthy();
     expect(within(table).getByRole("status").textContent).toBe("Loading students…");
     expect(screen.queryByText("No students yet")).toBeNull();
@@ -179,7 +180,7 @@ describe("StudentsPage list", () => {
     const name = await screen.findByRole("button", { name: "Minh An" });
     const table = screen.getByRole("table", { name: "Students" });
     expect(within(table).queryByText("Parent Lan")).toBeNull();
-    expect(within(table).queryByText("0901234567")).toBeNull();
+    expect(within(table).getByRole("cell", { name: "0901234567" })).toBeTruthy();
     expect(within(table).queryByText("0901000000")).toBeNull();
     expect(within(table).queryByRole("button", { name: "Edit Minh An" })).toBeNull();
     await user.click(name);

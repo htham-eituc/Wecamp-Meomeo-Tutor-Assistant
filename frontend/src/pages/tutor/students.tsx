@@ -202,12 +202,16 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
           <button type="button" className="student-profile-link" onClick={() => setProfile(student)}>{student.fullName}</button>
         </div>
         {narrow && (
-          <div className="student-directory__badges"><ProfileStatus student={student} /><StudentAccountBadge {...student} /></div>
+          <>
+            {student.phone && <span className="student-directory__phone">{student.phone}</span>}
+            <div className="student-directory__badges"><ProfileStatus student={student} /><StudentAccountBadge {...student} /></div>
+          </>
         )}
       </div>
     ),
   }];
   if (!narrow) columns.push(
+    { key: "phone", header: "Phone", width: "1%", render: student => student.phone ?? "—" },
     { key: "status", header: "Student status", render: student => <ProfileStatus student={student} /> },
     { key: "access", header: "Account access", render: student => <StudentAccountBadge {...student} /> },
   );
