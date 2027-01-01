@@ -10,10 +10,10 @@ Date: 2027-01-01, Asia/Saigon. Work prepared on `feat/deploy` after the OCR merg
 | Merge policy | Exact required check names and approval settings documented; PR template requests migration evidence | Apply/update GitHub branch protection or ruleset; files cannot enforce repository settings |
 | Frontend | Root Vercel config, monorepo build/output, SPA routing, production alias `meodesk.memeo.id.vn` | Connect Vercel Git integration, set `main`, secrets/public environment values, domain ownership and DNS |
 | Backend | Render Blueprint; CI deploys the tested SHA after both quality jobs succeed, polls deployment status, then runs smoke checks | Create/configure Render service, production Actions environment, API secret and deployment variables; prepare database before enabling |
-| Backend health | Database-backed `/health`, non-cacheable response and deployed revision | Verify the real Render health check and live database connection |
+| Backend health | Fast `/health/live` for Render; separate database-backed `/health` for readiness and exact-SHA smoke | Verify real Free-instance startup and the shared database connection |
 | Frontend smoke | Successful Vercel deployment events and manual workflow dispatch check HTML, SPA navigation and JavaScript | Confirm provider event delivery; add preview protection bypass if needed |
-| Database | Guarded migration pre-deploy command and dedicated migration URL; staging, backup and recovery procedures documented | Rehearse pending migrations and restore in a separate Supabase staging project; approve production baseline |
-| OCR | Independent CPU image publishing and production Compose override; production backend defaults to `OCR_ENABLED=false` | Publish image, deploy to adequate private hardware, verify real readiness/extraction before explicit opt-in |
+| Database | No automated migration hook; explicitly approved workstation-only migration procedure for the existing shared project | Confirm backup, review status at release SHA, obtain approval before any change; no separate staging project |
+| OCR | Source/contracts and independent manual image workflow retained; hosted OCR excluded and `OCR_ENABLED=false` | No OCR deployment or purchase required for this Free plan |
 
 See [deployment.md](deployment.md) for the exact settings and commands. The optional backend domain is `api.meodesk.memeo.id.vn`; the actual Render HTTPS address also works when configured consistently.
 
@@ -54,7 +54,7 @@ Provider credentials/connections were not available in this workspace. These are
 
 1. Record the approved PR URL, exact merge SHA and successful `main` Actions run URL. Demonstrate that an unapproved PR or failed required check blocks merge.
 2. Record the shared Supabase read-only audit/status, verified backup/restore reference, any local rehearsal and explicit approval for database changes. See [database-readiness.md](database-readiness.md).
-3. Record the Render service/deploy ID and live SHA, pre-deploy migration result, successful `/health` and the production backend smoke job result. Confirm one deployment per release.
+3. Record the Render Free service/deploy ID and live SHA, approved manual migration status if applicable, `/health/live`, database-backed `/health` and the production backend smoke result. Confirm one deployment per release and no automatic database mutations.
 4. Record Vercel production deployment URL/SHA, a PR preview URL, frontend smoke run and verified HTTPS/DNS for `meodesk.memeo.id.vn`. Verify the optional API domain or actual Render URL matches browser configuration.
 5. Complete the authenticated flows in the deployment guide, including approved shared-data test accounts and AI drafts with OCR disabled. Confirm no backend secrets were placed in preview/browser variables.
 6. Record a rollback rehearsal locally with the last good application revisions and compatible database state. Do not destroy shared data to prove rollback.
@@ -69,3 +69,26 @@ The calendar fixture froze Vietnam midnight on Monday, 2090-01-02, which is stil
 The full UTC run also exposed a tuition test's asynchronous reload assertion; it now waits for the refresh effect. After both test-only fixes, all 387 component tests across 45 files pass under UTC on Node 26.15.1, and targeted lint passes. These local fixes have not been pushed or validated by a new hosted run from this session. They do not change application behavior or database state.
 
 The later [shared database readiness audit](database-readiness.md) supersedes the initial record's lack of live schema inspection. It performed only read-only database operations; no migration or restore was applied.
+
+## Render Free / Vercel Hobby adaptation
+
+Verified on 2027-01-01 after the documentation refactor. The current configuration supersedes the earlier paid/pre-deploy assumptions in this record. No paid services, purchases, database changes or provider deployments were performed for this adaptation.
+
+| Item | Result |
+| --- | --- |
+| Render configuration | `plan: free`; no `preDeployCommand`; no hosted `DATABASE_MIGRATION_URL`; unchanged exact-SHA Actions release controller |
+| Free-plan compatibility | Official docs checked: Node web services, custom domains/TLS and WebSockets supported; Free compute is 512 MB / 0.1 CPU and can sleep; pre-deploy commands require paid compute |
+| Vercel repository metadata | GitHub API confirms the existing repository is public and owned by User `htham-eituc`; repository type is compatible with Hobby |
+| Vercel ownership/account restrictions | Official Git/collaboration restrictions documented; linked Vercel owner identity, plan selection and collaborator-preview authorization cannot be confirmed without dashboard access |
+| Cold-start/liveness | New process-only `/health/live` responds with an unreachable fixture database; `/health` remains the database readiness endpoint |
+| Smoke tooling | All eight tests pass, including simulated one-minute wake-up, stale-SHA rejection and bounded five-minute backend retry policy |
+| Full tests on Node 26.15.1, UTC | 46 frontend unit tests, 389 component tests, 269 backend tests and eight deployment-tool tests passed; one opt-in real-database test skipped |
+| Notification/WebSocket verification | Existing durable-outbox delivery/retry and real local socket tests pass; new tests verify 90-second connection configuration, reconnect room rejoin/history notification and auth refresh after server disconnect |
+| Lint / production builds | Passed; both frontend and backend builds used fixture settings |
+| Provider schema / workflow validation | Render JSON schema passes, Free-only fields checked, all workflows pass checksum-verified actionlint v1.7.12 |
+| Linux startup memory sample | Built backend on isolated Node 26.15.1, 256 MiB V8 old-space cap, OCR disabled, unreachable fixture DB: **188 MiB RSS / 188 MiB observed peak**, sampled two seconds after readiness |
+| Windows startup comparison | Same fixture: 120 MiB RSS / 153 MiB observed peak |
+
+Memory samples are not a 512 MB cgroup test, realistic concurrent load test or guarantee against Render OOM. The fixture notification worker only attempted the unreachable local database; no shared Supabase connection was used. Real database pool allocations, uploads, AI generation and sustained sockets may consume more memory. The exact-SHA deployment/polling tests remain intact.
+
+Still unexecuted: actual Hobby import/owner verification, a Render Free deployment, genuine provider idle/wake and reconnect timing, a load test inside the Free instance, manual migration execution and new hosted CI for these changes. The in-process notification worker necessarily pauses with the web process; no always-on delivery claim is made. The release owner must complete the manual configuration and demo checks in [deployment.md](deployment.md).

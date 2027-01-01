@@ -2,7 +2,7 @@
 
 Audit date: 2027-01-01, Asia/Saigon. Release inspected: `f2786ed2238a13b150ca51b6e5d20dcc68744212` on `feat/deploy`.
 
-**The existing database is compatible with the inspected application schema. No migration or baseline is needed for this release. The first Render rollout is conditional on backup confirmation, migration-history privilege review, connection configuration and your approval to run the existing migration pre-deploy command.**
+**The existing database was compatible with the inspected application schema. No migration or baseline was needed at that SHA. Backup confirmation, migration-history privilege review and connection setup remain release prerequisites. The later Render Free configuration removes the pre-deploy hook; future database changes run manually only after explicit approval.**
 
 Development and the deployed capstone will use the same Supabase project, as requested. A deployment or development write affects the same data. There is no separate staging/production Supabase project in this plan.
 
@@ -92,28 +92,28 @@ All files below are **already applied**. Risks describe replay or future mainten
 
 No top-level `DROP TABLE`, `DROP COLUMN`, `DROP SCHEMA`, `TRUNCATE` or `DELETE FROM` statement was found in the migration files. That does not make all migrations harmless: backfills, access changes, blocking indexes and trigger changes above are real mutations. Never rerun these files manually or edit already-applied SQL to match a new design.
 
-## Can the first Render deployment run the current pre-deploy command?
+## Migration handling after the Render Free adaptation
 
-The Blueprint currently runs:
+The original audit inspected a Blueprint that automatically ran this command:
 
 ```sh
 npm run db:deploy:production -w backend
 ```
 
-The wrapper checks `NODE_ENV=production`, requires `DATABASE_MIGRATION_URL` and rejects the common transaction-pooler configuration. It then runs **`prisma migrate deploy`**, which will apply any pending migration without asking for approval. It does not validate backups, detect all schema drift or require per-release approval.
+That pre-deploy entry has now been **removed** because Free web services do not support it. Build and start do not apply migrations. The wrapper remains a manual operator tool: it checks `NODE_ENV=production`, requires `DATABASE_MIGRATION_URL`, rejects the common transaction-pooler configuration, and runs **`prisma migrate deploy`**. It does not itself validate backups or obtain approval.
 
 For the exact audited release and this same database, the expected migration plan is **empty**: it should not replay these 17 files or change application schema/data. This expectation is not proof from an executed deploy command; that command was deliberately not run. A different URL, added migration, changed history or newer release invalidates this conclusion.
 
-`DATABASE_MIGRATION_URL` is absent from the local environment. In Render it must be set explicitly to the **same existing project**, using a direct or session-pooler connection. It does not mean a second Supabase project is required. The audited connection is the session pooler on port 5432. Without that Render variable the wrapper will stop the initial rollout.
+At audit time `DATABASE_MIGRATION_URL` was absent from the local environment. Under the Free plan it belongs only in the authorized operator's environment for an approved manual migration, never in Render or GitHub Actions. It points to the **same existing project**, using a direct/session-pooler connection. The audited connection was the session pooler on port 5432.
 
 Before creating the Blueprint:
 
 1. Confirm and record a usable backup/recovery point and its restore procedure below.
 2. Review the migration-history privilege finding and approve any desired cleanup separately.
-3. Verify the Render runtime and migration URLs point to this existing project; rerun status at the release SHA just before launch.
-4. Obtain your explicit approval before allowing the current migration command to run. `autoDeployTrigger: off` does not prevent a Blueprint's first deployment from running pre-deploy.
+3. Verify the Render runtime URL points to this existing project; rerun read-only status from the operator's workstation at the release SHA just before launch.
+4. For a schema-changing release, pause releases and follow the approved manual migration procedure in [deployment.md](deployment.md). The first Blueprint deployment can start the application immediately; database readiness must be settled beforehand.
 
-For a shared database where migration application requires approval, a safer initial pre-deploy policy is **status-only** (`npm run db:status -w backend`): pending migrations then fail deployment rather than being applied. Applying a future migration remains a separately approved operation. This report recommends that change; **the Blueprint and migration scripts were not silently modified during the audit.**
+The earlier status-only pre-deploy suggestion is superseded: **no pre-deploy command is configured on Free**. Status is an operator check before release. A normal `/health` SELECT does not prove the release's migrations are applied. No migration script or database object was executed/modified as part of the hosting adaptation.
 
 Starting the backend itself also starts the notification worker, which can write existing outbox/notification data. A deployment is not a read-only database check even when its migration plan is empty.
 

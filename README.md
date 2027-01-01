@@ -65,4 +65,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the pull request and review process.
 
 ## Production deployment
 
-See [docs/deployment.md](docs/deployment.md) for GitHub CI and branch protection, Vercel previews and `meodesk.memeo.id.vn`, Render deployment after CI, environment variables, smoke checks, migrations, rollback and independent OCR releases. The guide records which checks have actually run; configuration files do not mean a production deployment has succeeded.
+See [the deployment guide](docs/deployment/deployment.md) for Vercel Hobby, Render Free, the shared Supabase project, `meodesk.memeo.id.vn`, CI, cold starts and approved manual migrations. OCR stays disabled. The guide distinguishes verified configuration from executed deployments.
