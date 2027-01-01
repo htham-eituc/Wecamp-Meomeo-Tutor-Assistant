@@ -1,4 +1,4 @@
-import type { ClassType, TuitionPolicy } from "../../services/class-service";
+import type { ClassType, SlotTime, TuitionPolicy } from "../../services/class-service";
 import type { CalendarSession } from "../../components/ui/calendar-types";
 import { addDays, mondayOf, parseISO, toISO, toMinutes } from "../../lib/date";
 
@@ -37,8 +37,7 @@ export type Lesson = CalendarSession & {
   history: string[];
 };
 export type Mode = "create" | "reschedule" | "makeup";
-export type Draft = {
-  classId: string;
+export type SlotDraft = {
   date: string;
   until: string;
   start: string;
@@ -47,6 +46,10 @@ export type Draft = {
   weekdays: number[];
   ending: string;
   count: number;
+};
+export type Draft = SlotDraft & {
+  additionalSlots?: SlotDraft[];
+  classId: string;
   scope: string;
   students: string[];
   fee: "included" | "additional";
@@ -88,6 +91,60 @@ function validDate(value: string) {
 function validTime(value: string) {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
+export function slotPayload(row: SlotDraft): SlotTime {
+  return {
+    date: row.date, start: row.start, end: row.end,
+    ...(row.repeat && { weekdays: row.weekdays.map(day => day + 1),
+      ...(row.ending === "date" ? { until: row.until } : { count: row.count }) }),
+  };
+}
+
+function expandDates(draft: SlotTime) {
+  const fail = (error: string) => ({ dates: [] as string[], error });
+  if (!validDate(draft.date)) return fail("Choose a valid date.");
+  if (!validTime(draft.start) || !validTime(draft.end) || draft.end <= draft.start)
+    return fail("End time must be later than start time on the same day.");
+  const dates: string[] = [];
+  if (!draft.weekdays) dates.push(draft.date);
+  else {
+    if (!draft.weekdays.length) return fail("Select at least one weekday.");
+    if (draft.until === undefined && (!Number.isInteger(draft.count) || draft.count! < 1 || draft.count! > 104))
+      return fail("Enter between 1 and 104 occurrences.");
+    if (draft.until !== undefined && (!validDate(draft.until) || draft.until < draft.date))
+      return fail("End date must be on or after the start date.");
+    const limit = draft.until === undefined ? draft.count! : 104;
+    // Bound the preview to two years and 104 lessons.
+    for (let offset = 0; offset < 732; offset += 1) {
+      const date = addDays(parseISO(draft.date), offset);
+      const iso = toISO(date);
+      if (draft.until !== undefined && iso > draft.until) break;
+      if (draft.weekdays.includes((date.getDay() + 6) % 7 + 1)) dates.push(iso);
+      if (dates.length > limit || (draft.until === undefined && dates.length === limit)) break;
+    }
+    if (draft.until !== undefined && (dates.length > 104 || draft.until > toISO(addDays(parseISO(draft.date), 731))))
+      return fail("Preview up to 104 lessons within two years. Choose an earlier end date.");
+    if (!dates.length) return fail("No lessons fall within this date range.");
+  }
+  return { dates, error: "" };
+}
+
+export function expandSlots(rows: SlotTime[]) {
+  const slots: { date: string; start: string; end: string; row: number }[] = [];
+  const fail = (error: string) => ({ slots: [], error });
+  for (const [index, row] of rows.entries()) {
+    const { dates, error } = expandDates(row);
+    if (error) return fail(rows.length > 1 ? "Slot " + (index + 1) + ": " + error : error);
+    if (slots.length + dates.length > 104) return fail("Choose at most 104 slots including repetitions.");
+    for (const date of dates) {
+      const conflict = slots.find(other => other.date === date && other.start < row.end && row.start < other.end);
+      if (conflict) return fail("Slots " + conflict.row + " and " + (index + 1) + " overlap on " + date + ".");
+      slots.push({ date, start: row.start, end: row.end, row: index + 1 });
+    }
+  }
+  slots.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+  return { slots: slots.map(({ date, start, end }) => ({ date, start, end })), error: "" };
+}
+
 export function affectedLessons(lessons: Lesson[], original: Lesson, scope: string) {
   return lessons.filter((lesson) => lesson.id === original.id || (
     scope === "future" && original.seriesId && lesson.seriesId === original.seriesId &&
@@ -148,29 +205,11 @@ export function buildPreview(draft: Draft, mode: Mode, existing: Lesson[], origi
       history: [`Make-up for ${original.date}: ${students.join(", ")}. ${draft.reason}`.trim()],
     }] };
   }
-  const dates: string[] = [];
-  if (!draft.repeat) dates.push(draft.date);
-  else {
-    if (!draft.weekdays.length) return fail("Select at least one weekday.");
-    if (draft.ending === "count" && (!Number.isInteger(draft.count) || draft.count < 1 || draft.count > 104))
-      return fail("Enter between 1 and 104 occurrences.");
-    if (draft.ending === "date" && (!validDate(draft.until) || draft.until < draft.date))
-      return fail("End date must be on or after the start date.");
-    const limit = draft.ending === "count" ? draft.count : 104;
-    // Bound the preview to two years and 104 lessons.
-    for (let offset = 0; offset < 732; offset += 1) {
-      const date = addDays(parseISO(draft.date), offset);
-      const iso = toISO(date);
-      if (draft.ending === "date" && iso > draft.until) break;
-      if (draft.weekdays.includes((date.getDay() + 6) % 7)) dates.push(iso);
-      if (dates.length > limit || (draft.ending === "count" && dates.length === limit)) break;
-    }
-    if (draft.ending === "date" && (dates.length > 104 || draft.until > toISO(addDays(parseISO(draft.date), 731))))
-      return fail("Preview up to 104 lessons within two years. Choose an earlier end date.");
-    if (!dates.length) return fail("No lessons fall within this date range.");
-  }
-  return { error: "", lessons: dates.map((date, index) => ({
-    id: `draft-${index}`, date, start: draft.start, end: draft.end, student: selectedClass.name,
+  const rows = [draft, ...(selectedClass.classType === "FLEXIBLE_PRIVATE" ? draft.additionalSlots ?? [] : [])];
+  const { slots, error } = expandSlots(rows.map(slotPayload));
+  if (error) return fail(error);
+  return { error: "", lessons: slots.map((slot, index) => ({
+    id: `draft-${index}`, ...slot, student: selectedClass.name,
     subject: `${selectedClass.enrollmentCount ?? selectedClass.students.length} student(s)`, classId: selectedClass.id, classType: selectedClass.classType,
     status: "scheduled", absentStudents: [], history: [],
   })) };

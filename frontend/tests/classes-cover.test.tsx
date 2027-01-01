@@ -230,7 +230,7 @@ describe("ClassesPage cover image", () => {
 
     renderClassesPage();
     expect(await screen.findByText("Advanced CS")).toBeTruthy();
-    expect(screen.getByText("2 students")).toBeTruthy();
+    expect(screen.getByText("2 students enrolled")).toBeTruthy();
     expect(screen.getByText("1 / 5 seats taken")).toBeTruthy();
     expect(screen.getAllByText("/ hour").length).toBeGreaterThan(0);
     expect(document.querySelector(".class-card__cover .class-card__status")).toBeTruthy();
@@ -260,6 +260,36 @@ describe("ClassesPage cover image", () => {
 });
 
 describe("Class schedule", () => {
+  it("keeps weekly settings independent when adding and removing slots", async () => {
+    vi.mocked(classService.fetchClasses).mockResolvedValue([BASE_CLASS]);
+    vi.mocked(classService.createClass).mockResolvedValue({ ...BASE_CLASS, id: "new", name: "Piano" });
+    renderClassesPage();
+    await screen.findByText(BASE_CLASS.name);
+    fireEvent.click(screen.getByRole("button", { name: "New class" }));
+    fireEvent.change(screen.getByLabelText("Class name"), { target: { value: "Piano" } });
+    fireEvent.change(within(screen.getByRole("dialog")).getByLabelText("Class type"), { target: { value: "FLEXIBLE_PRIVATE" } });
+    fireEvent.change(screen.getByLabelText(/Tuition amount/), { target: { value: "200000" } });
+    fireEvent.click(screen.getByRole("switch", { name: /Add availability/ }));
+    fireEvent.click(screen.getByText("Add another slot"));
+    fireEvent.click(screen.getByText("Add another slot"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove slot 2" }));
+    fireEvent.change(within(screen.getAllByRole("group", { name: "Start time" })[1]).getByLabelText("Hour"),
+      { target: { value: "14" } });
+    const repeat = screen.getAllByLabelText("Repeat weekly");
+    fireEvent.click(repeat[0]);
+    fireEvent.change(screen.getByLabelText("Number of lessons"), { target: { value: "3" } });
+    fireEvent.click(repeat[1]);
+    expect(screen.getAllByLabelText("Number of lessons")).toHaveLength(2);
+    fireEvent.click(repeat[1]);
+    expect(screen.getByText("4 slots in total")).toBeTruthy();
+    expect(screen.getByText("Slot 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(classService.createClass).toHaveBeenCalledWith(expect.objectContaining({
+      capacity: null, schedule: expect.objectContaining({ start: "16:00", count: 3, weekdays: [expect.any(Number)],
+        additionalSlots: [{ date: expect.any(String), start: "14:00", end: "17:30" }] }),
+    })));
+  });
+
   it("includes weekly lessons when creating a class", async () => {
     vi.mocked(classService.fetchClasses).mockResolvedValue([BASE_CLASS]);
     renderClassesPage();

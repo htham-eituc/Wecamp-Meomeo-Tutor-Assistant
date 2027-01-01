@@ -1,6 +1,11 @@
+import { CalendarPanel } from "../../features/scheduling/calendar-panel";
+import { LessonAgenda } from "../../features/scheduling/lesson-agenda";
+import { useCalendarPeriod } from "../../features/scheduling/use-calendar-period";
+import { BookingSummary, BookingTimes } from "../../features/student-portal/booking-times";
+import { fetchAvailability, confirmBooking, cancelBooking, type BookingClass } from "../../features/student-portal/student-portal-api";
 import { isSavedLesson } from "../../services/lesson-note-service";
 import { TutorFeedback } from "../../features/lesson-notes/tutor-feedback";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { PageHeader } from "../../components/common/page-header";
@@ -8,55 +13,55 @@ import {
   Avatar,
   Banner,
   Button,
-  Card,
   Dialog,
-  MonthGrid,
-  SegmentedControl,
   Select,
-  SessionBlock,
-  SlotPicker,
   StatusBadge,
   ToastRegion,
-  WeekGrid,
   type ToastItem,
 } from "../../components/ui";
 import {
   ATTENDANCE_LABELS,
-  BOOKING_AVAILABLE,
-  bookPrivateSlot,
-  listBookableSlots,
   listStudentSessions,
-  type BookableSlotDay,
   type StudentLessonItem,
 } from "../../features/student-portal/student-portal-service";
-import { addDays, formatDMY, mondayOf, monthLabel, parseISO, toISO, toMinutes } from "../../lib/date";
-
-type CalendarView = "week" | "month";
+import { formatDMY, parseISO, toISO } from "../../lib/date";
 
 export function StudentSchedulePage() {
   const todayIso = toISO(new Date());
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<StudentLessonItem[]>([]);
-  const [slotDays, setSlotDays] = useState<BookableSlotDay[]>([]);
+  const [choices, setChoices] = useState<BookingClass[]>([]);
+  const [bookingClass, setBookingClass] = useState("");
+  const [availabilityFailed, setAvailabilityFailed] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [refresh, setRefresh] = useState(0);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [view, setView] = useState<CalendarView>("week");
-  const [anchorDate, setAnchorDate] = useState<string>(todayIso);
-  const [selectedDay, setSelectedDay] = useState<string>(todayIso);
-  const [classFilter, setClassFilter] = useState<string>("");
+  const period = useCalendarPeriod(todayIso);
+  const classFilter = period.classId === "all" ? "" : period.classId;
   const [selectedSession, setSelectedSession] = useState<StudentLessonItem | null>(null);
   const [bookingOpen, setBookingOpen] = useState(false);
   const [selectedSlotId, setSelectedSlotId] = useState<string>("");
   const [bookingBusy, setBookingBusy] = useState(false);
   const [bookingError, setBookingError] = useState("");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const dismissToast = useCallback((id: ToastItem["id"]) => {
+    setToasts(current => current.filter(toast => toast.id !== id));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([listStudentSessions(), BOOKING_AVAILABLE ? listBookableSlots() : Promise.resolve([])])
-      .then(([sessionList, availableSlots]) => {
+    fetchAvailability().then(items => {
+      if (!cancelled) {
+        setChoices(items);
+        setAvailabilityFailed(false);
+      }
+    }).catch(() => {
+      if (!cancelled) setAvailabilityFailed(true);
+    });
+    listStudentSessions()
+      .then(sessionList => {
         if (cancelled) return;
         setSessions(sessionList);
-        setSlotDays(availableSlots);
         setStatus("ready");
       })
       .catch(() => {
@@ -65,15 +70,12 @@ export function StudentSchedulePage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refresh]);
 
   const classOptions = useMemo(() => {
     const seen = new Map<string, string>();
     for (const s of sessions) seen.set(s.classId, s.className);
-    return [
-      { value: "", label: "All classes" },
-      ...Array.from(seen.entries()).map(([value, label]) => ({ value, label })),
-    ];
+    return Array.from(seen, ([id, name]) => ({ id, name }));
   }, [sessions]);
 
   const filteredSessions = useMemo(
@@ -81,64 +83,59 @@ export function StudentSchedulePage() {
     [sessions, classFilter],
   );
 
-  const daySessions = useMemo(
-    () =>
-      filteredSessions
-        .filter((s) => s.date === selectedDay)
-        .sort((a, b) => (a.start < b.start ? -1 : 1)),
-    [filteredSessions, selectedDay],
-  );
-
-  const anchor = parseISO(anchorDate);
-  const weekStart = mondayOf(anchor);
-  const weekEnd = addDays(weekStart, 6);
-  // The grid covers 8:00-22:00 and grows to fit any earlier or later lesson this week.
-  const weekSessions = filteredSessions.filter((s) => s.date >= toISO(weekStart) && s.date <= toISO(weekEnd));
-  const startHour = Math.min(8, ...weekSessions.map((s) => Math.floor(toMinutes(s.start) / 60)));
-  const endHour = Math.max(22, ...weekSessions.map((s) => Math.ceil(toMinutes(s.end ?? s.start) / 60)));
-  const periodLabel =
-    view === "week"
-      ? `${formatDMY(weekStart)} – ${formatDMY(weekEnd)}`
-      : monthLabel(anchor, "en");
-
-  function shiftPeriod(direction: -1 | 1) {
-    if (view === "week") {
-      setAnchorDate(toISO(addDays(anchor, direction * 7)));
-    } else {
-      setAnchorDate(toISO(new Date(anchor.getFullYear(), anchor.getMonth() + direction, 1)));
-    }
+  const course = choices.find(c => c.classId === bookingClass) ?? choices[0];
+  const slot = course?.slots.find(s => s.id === selectedSlotId);
+  function closeDetails() {
+    if (bookingBusy) return;
+    setSelectedSession(null);
+    setBookingError("");
+    setConfirmCancel(false);
   }
 
-  async function handleConfirmBooking() {
-    if (!selectedSlotId || bookingBusy) return;
+  async function saveBooking() {
+    if (bookingBusy || (!selectedSession && !slot)) return;
     setBookingBusy(true);
     setBookingError("");
     try {
-      const created = await bookPrivateSlot(selectedSlotId);
-      const refreshedSlots = await listBookableSlots();
-      setSessions((current) => [...current, created]);
-      setSlotDays(refreshedSlots);
-      setAnchorDate(created.date);
-      setSelectedDay(created.date);
-      setSelectedSlotId("");
-      setBookingOpen(false);
-      setToasts((current) => [
-        ...current,
-        {
-          id: Date.now(),
-          tone: "success",
-          title: "Slot requested",
-          body: `${created.className} on ${formatDMY(parseISO(created.date))} at ${created.start}.`,
-        },
-      ]);
+      if (selectedSession) {
+        await cancelBooking(selectedSession.id);
+        closeDetails();
+      } else if (slot) {
+        const saved = await confirmBooking(course.classId, slot.id, slot.revision);
+        const existing = sessions.find(s => s.id === saved.id);
+        if (existing) openDetails(existing);
+        period.changeCalendarDate(existing?.date ?? slot.date);
+        period.changeCalendarView("week");
+        period.setAgendaDates(null);
+        period.setAgendaPage(1);
+        period.setClassId(course.classId);
+        setBookingOpen(false);
+      }
+      const title = selectedSession ? "Booking cancelled" : "Booking confirmed";
+      setToasts([{ id: title, tone: "success", title }]);
     } catch (err) {
-      setBookingError(err instanceof Error ? err.message : "Could not book that slot.");
+      setBookingError(err instanceof Error ? err.message : "Could not save the booking.");
     } finally {
+      setSelectedSlotId("");
+      setRefresh(value => value + 1);
       setBookingBusy(false);
     }
   }
 
-  const hasAvailableSlot = slotDays.some((day) => day.slots.some((slot) => !slot.disabled));
+  const deadline = selectedSession?.cancelBy;
+  const [clock, setClock] = useState(Date.now);
+  const canCancel = deadline && clock <= Date.parse(deadline);
+  useEffect(() => {
+    if (!deadline || !canCancel) return;
+    const remaining = Date.parse(deadline) - Date.now() + 1;
+    const timer = window.setTimeout(() => setClock(Date.now), Math.min(remaining, 86400000));
+    return () => window.clearTimeout(timer);
+  }, [deadline, canCancel, clock]);
+
+  function openDetails(session: StudentLessonItem | null) {
+    setClock(Date.now);
+    setSelectedSession(session);
+  }
 
   return (
     <>
@@ -146,12 +143,14 @@ export function StudentSchedulePage() {
         title="Schedule"
         description="Lessons in all your classes, including cancelled and make-up lessons."
         actions={
-          BOOKING_AVAILABLE && <Button
+          choices.length > 0 && <Button
             icon="plus"
-            disabled={!hasAvailableSlot}
+            disabled={bookingBusy}
             onClick={() => {
               setBookingError("");
               setSelectedSlotId("");
+              setBookingClass(classFilter);
+              setRefresh(value => value + 1);
               setBookingOpen(true);
             }}
           >
@@ -160,120 +159,31 @@ export function StudentSchedulePage() {
         }
       />
 
+      {availabilityFailed && (
+        <Banner title="Could not load available times">
+          <Button variant="secondary" onClick={() => setRefresh(value => value + 1)}>Retry</Button>
+        </Banner>
+      )}
+
       {status === "error" && (
         <Banner tone="danger" title="Could not load schedule">
           Refresh the page to try again.
         </Banner>
       )}
 
-      <div className="student-section" aria-busy={status === "loading"}>
-          {status === "loading" && <p className="page-header__desc" role="status">Loading schedule…</p>}
-          <div className="student-schedule-bar">
-            <div className="student-schedule-bar__nav">
-              <Button
-                variant="secondary"
-                size="sm"
-                iconOnly
-                icon="chevron-left"
-                aria-label={view === "week" ? "Previous week" : "Previous month"}
-                onClick={() => shiftPeriod(-1)}
-              />
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setAnchorDate(todayIso);
-                  setSelectedDay(todayIso);
-                }}
-              >
-                Today
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                iconOnly
-                icon="chevron-right"
-                aria-label={view === "week" ? "Next week" : "Next month"}
-                onClick={() => shiftPeriod(1)}
-              />
-              <span className="student-schedule-bar__label pw-num">{periodLabel}</span>
-            </div>
-
-            <div className="student-schedule-bar__controls">
-              <Select
-                label=""
-                aria-label="Filter by class"
-                value={classFilter}
-                onChange={(event) => setClassFilter(event.target.value)}
-                options={classOptions}
-                className="student-schedule-bar__filter"
-              />
-              <SegmentedControl
-                aria-label="Schedule view"
-                value={view}
-                onChange={(next) => setView(next as CalendarView)}
-                options={[
-                  { value: "week", label: "Week" },
-                  { value: "month", label: "Month" },
-                ]}
-              />
-            </div>
-          </div>
-
-          {status === "ready" && filteredSessions.length === 0 && (
-            <Banner title="No sessions scheduled">
-              Lessons your tutor schedules for your classes will appear here.
-            </Banner>
-          )}
-
-          {view === "week" ? (
-            <WeekGrid
-              weekStart={anchorDate}
-              today={todayIso}
-              startHour={startHour}
-              endHour={endHour}
-              sessions={filteredSessions}
-              selectedId={selectedSession?.id}
-              onSelect={(session) => {
-                const full = filteredSessions.find((s) => s.id === session.id) ?? null;
-                setSelectedSession(full);
-              }}
-            />
-          ) : (
-            <div className="student-month-layout">
-              <MonthGrid
-                year={anchor.getFullYear()}
-                month={anchor.getMonth()}
-                today={todayIso}
-                selectedDate={selectedDay}
-                sessions={filteredSessions}
-                onSelectDay={setSelectedDay}
-              />
-              <Card padding="md" className="student-day-panel">
-                <h2 className="subheading">Sessions on {formatDMY(parseISO(selectedDay))}</h2>
-                {daySessions.length === 0 ? (
-                  <p className="body-sm" style={{ color: "var(--ink-muted)" }}>
-                    No lessons scheduled for this day.
-                  </p>
-                ) : (
-                  <div className="student-day-panel__list">
-                    {daySessions.map((session) => (
-                      <SessionBlock
-                        key={session.id}
-                        student={session.className}
-                        subject={session.tutorName}
-                        time={session.end ? `${session.start} – ${session.end}` : session.start}
-                        status={session.status}
-                        selected={selectedSession?.id === session.id}
-                        onClick={() => setSelectedSession(session)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </Card>
-            </div>
-          )}
-        </div>
+      <div className="pw-radios" aria-busy={status === "loading"}>
+        {status === "loading" && <p className="page-header__desc" role="status">Loading schedule…</p>}
+        {status === "ready" && sessions.length === 0 && (
+          <Banner title="No sessions scheduled">
+            Lessons your tutor schedules for your classes will appear here.
+          </Banner>
+        )}
+        <CalendarPanel student period={period} sessions={filteredSessions} selectedId={selectedSession?.id}
+          onSelect={session => openDetails(sessions.find(item => item.id === session.id) ?? null)} />
+        <LessonAgenda student loading={status === "loading"} loadError={status === "error" ? "Unable to load schedule" : ""} period={period} lessons={sessions} classes={classOptions}
+          searchNames={lesson => [lesson.tutorName, lesson.topic ?? ""]}
+          secondary={lesson => lesson.tutorName} onSelect={openDetails} />
+      </div>
 
       {selectedSession && (
         <Dialog
@@ -282,15 +192,23 @@ export function StudentSchedulePage() {
           className="student-feedback-dialog"
           title={selectedSession.className}
           description={`${formatDMY(parseISO(selectedSession.date))} · ${selectedSession.start}${selectedSession.end ? ` – ${selectedSession.end}` : ""}`}
-          onClose={() => setSelectedSession(null)}
+          onClose={closeDetails}
           footer={
             <>
-              <Button variant="secondary" onClick={() => setSelectedSession(null)}>
+              <Button variant="secondary" onClick={closeDetails} disabled={bookingBusy}>
                 Close
               </Button>
-              <Button icon="arrow-up-right" onClick={() => navigate(`/student/classes/${selectedSession.classId}`)}>
-                Open class
-              </Button>
+              {canCancel && (
+                <Button variant="secondary" loading={bookingBusy}
+                  onClick={() => confirmCancel ? saveBooking() : setConfirmCancel(true)}>
+                  {confirmCancel ? "Confirm cancellation" : "Cancel booking"}
+                </Button>
+              )}
+              {selectedSession.classType !== "FLEXIBLE_PRIVATE" && (
+                <Button disabled={bookingBusy} icon="arrow-up-right" onClick={() => navigate(`/student/classes/${selectedSession.classId}`)}>
+                  Open class
+                </Button>
+              )}
             </>
           }
         >
@@ -335,6 +253,12 @@ export function StudentSchedulePage() {
                 </>
               )}
             </dl>
+            {deadline && <p className="body-sm">
+              {canCancel ? (confirmCancel ? "Cancel this lesson and release the slot at no charge?" :
+                "Free cancellation until " + new Date(deadline).toLocaleString("en-GB", { timeZone: "Asia/Ho_Chi_Minh" }) + " (Vietnam time).")
+                : "Cancellation closed. A no-show may be charged under your class policy."}
+            </p>}
+            {bookingError && <Banner tone="danger" title="Could not cancel booking">{bookingError}</Banner>}
             <TutorFeedback lessonId={selectedSession.id} />
           </div>
         </Dialog>
@@ -344,49 +268,36 @@ export function StudentSchedulePage() {
         open={bookingOpen}
         size="md"
         title="Book a 1-on-1 slot"
-        description="Choose an available time for Advanced CS 1-on-1. Each private slot has capacity 1."
-        onClose={() => setBookingOpen(false)}
+        description="All times are shown in Vietnam time (UTC+7)."
+        onClose={() => { if (!bookingBusy) { setBookingOpen(false); setBookingError(""); } }}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setBookingOpen(false)}>
+            <Button variant="secondary" disabled={bookingBusy} onClick={() => { setBookingOpen(false); setBookingError(""); }}>
               Cancel
             </Button>
-            <Button
-              loading={bookingBusy}
-              disabled={!selectedSlotId}
-              onClick={handleConfirmBooking}
-            >
-              Request slot
+            <Button loading={bookingBusy} disabled={!slot || availabilityFailed} onClick={saveBooking}>
+              Confirm booking
             </Button>
           </>
         }
       >
         <div className="student-detail">
-          {bookingError && (
-            <Banner tone="danger" title="Could not book slot">
-              {bookingError}
-            </Banner>
-          )}
-          <SlotPicker
-            legend="Available slots"
-            value={selectedSlotId}
-            onChange={setSelectedSlotId}
-            days={slotDays.map((day) => ({
-              label: day.label,
-              slots: day.slots.map((slot) => ({
-                id: slot.id,
-                time: `${slot.time} – ${slot.end}`,
-                disabled: slot.disabled,
-              })),
-            }))}
+          {bookingError && <Banner tone="danger" title="Could not book slot">{bookingError}</Banner>}
+          <Select label="Class" value={course?.classId ?? ""} disabled={bookingBusy}
+            options={choices.map(c => ({ value: c.classId, label: c.className + " · " + c.tutorName }))}
+            onChange={event => { setBookingClass(event.target.value); setSelectedSlotId(""); setBookingError(""); }}
           />
+          {availabilityFailed ? (
+            <Button variant="secondary" onClick={() => setRefresh(value => value + 1)}>Reload available times</Button>
+          ) : course?.slots.length ? (
+            <BookingTimes key={course.classId} slots={course.slots} value={selectedSlotId} busy={bookingBusy}
+              onChange={id => { setSelectedSlotId(id); setBookingError(""); }} />
+          ) : <p>No available slots. Check again later.</p>}
+          {slot && <BookingSummary key={slot.revision} slot={slot} />}
         </div>
       </Dialog>
 
-      <ToastRegion
-        toasts={toasts}
-        onDismiss={(id) => setToasts((current) => current.filter((t) => t.id !== id))}
-      />
+      <ToastRegion toasts={toasts} autoDismissMs={3000} onDismiss={dismissToast} />
     </>
   );
 }

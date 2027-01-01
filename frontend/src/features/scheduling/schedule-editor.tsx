@@ -44,11 +44,15 @@ export function ScheduleEditor({ mode, date, time, original, lessons, classes = 
   const request = useRef<{ key: string; id: string } | null>(null);
   const preview = buildPreview(draft, mode, lessons, original, classes);
   const conflicts = conflictsFor(preview.lessons, lessons);
+  const flexible = mode === "create" && classes.find(item => item.id === draft.classId)?.classType === "FLEXIBLE_PRIVATE";
+  const unit = flexible ? (preview.lessons.length === 1 ? "slot" : "slots") : "lesson(s)";
   const canChargeSeparately = canChargeMakeupSeparately(classes.find(item => item.id === draft.classId)?.tuitionPolicy);
   const eligibleStudents = original ? availableMakeupStudents(original, lessons) : [];
   const conflictIds = new Set(conflicts.map(({ lesson }) => lesson.id));
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) => {
-    setDraft((current) => ({ ...current, [key]: value }));
+    setDraft((current) => ({ ...current, [key]: value,
+      ...(key === "classId" && { additionalSlots: undefined }),
+    }));
     setReviewing(false);
     setSaveError("");
   };
@@ -79,7 +83,7 @@ export function ScheduleEditor({ mode, date, time, original, lessons, classes = 
       <Button variant="secondary" disabled={saving || checking} onClick={reviewing ? () => setReviewing(false) : onClose}>{reviewing ? "Back to edit" : "Discard"}</Button>
       {reviewing
         ? <Button loading={saving} disabled={busy || saving || Boolean(preview.error) || conflicts.length > 0 || !preview.lessons.length}
-            onClick={confirm}>Confirm {preview.lessons.length} lesson(s)</Button>
+            onClick={confirm}>Confirm {preview.lessons.length} {unit}</Button>
         : <Button loading={checking} disabled={busy || checking} onClick={review}>Preview & check conflicts</Button>}
     </>}>
     {saveError && <Banner tone="danger" title="Unable to save schedule">{saveError}</Banner>}
@@ -130,7 +134,7 @@ export function ScheduleEditor({ mode, date, time, original, lessons, classes = 
           <div className="pw-table__session"><Icon name="repeat" size={16} /><p className="page-header__desc">One student per make-up lesson. Original attendance stays unchanged.</p></div>
         </Card>
       </>}
-      <ScheduleFields mode={mode} draft={draft} update={update}
+      <ScheduleFields individual={flexible ? next => { setDraft(next); setSaveError(""); } : undefined} mode={mode} draft={draft} update={update}
         min={mode === "makeup" && original ? toISO(addDays(parseISO(original.date), 1)) : undefined} />
       {mode === "makeup" && <>
         <RadioGroup legend="Make-up fee" value={draft.fee} onChange={(value) => { if (value === "included" || canChargeSeparately) update("fee", value as Draft["fee"]); }} options={[
@@ -145,7 +149,7 @@ export function ScheduleEditor({ mode, date, time, original, lessons, classes = 
     </> : <>
       {preview.error ? <Banner tone="danger" title="Check lesson details">{preview.error}</Banner> : <>
         <Banner tone={conflicts.length ? "warning" : "success"} title={conflicts.length ? "Schedule conflicts found" : "No schedule conflicts"}>
-          {conflicts.length ? "Choose another date or time before confirming. No changes have been applied." : `${preview.lessons.length} lesson(s) ready to confirm.`}
+          {conflicts.length ? "Choose another date or time before confirming. No changes have been applied." : `${preview.lessons.length} ${unit} ready to confirm.`}
         </Banner>
         {conflicts.map(({ lesson, other }) => <Banner tone="warning" key={`${lesson.id}-${other.id}`}>
           {formatDMY(parseISO(lesson.date))} {lesson.start}–{lesson.end} overlaps {other.student}, {other.start}–{other.end}.

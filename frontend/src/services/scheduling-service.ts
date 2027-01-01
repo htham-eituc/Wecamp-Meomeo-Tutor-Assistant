@@ -1,3 +1,4 @@
+import { slotPayload } from "../features/scheduling/schedule-model";
 import { apiRequest } from "./api";
 import { authClient } from "../lib/supabase";
 import type { ClassType } from "./class-service";
@@ -87,8 +88,8 @@ export async function fetchCalendar(from: string, to: string, classOptions: Sche
 }
 export function schedulePayload(draft: Draft) {
   return {
-    date: draft.date, start: draft.start, end: draft.end,
-    ...(draft.repeat ? { weekdays: draft.weekdays.map(day => day + 1), ...(draft.ending === "date" ? { until: draft.until } : { count: draft.count }) } : {}),
+    ...slotPayload(draft),
+    ...(draft.additionalSlots?.length ? { additionalSlots: draft.additionalSlots.map(slotPayload) } : {}),
   };
 }
 export async function previewCalendarSchedule(draft: Draft) {

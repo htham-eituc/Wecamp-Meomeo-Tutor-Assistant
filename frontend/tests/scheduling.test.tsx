@@ -439,3 +439,50 @@ it("distinguishes lesson statuses in the agenda and month grid", () => {
     expect(container.querySelector(".pw-mchip--" + status + " svg")).toBeTruthy();
   }
 });
+
+it("previews independent private times in date order and identifies overlapping rows", () => {
+  const classes = [{ id: "flex", classType: "FLEXIBLE_PRIVATE" as const, name: "Piano", students: [] }];
+  const draft = { ...initialDraft("2030-01-08", undefined, classes), additionalSlots: [
+    { ...initialDraft("2030-01-03"), start: "08:00", end: "08:45" },
+    { ...initialDraft("2030-01-08"), start: "17:30", end: "19:00" },
+  ] };
+  const preview = buildPreview(draft, "create", [], undefined, classes);
+  expect(preview.lessons.map(row => [row.date, row.start, row.end])).toEqual([
+    ["2030-01-03", "08:00", "08:45"],
+    ["2030-01-08", "16:00", "17:30"],
+    ["2030-01-08", "17:30", "19:00"],
+  ]);
+  draft.additionalSlots[1].start = "17:15";
+  expect(buildPreview(draft, "create", [], undefined, classes).error).toMatch(/Slots 1 and 3 overlap/);
+});
+
+it("checks later occurrences of each weekly slot against individual dates", () => {
+  const classes = [{ id: "flex", classType: "FLEXIBLE_PRIVATE" as const, name: "Piano", students: [] }];
+  const draft = { ...initialDraft("2030-01-15", undefined, classes), additionalSlots: [
+    { ...initialDraft("2030-01-08"), repeat: true, count: 3 },
+    { ...initialDraft("2030-01-09"), repeat: true, ending: "date", until: "2030-01-16" },
+  ] };
+  expect(buildPreview(draft, "create", [], undefined, classes).error).toMatch(/Slots 1 and 2 overlap on 2030-01-15/);
+  draft.date = "2030-01-17";
+  expect(buildPreview(draft, "create", [], undefined, classes).lessons.map(row => row.date))
+    .toEqual(["2030-01-08", "2030-01-09", "2030-01-15", "2030-01-16", "2030-01-17", "2030-01-22"]);
+});
+
+it("hides open private slots from the tutor grid and agenda while showing confirmed bookings", async () => {
+  const fixed = calendarStore.lessons[0];
+  const privateTime = calendarStore.lessons.find(lesson => lesson.classId === "english")!;
+  const open = { ...privateTime, classType: "FLEXIBLE_PRIVATE" as const, availability: true,
+    subject: "Available slot", status: "pending" as const };
+  calendarStore.lessons = [fixed, open];
+  await renderCalendar();
+  const grid = screen.getByRole("group", { name: "Week schedule" });
+  const agenda = screen.getByRole("table", { name: "Lesson agenda" });
+  expect(within(grid).queryByRole("button", { name: /English 7/ })).toBeNull();
+  expect(within(agenda).queryByText("English 7")).toBeNull();
+
+  calendarStore.lessons = [fixed, { ...privateTime, classType: "FLEXIBLE_PRIVATE", bookedSlot: true }];
+  cleanup();
+  await renderCalendar();
+  expect(within(screen.getByRole("group", { name: "Week schedule" })).getByRole("button", { name: /English 7/ })).toBeTruthy();
+  expect(within(screen.getByRole("table", { name: "Lesson agenda" })).getByText("English 7")).toBeTruthy();
+});

@@ -177,7 +177,7 @@ export function WeekGrid({
                     const top = ((item.start - startHour * 60) * hourHeight) / 60;
                     const height = Math.max((duration * hourHeight) / 60 - 3, 28);
                     const session = item.data;
-                    const endLabel = session.end ?? "";
+                    const time = session.end ? `${session.start} – ${session.end}` : session.start;
                     return (
                       <div
                         key={session.id}
@@ -196,7 +196,8 @@ export function WeekGrid({
                           note={session.note}
                           hasAbsences={session.hasAbsences}
                           student={session.student}
-                          time={item.lanes > 1 || !endLabel ? session.start : `${session.start} – ${endLabel}`}
+                          time={time}
+                          title={`${time} · ${session.student}${session.subject ? " · " + session.subject : ""}`}
                           subject={duration >= 90 && item.lanes === 1 && !session.note ? session.subject : undefined}
                           selected={selectedId === session.id}
                           onClick={() => onSelect?.(session)}

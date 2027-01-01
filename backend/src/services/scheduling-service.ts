@@ -82,7 +82,7 @@ async function recipients(tx: Tx, enrollmentIds: string[]) {
   const access = await tx.studentAccess.findMany({ where: { student: { enrollments: { some: { cancelledAt: null, participationEndsAt: null, id: { in: enrollmentIds } } } } }, select: { userId: true } });
   return [...new Set(access.map(a => a.userId))];
 }
-async function scheduleSources(db: Tx, tutorId: string, availability: { id: string }[], seriesIds: string[] = []) {
+export async function scheduleSources(db: Tx, tutorId: string, availability: { id: string }[], seriesIds: string[] = []) {
   // Creation events keep multi-weekday series and tutor-owned availability
   // associated with their class without altering the existing database schema.
   const series = new Map<string, string>();
@@ -156,6 +156,62 @@ async function moveOpenSlot(tx: Tx, tutorId: string, classId: string, id: string
   return { result: { items: [updated], kind: 'availability' }, enrollmentIds: [], history: { before: [slot] } };
 }
 
+async function selected(tx: Tx, tutorId: string, lessonId: string, scope: unknown) {
+  uuid(lessonId);
+  if (scope !== undefined && scope !== 'one' && scope !== 'future') invalid('Scope must be one or future.');
+  const lesson = await tx.lessonSession.findFirst({ where: { id: lessonId, tutorId }, include: { class: true, participants: true } });
+  if (!lesson) throw new SchedulingError(404, 'NOT_FOUND', 'Lesson not found.');
+  writable(lesson.class.status);
+  if (lesson.status !== 'SCHEDULED' || lesson.startsAt <= new Date()) throw new SchedulingError(409, 'INVALID_STATE', 'Only upcoming scheduled lessons can be changed.');
+  let seriesIds = lesson.recurringScheduleId ? [lesson.recurringScheduleId] : [];
+  if (scope === 'future' && lesson.recurringScheduleId) {
+    const source = await tx.notificationOutbox.findFirst({ where: { eventType: 'LESSONS_CREATED', dedupeKey: { startsWith: 'schedule:' + tutorId + ':' }, payload: { path: ['result', 'items'], array_contains: [{ id: lesson.id }] } } });
+    if (source) {
+      const payload = source.payload as { result: { items: { recurringScheduleId?: string }[] } };
+      seriesIds = [...new Set(payload.result.items.flatMap(item => item.recurringScheduleId ? [item.recurringScheduleId] : []))];
+    }
+  }
+  const lessons = scope === 'future' && lesson.recurringScheduleId
+    ? await tx.lessonSession.findMany({ where: { tutorId, recurringScheduleId: { in: seriesIds }, startsAt: { gte: lesson.startsAt }, status: 'SCHEDULED' }, include: { participants: true } }) : [lesson];
+  if (lessons.some(l => l.participants.some(p => p.attendanceStatus !== 'PENDING'))) throw new SchedulingError(409, 'INVALID_STATE', 'Recorded attendance must be corrected before changing the lesson.');
+  return { lesson, lessons };
+}
+export async function cancelSelected(tx: Tx, tutorId: string,
+  { lesson, lessons }: Awaited<ReturnType<typeof selected>>, reason: string) {
+  const { availabilitySlotId, classId, startsAt, endsAt } = lesson;
+  if (!availabilitySlotId && lesson.participants.some(p => p.makeUpForParticipantId) &&
+      await tx.lessonParticipant.findFirst({ where: { lessonSessionId: lesson.id, OR: [
+        { billItems: { some: {} } }, { ledgerEntries: { some: {} } },
+        { attendanceAuditEvents: { some: {} } }, { makeUps: { some: {} } },
+      ] }, select: { id: true } }))
+    throw new SchedulingError(409, "INVALID_STATE", "Review the linked attendance and financial history before cancelling this make-up.");
+  if (availabilitySlotId) {
+    // Keep the unique source link on the cancelled lesson. Never reopen
+    // that row, even on a replay after the new time has been booked.
+    const slots = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM tutor_availability_slots WHERE id = ${availabilitySlotId}::uuid
+        AND tutor_id = ${tutorId}::uuid AND NOT is_open
+        AND starts_at = ${startsAt} AND ends_at = ${endsAt} FOR UPDATE`;
+    if (slots.length !== 1 || lesson.class.classType !== "FLEXIBLE_PRIVATE" || lessons.length !== 1)
+      throw new SchedulingError(409, "SCHEDULE_CONFLICT", "The reserved slot changed. Refresh the calendar before cancelling.");
+    const protectedRow = await tx.lessonParticipant.findFirst({
+      where: { lessonSessionId: lesson.id, OR: [
+        { makeUpForParticipantId: { not: null } }, { makeUps: { some: {} } },
+        { billItems: { some: {} } }, { ledgerEntries: { some: {} } },
+        { attendanceAuditEvents: { some: {} } },
+      ] }, select: { id: true },
+    });
+    if (protectedRow) throw new SchedulingError(409, "INVALID_STATE", "This booking has attendance, financial or make-up history. Review it before cancelling.");
+    await noConflicts(tx, tutorId, [lesson], [lesson.id]);
+  }
+  await cancelUpcoming(tx, lessons.map(l => l.id), reason);
+  const replacement = availabilitySlotId ? await tx.tutorAvailabilitySlot.create({
+    data: { tutorId, startsAt, endsAt }, select: { id: true },
+  }) : null;
+  return { result: { ids: lessons.map(l => l.id), status: 'CANCELLED',
+    ...(replacement && { replacement: { id: replacement.id, classId } }) }, enrollmentIds: lessons.flatMap(l => l.participants.map(p => p.enrollmentId)), history: lessons, body: scheduleNotice(lesson.class.name, 'Lessons cancelled', lessons) };
+}
+
 export function createSchedulingService(db = prisma) {
   async function deliver(id: string) {
     try {
@@ -196,29 +252,9 @@ export function createSchedulingService(db = prisma) {
       }
     }
   }
-  async function selected(tx: Tx, tutorId: string, lessonId: string, scope: unknown) {
-    uuid(lessonId);
-    if (scope !== undefined && scope !== 'one' && scope !== 'future') invalid('Scope must be one or future.');
-    const lesson = await tx.lessonSession.findFirst({ where: { id: lessonId, tutorId }, include: { class: true, participants: true } });
-    if (!lesson) throw new SchedulingError(404, 'NOT_FOUND', 'Lesson not found.');
-    writable(lesson.class.status);
-    if (lesson.status !== 'SCHEDULED' || lesson.startsAt <= new Date()) throw new SchedulingError(409, 'INVALID_STATE', 'Only upcoming scheduled lessons can be changed.');
-    let seriesIds = lesson.recurringScheduleId ? [lesson.recurringScheduleId] : [];
-    if (scope === 'future' && lesson.recurringScheduleId) {
-      const source = await tx.notificationOutbox.findFirst({ where: { eventType: 'LESSONS_CREATED', dedupeKey: { startsWith: 'schedule:' + tutorId + ':' }, payload: { path: ['result', 'items'], array_contains: [{ id: lesson.id }] } } });
-      if (source) {
-        const payload = source.payload as { result: { items: { recurringScheduleId?: string }[] } };
-        seriesIds = [...new Set(payload.result.items.flatMap(item => item.recurringScheduleId ? [item.recurringScheduleId] : []))];
-      }
-    }
-    const lessons = scope === 'future' && lesson.recurringScheduleId
-      ? await tx.lessonSession.findMany({ where: { tutorId, recurringScheduleId: { in: seriesIds }, startsAt: { gte: lesson.startsAt }, status: 'SCHEDULED' }, include: { participants: true } }) : [lesson];
-    if (lessons.some(l => l.participants.some(p => p.attendanceStatus !== 'PENDING'))) throw new SchedulingError(409, 'INVALID_STATE', 'Recorded attendance must be corrected before changing the lesson.');
-    return { lesson, lessons };
-  }
   async function createInTransaction(tx: Tx, tutorId: string, classId: string, input: ScheduleInput) {
     const cls = await owned(tx, tutorId, classId);
-    const intervals = buildSchedule(input); intervals.forEach(future);
+    const intervals = buildSchedule(input, cls.classType === 'FLEXIBLE_PRIVATE'); intervals.forEach(future);
     if (cls.classType === 'FLEXIBLE_PRIVATE') {
       await noConflicts(tx, tutorId, intervals);
       const items = await tx.tutorAvailabilitySlot.createManyAndReturn({ data: intervals.map(interval => ({ tutorId, startsAt: interval.startsAt, endsAt: interval.endsAt })) });
@@ -326,7 +362,7 @@ export function createSchedulingService(db = prisma) {
   }
   return {
     async saveClassSchedule(tutorId: string, change: ClassSchedule, details: unknown, save: (tx: Tx) => Promise<{ id: string }>) {
-      if (change.lessonId && (change.weekdays !== undefined || !change.originalStart || !change.originalEnd)) {
+      if (change.lessonId && (change.additionalSlots !== undefined || change.weekdays !== undefined || !change.originalStart || !change.originalEnd)) {
         invalid('Choose an existing lesson and its original time.');
       }
       const action = change.lessonId ? 'LESSONS_RESCHEDULED' : 'LESSONS_CREATED';
@@ -379,7 +415,7 @@ export function createSchedulingService(db = prisma) {
     },
     async preview(tutorId: string, classId: string, input: ScheduleInput) {
       const cls = await owned(db, tutorId, classId);
-      const items = buildSchedule(input); items.forEach(future);
+      const items = buildSchedule(input, cls.classType === 'FLEXIBLE_PRIVATE'); items.forEach(future);
       if (cls.classType !== 'FLEXIBLE_PRIVATE') {
         const count = await db.lessonSession.count({ where: { classId, rosterMode: 'CLASS_ROSTER' } });
         if (cls.classType === 'WORKSHOP' && (items.length !== 1 || count)) invalid('Workshop must have exactly one event.');
@@ -422,38 +458,7 @@ export function createSchedulingService(db = prisma) {
       if (typeof input.reason !== 'string' || !input.reason.trim() || input.reason.length > 2000) invalid('Cancellation reason is required (max 2000 characters).');
       return mutate(tutorId, input.requestId, 'LESSONS_CANCELLED', { lessonId, ...input }, async tx => {
         const { lesson, lessons } = await selected(tx, tutorId, lessonId, input.scope);
-        const { availabilitySlotId, classId, startsAt, endsAt } = lesson;
-        if (!availabilitySlotId && lesson.participants.some(p => p.makeUpForParticipantId) &&
-            await tx.lessonParticipant.findFirst({ where: { lessonSessionId: lesson.id, OR: [
-              { billItems: { some: {} } }, { ledgerEntries: { some: {} } },
-              { attendanceAuditEvents: { some: {} } }, { makeUps: { some: {} } },
-            ] }, select: { id: true } }))
-          throw new SchedulingError(409, "INVALID_STATE", "Review the linked attendance and financial history before cancelling this make-up.");
-        if (availabilitySlotId) {
-          // Keep the unique source link on the cancelled lesson. Never reopen
-          // that row, even on a replay after the new time has been booked.
-          const slots = await tx.$queryRaw<{ id: string }[]>`
-            SELECT id FROM tutor_availability_slots WHERE id = ${availabilitySlotId}::uuid
-              AND tutor_id = ${tutorId}::uuid AND NOT is_open
-              AND starts_at = ${startsAt} AND ends_at = ${endsAt} FOR UPDATE`;
-          if (slots.length !== 1 || lesson.class.classType !== "FLEXIBLE_PRIVATE" || lessons.length !== 1)
-            throw new SchedulingError(409, "SCHEDULE_CONFLICT", "The reserved slot changed. Refresh the calendar before cancelling.");
-          const protectedRow = await tx.lessonParticipant.findFirst({
-            where: { lessonSessionId: lesson.id, OR: [
-              { makeUpForParticipantId: { not: null } }, { makeUps: { some: {} } },
-              { billItems: { some: {} } }, { ledgerEntries: { some: {} } },
-              { attendanceAuditEvents: { some: {} } },
-            ] }, select: { id: true },
-          });
-          if (protectedRow) throw new SchedulingError(409, "INVALID_STATE", "This booking has attendance, financial or make-up history. Review it before cancelling.");
-          await noConflicts(tx, tutorId, [lesson], [lesson.id]);
-        }
-        await cancelUpcoming(tx, lessons.map(l => l.id), input.reason!.trim());
-        const replacement = availabilitySlotId ? await tx.tutorAvailabilitySlot.create({
-          data: { tutorId, startsAt, endsAt }, select: { id: true },
-        }) : null;
-        return { result: { ids: lessons.map(l => l.id), status: 'CANCELLED',
-          ...(replacement && { replacement: { id: replacement.id, classId } }) }, enrollmentIds: lessons.flatMap(l => l.participants.map(p => p.enrollmentId)), history: lessons, body: scheduleNotice(lesson.class.name, 'Lessons cancelled', lessons) };
+        return cancelSelected(tx, tutorId, { lesson, lessons }, input.reason!.trim());
       });
     },
     async makeup(tutorId: string, lessonId: string, input: Makeup) {

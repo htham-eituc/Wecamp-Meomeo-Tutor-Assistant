@@ -30,14 +30,25 @@ export type ClassItem = {
   updatedAt: string;
 };
 
+export function enrollmentLabel({ classType, enrollmentCount, capacity }: Pick<ClassItem, "classType" | "enrollmentCount" | "capacity">) {
+  if (classType === "FLEXIBLE_PRIVATE") {
+    return enrollmentCount + (enrollmentCount === 1 ? " student enrolled" : " students enrolled");
+  }
+  return enrollmentCount + " / " + (capacity ?? (classType === "FIXED_PRIVATE" ? 1 : "∞"));
+}
+
 export type UpcomingLesson = {
   id: string; startsAt: string; endsAt: string; recurringScheduleId: string | null;
   availability?: boolean;
 };
 
-export type ClassSchedule = {
-  date: string; start: string; end: string; requestId: string;
+export type SlotTime = {
+  date: string; start: string; end: string;
   weekdays?: number[]; count?: number; until?: string;
+};
+export type ClassSchedule = SlotTime & {
+  additionalSlots?: SlotTime[];
+  requestId: string;
   lessonId?: string; originalStart?: string; originalEnd?: string; scope?: string;
   availability?: boolean;
 };

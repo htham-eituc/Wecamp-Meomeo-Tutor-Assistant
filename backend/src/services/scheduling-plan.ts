@@ -1,10 +1,11 @@
 export class SchedulingError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
 }
-export interface ScheduleInput {
+export interface SlotInput {
   date: string; start: string; end: string;
   weekdays?: number[]; count?: number; until?: string;
 }
+export interface ScheduleInput extends SlotInput { additionalSlots?: SlotInput[] }
 export interface Interval { startsAt: Date; endsAt: Date }
 export function overlaps(a: Interval, b: Interval) {
   return a.startsAt < b.endsAt && b.startsAt < a.endsAt;
@@ -30,7 +31,22 @@ export function parseInterval(input: { startsAt: string; endsAt: string }): Inte
   return { startsAt, endsAt };
 }
 export function localDay(date: Date) { return new Date(+date + 7 * 3600000).toISOString().slice(0, 10); }
-export function buildSchedule(input: ScheduleInput) {
+export function buildSchedule(input: ScheduleInput, flexible = false) {
+  if (input?.additionalSlots === undefined) return expand(input);
+  if (!flexible) invalid('Multiple slots require a Flexible Private class.');
+  if (!Array.isArray(input.additionalSlots) || input.additionalSlots.length > 103)
+    invalid('Choose at most 104 slots per schedule.');
+  const intervals = expand(input);
+  for (const slot of input.additionalSlots) {
+    if (!slot || typeof slot !== 'object' || 'additionalSlots' in slot)
+      invalid('Each slot requires its own date, time and optional weekly settings.');
+    intervals.push(...expand(slot));
+    if (intervals.length > 104) invalid('Choose at most 104 slots including repetitions.');
+  }
+  return intervals.sort((a, b) => +a.startsAt - +b.startsAt);
+}
+
+function expand(input: SlotInput) {
   if (!input || typeof input !== 'object') invalid('Schedule is required.');
   const first = parseDate(input.date);
   for (const time of [input.start, input.end]) if (typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) invalid('Use HH:mm times.');
