@@ -84,7 +84,7 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
         ...prev,
         classType: ct,
         tuitionPolicy: policies[0],
-        capacity: isPrivate ? "1" : wasPrivate ? "" : prev.capacity,
+        capacity: ct === "FIXED_PRIVATE" ? "1" : isPrivate || wasPrivate ? "" : prev.capacity,
       };
     });
   }

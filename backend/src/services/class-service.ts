@@ -98,7 +98,8 @@ function validateCreateInput(input: CreateClassInput): void {
 }
 
 export function resolveCapacity(classType: ClassType, capacity: number | null | undefined): number | null {
-  if (classType === ClassType.FIXED_PRIVATE || classType === ClassType.FLEXIBLE_PRIVATE) return 1;
+  if (classType === ClassType.FIXED_PRIVATE) return 1;
+  if (classType === ClassType.FLEXIBLE_PRIVATE) return null;
   return capacity ?? null;
 }
 
@@ -184,7 +185,11 @@ export async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: st
   }
 
   if (input.capacity !== undefined) {
-    if (existing.classType === ClassType.FIXED_PRIVATE || existing.classType === ClassType.FLEXIBLE_PRIVATE) {
+    if (existing.classType === ClassType.FLEXIBLE_PRIVATE) {
+      if (input.capacity !== null && input.capacity !== 1) {
+        fields.capacity = "Flexible Private has no class-wide capacity.";
+      }
+    } else if (existing.classType === ClassType.FIXED_PRIVATE) {
       if (input.capacity !== 1) {
         fields.capacity = "Private class capacity is always 1.";
       } else if (existing.capacity !== 1) {
