@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import * as enrollmentService from "../src/features/students/enrollment-service";
@@ -60,7 +60,10 @@ it("shows the student's message on the Students page until a new invite settles 
 
   await user.click(screen.getByRole("button", { name: "Review Minh Anh's request" }));
   expect(await screen.findByText("The student asked for a correction")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Create a new link" }));
+  // The tutor can fix the student first, and comes back to the invitation either way.
+  await user.click(screen.getByRole("button", { name: "Edit student" }));
+  await user.click(within(await screen.findByRole("dialog", { name: "Edit student" })).getByRole("button", { name: "Cancel" }));
+  await user.click(await screen.findByRole("button", { name: "Create a new link" }));
   expect(await screen.findByRole("button", { name: "Copy link" })).toBeTruthy();
 
   await user.keyboard("{Escape}");

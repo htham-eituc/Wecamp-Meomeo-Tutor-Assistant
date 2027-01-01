@@ -196,7 +196,7 @@ describe("ClassesPage cover image", () => {
     });
   });
 
-  it("displays capacity 1 for private classes even when stored capacity is null", async () => {
+  it("counts seats only for classes that have a limit", async () => {
     vi.mocked(classService.fetchClasses).mockResolvedValue([
       {
         ...BASE_CLASS,
@@ -205,14 +205,16 @@ describe("ClassesPage cover image", () => {
         classType: "FLEXIBLE_PRIVATE",
         tuitionPolicy: "HOURLY",
         capacity: null,
-        enrollmentCount: 0,
+        enrollmentCount: 2,
       },
+      { ...BASE_CLASS, id: "cls-group", name: "Group", classType: "FIXED_GROUP", capacity: 5, enrollmentCount: 1 },
     ]);
 
     renderClassesPage();
     expect(await screen.findByText("Advanced CS")).toBeTruthy();
-    expect(screen.getByText("0 / 1 students")).toBeTruthy();
-    expect(screen.getByText("/ hour")).toBeTruthy();
+    expect(screen.getByText("2 students")).toBeTruthy();
+    expect(screen.getByText("1 / 5 seats taken")).toBeTruthy();
+    expect(screen.getAllByText("/ hour").length).toBeGreaterThan(0);
     expect(document.querySelector(".class-card__cover .class-card__status")).toBeTruthy();
     expect(document.querySelector(".class-card__body .class-card__subject-tag")).toBeTruthy();
   });

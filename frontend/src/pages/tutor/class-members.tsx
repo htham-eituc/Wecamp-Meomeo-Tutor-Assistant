@@ -27,7 +27,9 @@ const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 type StudentAction = "profile" | "invite" | "add" | "edit" | "end";
 type StudentDialog =
-  | { kind: "profile" | "edit-student" | "manage" | "add"; student: Student }
+  | { kind: "profile" | "manage" | "add"; student: Student }
+  // classNames is set when the editor was opened from an invitation, to return there afterwards.
+  | { kind: "edit-student"; student: Student; classNames?: string[] }
   | { kind: "invite"; student: Student; classNames: string[] }
   | { kind: "edit" | "end"; student: Student; enrollment: Enrollment };
 
@@ -125,18 +127,22 @@ export function TutorClassMembersPage() {
     void loadDirectory();
   }
 
-  async function editStudent(student: Student) {
+  async function editStudent(student: Student, classNames?: string[]) {
     if (busy) return;
     setBusy(true);
     setActionError("");
     try {
       setStudentDirectory(await listStudents());
-      setDialog({ kind: "edit-student", student });
+      setDialog({ kind: "edit-student", student, classNames });
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : "Could not load the student editor.");
     } finally {
       setBusy(false);
     }
+  }
+
+  function afterEditing(student: Student, classNames?: string[]) {
+    setDialog(classNames ? { kind: "invite", student, classNames } : { kind: "profile", student });
   }
 
   const visible = fuzzySearch(data?.items.filter(row => !status || row.status === status) ?? [], query, row => [row.student.fullName]);
@@ -171,9 +177,9 @@ export function TutorClassMembersPage() {
     </>
   );
 
-  const attendanceCount = cls.capacity == null
-    ? String(data.class.activeStudentCount)
-    : `${data.class.activeStudentCount} / ${cls.capacity}`;
+  const activeCount = data.class.activeStudentCount;
+  const upcomingCount = new Set(data.items.filter(row => row.status === "upcoming").map(row => row.student.id)).size;
+  const seats = cls.capacity == null ? "" : `, ${cls.capacity} ${cls.capacity === 1 ? "seat" : "seats"}`;
   const classLabel = cls.status[0] + cls.status.slice(1).toLowerCase();
 
   function closeInvite() {
@@ -201,9 +207,11 @@ export function TutorClassMembersPage() {
                 {cls.status !== "ARCHIVED" && <Button variant="secondary" size="sm"
                   onClick={() => setEditClassOpen(true)}>Edit class</Button>}
               </div>
-              <dl className="class-detail__facts">
+              <dl className="class-detail__facts class-detail__facts--counts">
                 {cls.subject && <div><dt>Subject</dt><dd>{cls.subject}</dd></div>}
-                <div><dt>Active students</dt><dd>{attendanceCount}</dd></div>
+                <div className="class-detail__count"><dt>Active students</dt><dd>{activeCount}</dd></div>
+                <div className="class-detail__count"><dt>Upcoming students</dt><dd>{upcomingCount}</dd></div>
+                <div className="class-detail__count"><dt>Seats</dt><dd>{cls.capacity ?? "No limit"}</dd></div>
                 {cls.description && <div><dt>Description</dt><dd className="class-detail__text">{cls.description}</dd></div>}
               </dl>
             </Card>
@@ -238,7 +246,7 @@ export function TutorClassMembersPage() {
         ) : (
           <section id="tutor-class-panel-students" role="tabpanel" aria-labelledby="tutor-class-tab-students" className="student-section">
             <div className="class-detail__heading">
-              <div><h2>Students</h2><p>{attendanceCount} active</p></div>
+              <div><h2>Students</h2><p>{`${activeCount} active, ${upcomingCount} upcoming${seats}`}</p></div>
               {cls.status === "PUBLISHED" && <Button icon="plus" disabled={busy} onClick={openPicker}>Enroll student</Button>}
             </div>
             {data.items.length === 0 ? <EmptyState title="No enrollments yet" body="Students will appear here after they enroll in this class." /> : (
@@ -283,16 +291,17 @@ export function TutorClassMembersPage() {
         onClose={() => { if (!busy) { setDialog(null); setActionError(""); } }}
         onEdit={() => void editStudent(dialog.student)} onManageClasses={() => setDialog({ kind: "manage", student: dialog.student })} />}
       {dialog?.kind === "edit-student" && <StudentFormDialog student={dialog.student} existing={studentDirectory ?? []}
-        onClose={() => setDialog({ kind: "profile", student: dialog.student })}
+        onClose={() => afterEditing(dialog.student, dialog.classNames)}
         onSave={async input => {
           const student = await updateStudent(dialog.student.id, input);
-          setDialog({ kind: "profile", student });
+          afterEditing(student, dialog.classNames);
           reload();
         }} />}
       {dialog?.kind === "manage" && <EnrollmentsDialog student={dialog.student} onSaved={reload}
         onClose={() => { setDialog({ kind: "profile", student: dialog.student }); reload(); }} />}
       {dialog?.kind === "invite" && <InviteDialog student={dialog.student} classNames={dialog.classNames}
-        copyOnly onBack={closeInvite} onClose={closeInvite} />}
+        copyOnly onBack={closeInvite} onClose={closeInvite}
+        onEdit={() => { setDialog(null); void editStudent(dialog.student, dialog.classNames); }} />}
       {dialog?.kind === "add" && <EnrollmentsDialog student={dialog.student}
         initialAction={{ kind: "add", classId, className: cls.name }} onSaved={reload} onClose={() => setDialog(null)} />}
       {(dialog?.kind === "edit" || dialog?.kind === "end") && <EnrollmentsDialog student={dialog.student}

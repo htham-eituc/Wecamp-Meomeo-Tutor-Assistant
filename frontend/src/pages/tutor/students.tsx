@@ -66,6 +66,8 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
   const [enrolling, setEnrolling] = useState<Student | null>(null);
   const [profile, setProfile] = useState<Student | null>(null);
   const [invite, setInvite] = useState<{ student: Student; classNames: string[] } | null>(null);
+  // Set while fixing a student from the invitation, so the tutor returns to it afterwards.
+  const [reviewing, setReviewing] = useState<string[] | null>(null);
   const [loadingInvite, setLoadingInvite] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState("");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -87,7 +89,7 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
           const student = data.find(s => s.id === initialStudentId);
           if (!student) setActionError("This student record is no longer available.");
           else if (new URLSearchParams(window.location.search).has("classId")) setEnrolling(student);
-          else setEditing(student);
+          else setProfile(student);
         }
         setStatus("ready");
       })
@@ -126,12 +128,20 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
     } else if (editing) {
       const updated = await updateStudent(editing.id, input);
       setStudents((current) => current.map((s) => (s.id === updated.id ? updated : s)));
+      if (reviewing) setInvite({ student: updated, classNames: reviewing });
     }
     setToasts((current) => [
       ...current,
       { id: Date.now(), tone: "success", title: editing === "new" ? "Student added" : "Changes saved" },
     ]);
     setEditing(null);
+    setReviewing(null);
+  }
+
+  function closeEditor() {
+    if (reviewing && editing && editing !== "new") setInvite({ student: editing, classNames: reviewing });
+    setEditing(null);
+    setReviewing(null);
   }
 
   const [protectedLesson, setProtectedLesson] = useState<BlockingLesson>();
@@ -354,6 +364,7 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
         onManageClasses={() => { setProfile(null); setEnrolling(profile); }} />}
 
       {invite && <InviteDialog student={invite.student} classNames={invite.classNames} copyOnly
+        onEdit={() => { setReviewing(invite.classNames); setEditing(invite.student); setInvite(null); }}
         onClose={() => { setInvite(null); listStudents().then(setStudents).catch(() => undefined); }} />}
 
       {editing && (
@@ -361,7 +372,7 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
           student={editing === "new" ? null : editing}
           existing={students}
           onSave={handleSave}
-          onClose={() => setEditing(null)}
+          onClose={closeEditor}
         />
       )}
 

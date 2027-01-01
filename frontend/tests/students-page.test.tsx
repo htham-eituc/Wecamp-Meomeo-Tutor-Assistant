@@ -221,10 +221,17 @@ describe("StudentsPage list", () => {
     expect(invitationService.createInvitation).toHaveBeenCalledWith(an.id, an.email);
     expect(await within(invite).findByRole("button", { name: "Copy link" })).toBeTruthy();
     await user.keyboard("{Escape}");
-    await screen.findByRole("button", { name: "Resend invite for Minh An" });
+    await screen.findByRole("button", { name: "Create new link for Minh An" });
     await user.selectOptions(screen.getByLabelText("Account access"), "pending");
     expect(screen.queryByRole("button", { name: "Lan" })).toBeNull();
     expect(within(screen.getByRole("table", { name: "Students" })).getByText("Invite pending")).toBeTruthy();
+  });
+
+  it("opens the read-only details for a student chosen in global search", async () => {
+    vi.mocked(studentService.listStudents).mockResolvedValue([student("1", "Minh An")]);
+    render(<StudentsPage initialStudentId="1" />);
+    expect(await screen.findByRole("dialog", { name: "Student details" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Edit student" })).toBeNull();
   });
 
   it("sorts by given name", async () => {

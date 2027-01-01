@@ -45,7 +45,7 @@ it("generates a code, shows it on the overview, and asks before replacing it", a
   await user.click(await screen.findByRole("button", { name: "Class code" }));
   await user.click(screen.getByRole("button", { name: "Generate code" }));
   await waitFor(() => expect(screen.getByRole("status", { name: "Class code" }).textContent).toBe("K7MPX2QA"));
-  expect(screen.getByText("2 / 8")).toBeTruthy();
+  expect(screen.getByText("Active students").nextElementSibling?.textContent).toBe("2");
 
   await user.click(screen.getByRole("button", { name: "Replace with a new code" }));
   expect(classService.generateClassCode).toHaveBeenCalledTimes(1);

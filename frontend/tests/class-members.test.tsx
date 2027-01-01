@@ -14,7 +14,7 @@ vi.mock("../src/services/class-service", async original => ({
   fetchUpcomingLessons: vi.fn(), updateClass: vi.fn(),
 }));
 vi.mock("../src/features/students/student-service", async original => ({
-  ...await original<typeof students>(), getStudent: vi.fn(), listStudents: vi.fn(),
+  ...await original<typeof students>(), getStudent: vi.fn(), listStudents: vi.fn(), updateStudent: vi.fn(),
 }));
 vi.mock("../src/features/students/enrollment-service", async original => ({
   ...await original<typeof enrollments>(), listEnrollments: vi.fn(), createEnrollment: vi.fn(), updateEnrollment: vi.fn(),
@@ -90,10 +90,35 @@ it("edits on Overview and keeps the same page on cancel and save", async () => {
   await user.type(name, "Math Grade 7");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByRole("heading", { name: "Math Grade 7" })).toBeTruthy();
-  expect(screen.getByText("1 / 10")).toBeTruthy();
+  expect(screen.getByText("Seats").nextElementSibling?.textContent).toBe("10");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(classes.updateClass).toHaveBeenCalledWith(cls.id, expect.objectContaining({ name: "Math Grade 7" }));
   expect(classes.updateClass).not.toHaveBeenCalledWith(cls.id, expect.objectContaining({ tuitionAmount: expect.anything() }));
+});
+
+it("separates active, upcoming and seats", async () => {
+  const row = (id: string, status: "active" | "upcoming") => ({ ...current, id, status, canEdit: true, student: {
+    id, fullName: id, linked: false, inviteState: "none" as const, canInvite: true,
+  } });
+  vi.mocked(classes.fetchClassMembers).mockResolvedValue({
+    class: { ...cls, activeStudentCount: 1 }, recurringSchedules: [], items: [row("a", "active"), row("b", "upcoming")],
+  });
+  renderStudents();
+  expect(await screen.findByText("1 active, 1 upcoming, 8 seats")).toBeTruthy();
+});
+
+it("fixes the student from a correction request, then returns to the invitation", async () => {
+  vi.mocked(invites.getInviteStatus).mockResolvedValue({ linked: false, state: "correction-requested",
+    invitation: { recipientEmail: an.email!, expiresAt: "2099-01-01T00:00:00Z", correctionNote: "Wrong name" } });
+  vi.mocked(students.updateStudent).mockResolvedValue({ ...an, fullName: "Minh Anh" });
+  const user = userEvent.setup();
+  renderStudents();
+  await user.click(await screen.findByRole("button", { name: "Invite to MeoDesk for Minh An" }));
+  await user.click(await screen.findByRole("button", { name: "Edit student" }));
+  const editor = await screen.findByRole("dialog", { name: "Edit student" });
+  await user.type(within(editor).getByRole("textbox", { name: /Full name/ }), "h");
+  await user.click(within(editor).getByRole("button", { name: /Save/ }));
+  expect(await screen.findByRole("dialog", { name: "Invite Minh Anh" })).toBeTruthy();
 });
 
 it("opens a read-only profile, then opens the existing editor only on request", async () => {
