@@ -12,6 +12,21 @@ const defaultPriceTerms = (day: Date) => ({
   select: { id: true, enrollmentId: true, amount: true, effectiveFrom: true, effectiveTo: true },
 });
 
+const classPriceInfo = (day: Date) => ({
+  pricingTerms: defaultPriceTerms(day),
+  enrollments: { where: openMemberships(day), select: { id: true } },
+  _count: { select: { enrollments: true, lessonSessions: true } },
+});
+
+function priceChangeDay(cls: {
+  status: ClassStatus;
+  tuitionPolicy: TuitionPolicy;
+  _count?: { enrollments: number; lessonSessions?: number };
+}, day: Date, pendingDay?: Date): Date {
+  if (cls.status === ClassStatus.DRAFT && cls._count?.enrollments === 0 && cls._count.lessonSessions === 0) return day;
+  return pendingDay ?? nextPriceDay(cls.tuitionPolicy, day);
+}
+
 export class ClassError extends Error {
   constructor(public status: number, public code: string, message: string, public fields?: Record<string, string>) {
     super(message);
@@ -107,7 +122,7 @@ export async function createClass(tutorId: string, input: CreateClassInput, db: 
 
   const day = pricingDay();
   return db.class.create({
-    include: { pricingTerms: defaultPriceTerms(day) },
+    include: classPriceInfo(day),
     data: {
       tutorId,
       name: input.name.trim(),
@@ -141,8 +156,12 @@ export async function updateClass(tutorId: string, classId: string, input: Updat
 
 export async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, classId: string, input: UpdateClassInput) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${classId}, 1))`;
+  if (input.tuitionAmount !== undefined) {
+    // Serialize price changes with lesson writes after taking the shared class advisory lock.
+    await tx.$executeRaw`SELECT id FROM public.classes WHERE id = ${classId}::uuid AND tutor_id = ${tutorId}::uuid FOR UPDATE`;
+  }
   const day = pricingDay();
-  const include = { pricingTerms: defaultPriceTerms(day) };
+  const include = classPriceInfo(day);
   const existing = await tx.class.findFirst({ where: { id: classId, tutorId }, include });
   if (!existing) throw new ClassError(404, "NOT_FOUND", "Class not found.");
   // An archived class accepts one change only: being restored. Everything else
@@ -222,12 +241,16 @@ export async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: st
       if (pending && pending.id !== input.replacePendingPriceId) {
         throw new ClassError(409, "PRICE_ALREADY_SCHEDULED", "Confirm replacement of the scheduled price.");
       }
-      const effectiveFrom = pending?.effectiveFrom ?? nextPriceDay(existing.tuitionPolicy, day);
+      const effectiveFrom = priceChangeDay(existing, day, pending?.effectiveFrom);
       if (pending) {
         await tx.pricingTerm.delete({ where: { id: pending.id } });
-      } else {
+      }
+      if (!pending || effectiveFrom < pending.effectiveFrom) {
         const previous = existing.pricingTerms.find(term => term.effectiveFrom <= day && (!term.effectiveTo || term.effectiveTo >= effectiveFrom));
-        if (previous) {
+        if (previous?.effectiveFrom.getTime() === effectiveFrom.getTime()) {
+          // The amount is immutable. An unused draft can replace its same-day term.
+          await tx.pricingTerm.delete({ where: { id: previous.id } });
+        } else if (previous) {
           const effectiveTo = new Date(effectiveFrom);
           effectiveTo.setUTCDate(effectiveTo.getUTCDate() - 1);
           await tx.pricingTerm.update({ where: { id: previous.id }, data: { effectiveTo } });
@@ -269,7 +292,7 @@ function validateStatusTransition(current: ClassStatus, target: ClassStatus, dat
 }
 
 export async function archiveClass(tutorId: string, classId: string) {
-  const include = { pricingTerms: defaultPriceTerms(pricingDay()) };
+  const include = classPriceInfo(pricingDay());
   const existing = await prisma.class.findFirst({ where: { id: classId, tutorId }, include });
   if (!existing) throw new ClassError(404, "NOT_FOUND", "Class not found.");
   if (existing.status === ClassStatus.ARCHIVED) return existing;
@@ -299,7 +322,7 @@ export async function generatePublicCode(tutorId: string, classId: string) {
       return await prisma.class.update({
         where: { id: classId },
         data: { publicCode: createPublicCode() },
-        include: { pricingTerms: defaultPriceTerms(pricingDay()) },
+        include: classPriceInfo(pricingDay()),
       });
     } catch (error) {
       if ((error as { code?: string }).code !== "P2002" || attempt >= 3) throw error;
@@ -308,7 +331,7 @@ export async function generatePublicCode(tutorId: string, classId: string) {
 }
 
 export async function getClass(tutorId: string, classId: string) {
-  const cls = await prisma.class.findFirst({ where: { id: classId, tutorId }, include: { pricingTerms: defaultPriceTerms(pricingDay()) } });
+  const cls = await prisma.class.findFirst({ where: { id: classId, tutorId }, include: classPriceInfo(pricingDay()) });
   if (!cls) throw new ClassError(404, "NOT_FOUND", "Class not found.");
   return cls;
 }
@@ -317,7 +340,7 @@ export async function listClasses(tutorId: string, status?: ClassStatus) {
   return prisma.class.findMany({
     where: { tutorId, ...(status ? { status } : {}) },
     orderBy: [{ updatedAt: "desc" }],
-    include: { _count: { select: { enrollments: { where: openMemberships(pricingDay()) } } }, pricingTerms: defaultPriceTerms(pricingDay()) },
+    include: classPriceInfo(pricingDay()),
   });
 }
 
@@ -341,7 +364,8 @@ export function serializeClass(cls: {
   coverImagePath: string | null;
   status: ClassStatus; publishedAt: Date | null; archivedAt: Date | null;
   createdAt: Date; updatedAt: Date;
-  _count?: { enrollments: number };
+  enrollments?: { id: string }[];
+  _count?: { enrollments: number; lessonSessions?: number };
 }) {
   const day = pricingDay();
   const amount = resolvePrice(cls.pricingTerms, day);
@@ -357,11 +381,12 @@ export function serializeClass(cls: {
     tuitionPolicy: cls.tuitionPolicy,
     tuitionAmount: amount === null ? null : Number(amount),
     pendingPrice: pending ? { id: pending.id, amount: Number(pending.amount), effectiveFrom: fromDbDate(pending.effectiveFrom) } : null,
+    nextPriceEffectiveFrom: fromDbDate(priceChangeDay(cls, day, pending?.effectiveFrom)),
     capacity: cls.capacity,
     totalSessions: cls.plannedSessionCount,
     selfEnrollmentEnabled: cls.selfEnrollmentEnabled,
     publicCode: cls.publicCode,
-    enrollmentCount: cls._count?.enrollments ?? 0,
+    enrollmentCount: cls.enrollments?.length ?? cls._count?.enrollments ?? 0,
     status: cls.status,
     publishedAt: cls.publishedAt,
     archivedAt: cls.archivedAt,

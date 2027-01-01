@@ -26,7 +26,10 @@ test("class edits preserve the current price and require confirmation to replace
   const effectiveFrom = nextPriceDay(TuitionPolicy.FIXED_MONTHLY, day);
   const current = { id: "current", enrollmentId: null, amount: 200000n, effectiveFrom: day, effectiveTo: null };
   const pending = { id: "pending", enrollmentId: null, amount: 250000n, effectiveFrom, effectiveTo: null };
-  const saved = { status: ClassStatus.DRAFT, tuitionPolicy: TuitionPolicy.FIXED_MONTHLY, pricingTerms: [current] };
+  const saved = {
+    status: ClassStatus.DRAFT, tuitionPolicy: TuitionPolicy.FIXED_MONTHLY, pricingTerms: [current],
+    _count: { enrollments: 0, lessonSessions: 1 },
+  };
   const writes: unknown[] = [];
   const tx = {
     $executeRaw: async () => {},
@@ -57,6 +60,15 @@ test("class edits preserve the current price and require confirmation to replace
   assert.deepEqual(writes, [
     { where: { id: "pending" } },
     { data: { classId: "class", amount: 230000n, effectiveFrom, effectiveTo: null, createdByUserId: "tutor" } },
+  ]);
+
+  writes.length = 0;
+  saved._count.lessonSessions = 0;
+  await updateClass("tutor", "class", { tuitionAmount: 240000, replacePendingPriceId: "pending" }, db);
+  assert.deepEqual(writes, [
+    { where: { id: "pending" } },
+    { where: { id: "current" } },
+    { data: { classId: "class", amount: 240000n, effectiveFrom: day, effectiveTo: null, createdByUserId: "tutor" } },
   ]);
 });
 
