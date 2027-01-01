@@ -7,9 +7,18 @@ import { messageText } from './rich-message';
 
 export function createApiMessagingService(): MessagingService {
   const call = <T,>(action: string, body?: unknown) => authedRequest<T>(`/api/chat/${action}`, body === undefined ? {} : { method: 'POST', body });
-  const socket = io(import.meta.env.VITE_SERVER_ORIGIN, { autoConnect: false, auth: async done => {
-    const { data } = await authClient().auth.getSession(); done({ token: data.session?.access_token });
-  } });
+  const socket = io(import.meta.env.VITE_SERVER_ORIGIN, {
+    autoConnect: false,
+    // Render Free can need about a minute to wake. Network disconnects retry;
+    // every successful connection below rejoins rooms and fetches missed history.
+    timeout: 90000,
+    reconnection: true,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 10000,
+    auth: async done => {
+      const { data } = await authClient().auth.getSession(); done({ token: data.session?.access_token });
+    },
+  });
   const listeners = new Map<string, Set<() => void>>();
   const notify = () => listeners.forEach(set => set.forEach(fn => fn()));
   let notificationTimer: ReturnType<typeof setTimeout> | undefined;

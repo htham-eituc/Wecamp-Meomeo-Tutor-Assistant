@@ -79,7 +79,8 @@ jobs:
     needs: [quality, ocr]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.RENDER_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    # Up to 25 minutes for the build/rollout plus a 5-minute cold-start smoke budget.
+    timeout-minutes: 40
     environment: production
     concurrency:
       group: render-production

@@ -11,6 +11,7 @@
 
 ## Database changes (if applicable)
 
-<!-- List pending migrations, staging execution results, compatibility with the old backend,
+<!-- List pending migrations, explicit approval, local rehearsal results, compatibility with the old backend,
      lock/backfill costs, backup/restore reference, and recovery steps.
-     See docs/deployment.md. Do not paste credentials or connection strings. -->
+     See docs/deployment/deployment.md. Render Free does not run migrations automatically.
+     Do not paste credentials or connection strings. -->

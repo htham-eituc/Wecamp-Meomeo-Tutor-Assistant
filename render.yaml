@@ -3,14 +3,15 @@ services:
   - type: web
     name: meodesk-api
     runtime: node
-    plan: starter
+    plan: free
     region: singapore
     branch: main
     autoDeployTrigger: 'off'
     buildCommand: npm ci --include=dev && npm run build -w backend
-    preDeployCommand: npm run db:deploy:production -w backend
-    startCommand: npm run start -w backend
-    healthCheckPath: /health
+    # Free instances have no pre-deploy commands. Approved migrations run manually.
+    # Cap runtime V8 heap only; builds keep their normal memory budget.
+    startCommand: node --max-old-space-size=256 backend/dist/server.js
+    healthCheckPath: /health/live
     envVars:
       - key: NODE_VERSION
         value: '26'
@@ -19,8 +20,6 @@ services:
       - key: CLIENT_ORIGIN
         value: https://meodesk.memeo.id.vn
       - key: DATABASE_URL
-        sync: false
-      - key: DATABASE_MIGRATION_URL
         sync: false
       - key: SUPABASE_URL
         sync: false

@@ -28,4 +28,4 @@ Examples: `feat: record lesson attendance`, `fix: calculate tuition correctly`, 
 
 Do not push changes directly to `main`.
 
-Maintainers must enforce the approval and required-check rules in GitHub; workflow files alone cannot protect a branch. See [the deployment guide](docs/deployment.md) for the exact checks, provider setup, domains, migration review and rollback procedures.
+Maintainers must enforce the approval and required-check rules in GitHub; workflow files alone cannot protect a branch. See [the deployment guide](docs/deployment/deployment.md) for the exact checks, free hosting setup, domains, approved manual migrations and rollback procedures.
