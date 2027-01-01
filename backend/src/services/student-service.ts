@@ -1,27 +1,29 @@
 import { closeEnrollments } from "./archive-service.js";
-import { changeMembership } from "./participation.js";
+import { changeMembership, openMemberships } from "./participation.js";
 import { fuzzySearch } from "@wecamp/search";
-import { InvitationStatus, StudentStatus, type Prisma } from "../generated/prisma/client.js";
+import { StudentStatus, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
+import { tutorInviteState } from "./invitation-rules.js";
+import { pricingDay } from "./pricing-service.js";
 import { ServiceError } from "./service-error.js";
 import { hasContactPhone, parseStudentInput, PHONE_REQUIRED, type StudentFields } from "./student-validation.js";
 
-const withLinks = {
+const withLinks = (tutorId: string, now = new Date()) => ({
   access: { where: { accessType: "SELF" }, take: 1, select: { user: { select: { avatarPath: true } } } },
-  _count: { select: { access: true } },
-  // Sending a new link revokes this row, so one that is left still waits for the tutor.
+  _count: { select: { access: true, enrollments: { where: { ...openMemberships(pricingDay(now)), class: { tutorId } } } } },
   invitations: {
-    where: { status: InvitationStatus.CORRECTION_REQUESTED },
-    orderBy: { createdAt: "desc" },
+    where: { status: { notIn: ["REVOKED", "ACCEPTED"] } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 1,
-    select: { correctionNote: true },
+    select: { status: true, expiresAt: true, correctionNote: true },
   },
-} satisfies Prisma.StudentInclude;
+} satisfies Prisma.StudentInclude);
 
-type StudentRow = Prisma.StudentGetPayload<{ include: typeof withLinks }>;
+type StudentRow = Prisma.StudentGetPayload<{ include: ReturnType<typeof withLinks> }>;
 
-export function serializeStudent(student: StudentRow) {
+export function serializeStudent(student: StudentRow, now = new Date()) {
   const linked = student._count.access > 0;
+  const inviteState = linked ? "none" : tutorInviteState(student.invitations, now);
   return {
     id: student.id,
     fullName: student.fullName,
@@ -34,21 +36,24 @@ export function serializeStudent(student: StudentRow) {
     notes: student.notes,
     status: student.status,
     linked,
-    correctionNote: linked ? null : (student.invitations[0]?.correctionNote ?? null),
+    inviteState,
+    canInvite: student.status === StudentStatus.ACTIVE && !linked && student._count.enrollments > 0,
+    correctionNote: inviteState === "correction-requested" ? (student.invitations[0]?.correctionNote ?? null) : null,
   };
 }
 
 export async function listStudents(tutorId: string, status?: StudentStatus, query = "") {
+  const now = new Date();
   const rows = await prisma.student.findMany({
     where: { tutorId, ...(status ? { status } : {}) },
-    include: withLinks,
+    include: withLinks(tutorId, now),
     orderBy: { fullName: "asc" },
   });
-  return fuzzySearch(rows, query, s => [s.fullName, s.parentName], s => [s.phone, s.parentPhone]).map(serializeStudent);
+  return fuzzySearch(rows, query, s => [s.fullName, s.parentName], s => [s.phone, s.parentPhone]).map(row => serializeStudent(row, now));
 }
 
 export async function findOwnedStudent(tutorId: string, studentId: string) {
-  const student = await prisma.student.findFirst({ where: { id: studentId, tutorId }, include: withLinks });
+  const student = await prisma.student.findFirst({ where: { id: studentId, tutorId }, include: withLinks(tutorId) });
   if (!student) throw new ServiceError(404, "NOT_FOUND", "Student not found.");
   return student;
 }
@@ -66,7 +71,7 @@ export async function createStudent(tutorId: string, body: Record<string, unknow
   if (Object.keys(errors).length > 0) invalid(errors);
   const created = await prisma.student.create({
     data: { tutorId, ...(value as StudentFields) },
-    include: withLinks,
+    include: withLinks(tutorId),
   });
   return serializeStudent(created);
 }
@@ -104,7 +109,7 @@ async function patchStudent(tx: Prisma.TransactionClient, tutorId: string, stude
   const updated = await tx.student.update({
     where: { id: studentId },
     data: { ...value, ...(status ? { status } : {}) },
-    include: withLinks,
+    include: withLinks(tutorId),
   });
   return serializeStudent(updated);
 }

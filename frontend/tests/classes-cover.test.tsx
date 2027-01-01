@@ -2,11 +2,16 @@ import { ClassListContext, createClassList } from "../src/features/classes/class
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 
 import { ClassesPage } from "../src/pages/tutor/classes";
 import type { ClassItem } from "../src/services/class-service";
 import * as classService from "../src/services/class-service";
 import * as storageService from "../src/services/storage-service";
+
+function renderClassesPage() {
+  return render(<MemoryRouter><ClassesPage /></MemoryRouter>);
+}
 
 vi.mock("../src/services/class-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/services/class-service")>()),
@@ -60,8 +65,11 @@ it("shows the server's effective date and explains that frozen lesson rates stay
     nextPriceEffectiveFrom: "2027-01-11",
   }]);
 
-  render(<ClassesPage />);
-  await userEvent.setup().click(await screen.findByText(BASE_CLASS.name));
+  renderClassesPage();
+  const user = userEvent.setup();
+  await screen.findByRole("link", { name: BASE_CLASS.name });
+  await user.click(screen.getByRole("button", { name: "Actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Edit" }));
 
   expect(await screen.findByText(
     "New price takes effect on 11 January 2027 (Vietnam time). Lessons that already have a frozen rate keep that rate.",
@@ -69,13 +77,30 @@ it("shows the server's effective date and explains that frozen lesson rates stay
 });
 
 describe("ClassesPage cover image", () => {
+  it("keeps class filters available while the list loads", async () => {
+    let finish!: (classes: ClassItem[]) => void;
+    vi.mocked(classService.fetchClasses).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    renderClassesPage();
+    const user = userEvent.setup();
+
+    expect(screen.getByRole("status").textContent).toBe("Loading classes…");
+    expect(screen.queryByText("No classes yet")).toBeNull();
+    await user.type(screen.getByRole("textbox", { name: "Search classes" }), "IELTS");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Class type" }), BASE_CLASS.classType);
+    finish([BASE_CLASS, { ...BASE_CLASS, id: "other", name: "Piano", subject: "Piano" }]);
+
+    expect(await screen.findByRole("link", { name: BASE_CLASS.name })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Piano" })).toBeNull();
+    expect((screen.getByRole("textbox", { name: "Search classes" }) as HTMLInputElement).value).toBe("IELTS");
+  });
+
   it("renders default cover for classes without a custom cover and public URL for classes with one", async () => {
     vi.mocked(classService.fetchClasses).mockResolvedValue([
       BASE_CLASS,
       { ...BASE_CLASS, id: "cls-2", name: "Math 1-on-1", coverImagePath: "tutor-1/custom.webp" },
     ]);
 
-    const { container } = render(<ClassesPage />);
+    const { container } = renderClassesPage();
     expect(await screen.findByText("IELTS Speaking Group A")).toBeTruthy();
 
     const imgs = container.querySelectorAll<HTMLImageElement>(".class-card__cover-img");
@@ -101,7 +126,7 @@ describe("ClassesPage cover image", () => {
       coverImagePath: "tutor-1/uploaded.webp",
     });
 
-    render(<ClassesPage />);
+    renderClassesPage();
     await screen.findByText("IELTS Speaking Group A");
 
     const user = userEvent.setup();
@@ -141,11 +166,12 @@ describe("ClassesPage cover image", () => {
     ]);
     vi.mocked(classService.updateClass).mockResolvedValue({ ...BASE_CLASS, coverImagePath: null });
 
-    render(<ClassesPage />);
-    const cardTitle = await screen.findByText("IELTS Speaking Group A");
+    renderClassesPage();
+    await screen.findByRole("link", { name: "IELTS Speaking Group A" });
 
     const user = userEvent.setup();
-    await user.click(cardTitle);
+    await user.click(screen.getByRole("button", { name: "Actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
 
     const preview = screen.getByAltText("Cover preview") as HTMLImageElement;
     expect(preview.getAttribute("src")).toBe("https://cdn.example.test/class-covers/tutor-1/existing.png");
@@ -172,7 +198,7 @@ describe("ClassesPage cover image", () => {
         publicUrl: "https://cdn.example.test/class-covers/tutor-1/ok.png",
       });
 
-    render(<ClassesPage />);
+    renderClassesPage();
     await screen.findByText("IELTS Speaking Group A");
 
     const user = userEvent.setup();
@@ -188,7 +214,7 @@ describe("ClassesPage cover image", () => {
     });
   });
 
-  it("displays capacity 1 for private classes even when stored capacity is null", async () => {
+  it("counts seats only for classes that have a limit", async () => {
     vi.mocked(classService.fetchClasses).mockResolvedValue([
       {
         ...BASE_CLASS,
@@ -197,14 +223,16 @@ describe("ClassesPage cover image", () => {
         classType: "FLEXIBLE_PRIVATE",
         tuitionPolicy: "HOURLY",
         capacity: null,
-        enrollmentCount: 0,
+        enrollmentCount: 2,
       },
+      { ...BASE_CLASS, id: "cls-group", name: "Group", classType: "FIXED_GROUP", capacity: 5, enrollmentCount: 1 },
     ]);
 
-    render(<ClassesPage />);
+    renderClassesPage();
     expect(await screen.findByText("Advanced CS")).toBeTruthy();
-    expect(screen.getByText("0 / 1")).toBeTruthy();
-    expect(screen.getByText("/ hour")).toBeTruthy();
+    expect(screen.getByText("2 students")).toBeTruthy();
+    expect(screen.getByText("1 / 5 seats taken")).toBeTruthy();
+    expect(screen.getAllByText("/ hour").length).toBeGreaterThan(0);
     expect(document.querySelector(".class-card__cover .class-card__status")).toBeTruthy();
     expect(document.querySelector(".class-card__body .class-card__subject-tag")).toBeTruthy();
   });
@@ -215,7 +243,7 @@ describe("ClassesPage cover image", () => {
     ]);
     vi.mocked(classService.updateClass).mockResolvedValue({ ...BASE_CLASS, id: "cls-old", status: "DRAFT" });
 
-    render(<ClassesPage />);
+    renderClassesPage();
     await screen.findByText("Retired Class");
 
     const user = userEvent.setup();
@@ -234,7 +262,7 @@ describe("ClassesPage cover image", () => {
 describe("Class schedule", () => {
   it("includes weekly lessons when creating a class", async () => {
     vi.mocked(classService.fetchClasses).mockResolvedValue([BASE_CLASS]);
-    render(<ClassesPage />);
+    renderClassesPage();
     await screen.findByText(BASE_CLASS.name);
     vi.mocked(classService.createClass).mockResolvedValue({ ...BASE_CLASS, id: "new", name: "Math" });
     fireEvent.click(screen.getByRole("button", { name: "New class" }));
@@ -254,8 +282,10 @@ describe("Class schedule", () => {
     vi.mocked(classService.fetchUpcomingLessons).mockResolvedValueOnce([{
       id: "lesson", startsAt: "2090-01-02T02:00:00.000Z", endsAt: "2090-01-02T03:00:00.000Z", recurringScheduleId: "series",
     }]);
-    render(<ClassesPage />);
-    fireEvent.click(await screen.findByText(BASE_CLASS.name));
+    renderClassesPage();
+    await screen.findByRole("link", { name: BASE_CLASS.name });
+    fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     const hour = within(await screen.findByRole("group", { name: "Start time" })).getByLabelText("Hour") as HTMLSelectElement;
     expect(hour.value).toBe("09");
     fireEvent.change(hour, { target: { value: "08" } });
@@ -264,7 +294,7 @@ describe("Class schedule", () => {
       schedule: expect.objectContaining({ lessonId: "lesson", start: "08:00", end: "10:00", scope: "future" }),
     })));
     expect(await screen.findByText("Edited")).toBeTruthy();
-    expect(screen.getByText("2 / 8")).toBeTruthy();
+    expect(screen.getByText("2 / 8 seats taken")).toBeTruthy();
     expect(classService.fetchClasses).toHaveBeenCalledTimes(1);
   });
 });
@@ -276,7 +306,7 @@ it("shows the cached list immediately on return while refreshing it in the backg
   await list.refresh();
   expect(classService.fetchClasses).toHaveBeenCalledTimes(1);
   vi.mocked(classService.fetchClasses).mockResolvedValueOnce([{ ...BASE_CLASS, name: "Updated elsewhere" }]);
-  render(<ClassListContext.Provider value={list}><ClassesPage /></ClassListContext.Provider>);
+  render(<MemoryRouter><ClassListContext.Provider value={list}><ClassesPage /></ClassListContext.Provider></MemoryRouter>);
   expect(screen.getByText(BASE_CLASS.name)).toBeTruthy();
   expect(await screen.findByText("Updated elsewhere")).toBeTruthy();
   expect(createClassList().getSnapshot().items).toBeUndefined();

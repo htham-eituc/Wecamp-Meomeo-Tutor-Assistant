@@ -2,7 +2,7 @@ import { schedulingService, SchedulingError } from "../services/scheduling-servi
 import type { Request, Response } from "express";
 import { ClassStatus } from "../generated/prisma/client.js";
 import {
-  createClass, updateClass, updateOwnedClass, archiveClass, generatePublicCode, getClass, listClasses,
+  createClass, updateClass, updateOwnedClass, archiveClass, generatePublicCode, getClass, listClasses, listClassEnrollments,
   serializeClass, ClassError,
   type CreateClassInput, type UpdateClassInput,
 } from "../services/class-service.js";
@@ -83,6 +83,14 @@ export async function handleGetClass(req: Request, res: Response) {
     const tutorId = res.locals.profile!.id;
     const cls = await getClass(tutorId, req.params.id as string);
     return res.status(200).json(serializeClass(cls));
+  } catch (error) {
+    return handleError(res, error);
+  }
+}
+
+export async function handleListClassEnrollments(req: Request, res: Response) {
+  try {
+    return res.json(await listClassEnrollments(res.locals.profile!.id, req.params.id as string));
   } catch (error) {
     return handleError(res, error);
   }

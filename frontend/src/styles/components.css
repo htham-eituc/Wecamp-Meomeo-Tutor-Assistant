@@ -243,6 +243,7 @@
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-md);
 }
 .pw-menu__list--start { right: auto; left: 0; }
+.pw-menu__list--floating { position: fixed; right: auto; margin: 0; }
 .pw-menu__item { display: flex; align-items: center; gap: var(--space-3); width: 100%; height: 40px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: 500 14px/20px var(--font-sans); text-align: left; cursor: pointer; }
 .pw-menu__item:hover, .pw-menu__item:focus-visible { background: var(--surface-sunken); outline: none; }
 .pw-menu__item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
@@ -511,7 +512,11 @@
 }
 .class-card__body:hover .class-card__name { color: var(--accent-strong); }
 .class-card__body:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 0; }
+.class-card__body--details { cursor: default; }
+.class-card__body--details:hover .class-card__name { color: var(--ink); }
 .class-card__name { margin: 0; font: 700 16px/22px var(--font-sans); color: var(--ink); transition: color .15s ease-out; }
+.class-card__name-link { color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.class-card__name-link:hover, .class-card__name-link:focus-visible { text-decoration: underline; }
 .class-card__desc {
   margin: 0; font: 400 13px/18px var(--font-sans); color: var(--ink-muted);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
@@ -523,6 +528,104 @@
   border-top: 1px solid var(--line); margin-top: auto;
 }
 .class-card__meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.class-card__meta--tutor { gap: var(--space-2); }
+.class-detail__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.class-detail__heading, .class-detail__actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.class-detail__heading { justify-content: space-between; }
+.class-detail__grid h2 { font: var(--text-heading); }
+.class-detail__action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent-strong);
+  font: var(--text-label);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.class-detail__action:hover { text-decoration-thickness: 2px; }
+.class-detail__action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.class-detail__back { margin-bottom: var(--space-2); }
+.class-detail__actions { justify-content: flex-end; flex-wrap: nowrap; }
+.class-detail__facts { display: grid; gap: var(--space-2); }
+.class-detail__facts--counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.class-detail__facts--counts > :not(.class-detail__count) { grid-column: 1 / -1; }
+.class-detail__count { align-self: end; }
+.class-detail__facts dt { color: var(--ink-muted); font: var(--text-caption); }
+.class-detail__facts dd { margin: 0; overflow-wrap: anywhere; }
+.class-detail__value, .class-detail__count dd { color: var(--ink); font: var(--text-subheading); }
+.class-detail__amount { color: var(--ink); font: var(--text-heading); font-variant-numeric: tabular-nums; }
+.class-detail__unit { color: var(--ink-muted); white-space: nowrap; }
+.class-detail__text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.student-profile-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.student-profile-link:hover, .student-profile-link:focus-visible { text-decoration: underline; }
+.class-detail__schedule { margin: var(--space-2) 0; }
+.class-detail__schedule-empty {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  color: var(--ink-muted);
+  font: var(--text-body-sm);
+}
+.class-detail__table { container: class-roster / inline-size; }
+.class-detail__table .pw-table :is(th, td) { padding: var(--space-3); vertical-align: middle; }
+.class-detail__table .pw-table thead th:first-child { width: 26%; }
+.class-detail__table .pw-table :is(th, td):nth-child(n+2):nth-child(-n+6):not([colspan]) { white-space: nowrap; }
+.class-detail__table .pw-table__actions { text-align: right; }
+.class-detail__student-name { min-width: 0; font: var(--text-subheading); }
+.class-student-picker { display: grid; gap: var(--space-2); }
+.class-student-picker > .pw-btn { justify-self: start; }
+.class-student-picker > [role="status"] { color: var(--ink-muted); font: var(--text-body-sm); }
+.class-student-picker__results {
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.class-student-picker__result {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.class-student-picker__result > :first-child { flex-shrink: 0; }
+.class-student-picker__result > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.class-student-picker__result small { display: block; color: var(--ink-muted); font: var(--text-body-sm); }
+.class-student-picker__result:hover, .class-student-picker__result[aria-selected="true"] { background: var(--accent-soft); }
+.class-student-picker__result[aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.class-detail__table .student-directory__identity > :first-child { flex-shrink: 0; }
+.class-detail__mobile-enrollment { display: none; }
+.class-detail__date-range {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-1);
+  color: var(--ink-muted);
+  font: var(--text-body-sm);
+}
+.class-detail__date-range time { white-space: nowrap; }
+@container class-roster (max-width: 900px) {
+  .class-detail__table .pw-table { table-layout: fixed; }
+  .class-detail__table .pw-table thead th:first-child { width: auto; }
+  .class-detail__table .pw-table :is(th, td):nth-child(n+2):nth-child(-n+6):not([colspan]) { display: none; }
+  .class-detail__table .pw-table :is(th, td) { padding-inline: var(--space-2); }
+  .class-detail__table .pw-table__actions { width: clamp(82px, 33cqw, 148px); white-space: normal; }
+  .class-detail__actions { flex-wrap: wrap; }
+  .class-detail__actions .pw-btn { max-width: 100%; white-space: normal; }
+  .class-detail__mobile-enrollment { display: grid; gap: var(--space-1); }
+}
+@media (max-width: 640px) {
+  .class-detail__grid { grid-template-columns: minmax(0, 1fr); }
+}
 .class-card__stat {
   display: inline-flex; align-items: center; gap: 4px;
   font: 600 13px/18px var(--font-sans); color: var(--ink); white-space: nowrap;
@@ -530,6 +633,7 @@
 /* The code gets its own row, so it never squeezes the fee. */
 .class-card__code { flex: 1 0 100%; }
 .class-card__policy { font: 400 12px/16px var(--font-sans); color: var(--ink-muted); margin-left: 2px; }
+.class-card__meta--tutor .class-card__policy { font: inherit; font-weight: 400; }
 .class-card__enroll-tag {
   display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0;
   font: 600 11px/16px var(--font-sans); color: var(--accent-strong);
@@ -647,6 +751,23 @@
 .student-filters__search {
   flex: 1 1 18rem;
   min-width: 0;
+}
+
+.student-directory__student { display: grid; gap: var(--space-1); }
+.student-directory__identity { display: flex; align-items: center; gap: var(--space-2); }
+.student-directory__phone { color: var(--ink-muted); font: var(--text-body-sm); }
+.student-directory__badges { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.student-directory__actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+@media (max-width: 640px) {
+  .student-directory td.pw-table__actions { width: 45%; white-space: normal; }
+  .student-directory__actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: end;
+  }
+  .student-directory__invite, .student-directory__manage { grid-column: 1; }
+  .student-directory__menu { grid-column: 2; grid-row: 1 / span 2; }
+  .student-directory__actions .pw-btn { max-width: 100%; white-space: normal; }
 }
 
 .notification-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-2); }

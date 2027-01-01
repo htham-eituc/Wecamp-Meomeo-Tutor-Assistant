@@ -4,11 +4,9 @@ import userEvent from "@testing-library/user-event";
 
 import * as enrollmentService from "../src/features/students/enrollment-service";
 import { EnrollmentsDialog } from "../src/features/students/enrollments-dialog";
-import * as invitationService from "../src/features/students/invitation-service";
 import type { Student } from "../src/features/students/student-service";
 
 vi.mock("../src/features/students/enrollment-service");
-vi.mock("../src/features/students/invitation-service");
 
 const student: Student = {
   id: "s1",
@@ -22,6 +20,8 @@ const student: Student = {
   status: "ACTIVE",
   linked: false,
   correctionNote: null,
+  inviteState: "none",
+  canInvite: false,
 };
 
 const iso = (offsetDays: number) => new Date(Date.now() + 7 * 3600000 + offsetDays * 86400000).toISOString().slice(0, 10);
@@ -33,7 +33,6 @@ function enrollment(id: string, className: string, startsOn: string, endsOn: str
 function setup(enrollments: ReturnType<typeof enrollment>[]) {
   vi.mocked(enrollmentService.listClassOptions).mockResolvedValue([]);
   vi.mocked(enrollmentService.listEnrollments).mockResolvedValue(enrollments);
-  vi.mocked(invitationService.getInviteSummary).mockResolvedValue({ linked: false, state: "none" } as never);
   render(<EnrollmentsDialog student={student} onClose={() => undefined} />);
 }
 
@@ -47,7 +46,6 @@ describe("EnrollmentsDialog", () => {
     vi.mocked(enrollmentService.listClassOptions).mockResolvedValue([{ id: row.classId, name: "Math" }]);
     vi.mocked(enrollmentService.listEnrollments).mockResolvedValue([row]);
     vi.mocked(enrollmentService.createEnrollment).mockResolvedValue(enrollment("2", "Math", iso(0), null));
-    vi.mocked(invitationService.getInviteSummary).mockResolvedValue({ linked: false, state: "none" } as never);
     render(<EnrollmentsDialog student={student} onClose={() => undefined} />);
     const user = userEvent.setup();
     expect(await screen.findByText(cancelled ? "Cancelled" : "Ended")).toBeTruthy();
@@ -74,6 +72,7 @@ describe("EnrollmentsDialog", () => {
   it("names the class on each action button for screen readers", async () => {
     setup([enrollment("1", "Toán 9", iso(-30), null)]);
     expect(await screen.findByRole("button", { name: "Edit dates for Toán 9" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /invite/i })).toBeNull();
   });
 
   it("can remove the end date while editing, reopening the enrollment", async () => {
@@ -96,7 +95,6 @@ describe("EnrollmentsDialog", () => {
   it("can set an end date when enrolling a student in a fixed-length course", async () => {
     vi.mocked(enrollmentService.listClassOptions).mockResolvedValue([{ id: "c-9", name: "IELTS" }]);
     vi.mocked(enrollmentService.listEnrollments).mockResolvedValue([]);
-    vi.mocked(invitationService.getInviteSummary).mockResolvedValue({ linked: false, state: "none" } as never);
     render(<EnrollmentsDialog student={student} onClose={() => undefined} />);
     const user = userEvent.setup();
 

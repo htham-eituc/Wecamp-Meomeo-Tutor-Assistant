@@ -5,6 +5,7 @@ import { ALLOWED_POLICIES } from "../constants/class-rules.js";
 import { createPublicCode } from "./public-code.js";
 import { nextPriceDay, pricingDay, resolvePrice } from "./pricing-service.js";
 import { fromDbDate } from "./enrollment-rules.js";
+import { tutorInviteState } from "./invitation-rules.js";
 
 const defaultPriceTerms = (day: Date) => ({
   where: { enrollmentId: null, OR: [{ effectiveTo: null }, { effectiveTo: { gte: day } }] },
@@ -112,7 +113,8 @@ function validateCreateInput(input: CreateClassInput): void {
 }
 
 export function resolveCapacity(classType: ClassType, capacity: number | null | undefined): number | null {
-  if (classType === ClassType.FIXED_PRIVATE || classType === ClassType.FLEXIBLE_PRIVATE) return 1;
+  if (classType === ClassType.FIXED_PRIVATE) return 1;
+  if (classType === ClassType.FLEXIBLE_PRIVATE) return null;
   return capacity ?? null;
 }
 
@@ -202,7 +204,11 @@ export async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: st
   }
 
   if (input.capacity !== undefined) {
-    if (existing.classType === ClassType.FIXED_PRIVATE || existing.classType === ClassType.FLEXIBLE_PRIVATE) {
+    if (existing.classType === ClassType.FLEXIBLE_PRIVATE) {
+      if (input.capacity !== null && input.capacity !== 1) {
+        fields.capacity = "Flexible Private has no class-wide capacity.";
+      }
+    } else if (existing.classType === ClassType.FIXED_PRIVATE) {
       if (input.capacity !== 1) {
         fields.capacity = "Private class capacity is always 1.";
       } else if (existing.capacity !== 1) {
@@ -337,11 +343,75 @@ export async function getClass(tutorId: string, classId: string) {
 }
 
 export async function listClasses(tutorId: string, status?: ClassStatus) {
+  const day = pricingDay();
   return prisma.class.findMany({
     where: { tutorId, ...(status ? { status } : {}) },
     orderBy: [{ updatedAt: "desc" }],
-    include: classPriceInfo(pricingDay()),
+    include: classPriceInfo(day),
   });
+}
+
+export async function listClassEnrollments(tutorId: string, classId: string) {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(classId)) {
+    throw new ClassError(400, "VALIDATION_ERROR", "Invalid class ID.");
+  }
+  const now = new Date();
+  const day = pricingDay(now);
+  const cls = await prisma.class.findFirst({
+    where: { id: classId, tutorId },
+    select: {
+      id: true, name: true, classType: true, status: true, capacity: true,
+      _count: { select: { lessonSessions: { where: { status: "SCHEDULED", endsAt: { gt: now } } } } },
+      recurringSchedules: {
+        where: { isActive: true }, orderBy: [{ weekday: "asc" }, { startTime: "asc" }],
+        select: { weekday: true, startTime: true, endTime: true },
+      },
+      enrollments: {
+        where: { student: { tutorId } },
+        orderBy: [{ student: { fullName: "asc" } }, { startsOn: "desc" }, { id: "asc" }],
+        select: { id: true, startsOn: true, endsOn: true, cancelledAt: true, participationEndsAt: true,
+          student: { select: {
+            id: true, fullName: true, phone: true, status: true,
+            access: { where: { accessType: "SELF" }, take: 1, select: { user: { select: { avatarPath: true } } } },
+            _count: { select: { access: true, enrollments: { where: { ...openMemberships(day), class: { tutorId } } } } },
+            invitations: {
+              where: { status: { notIn: ["REVOKED", "ACCEPTED"] } },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1,
+              select: { status: true, expiresAt: true },
+            },
+          } } },
+      },
+    },
+  });
+  if (!cls) throw new ClassError(404, "NOT_FOUND", "Class not found.");
+
+  const { enrollments, recurringSchedules, _count, ...classInfo } = cls;
+  const items = enrollments.map(({ startsOn, endsOn, cancelledAt, participationEndsAt, student, id }) => {
+    let status = "active";
+    if (cancelledAt) status = "cancelled";
+    else if ((participationEndsAt && participationEndsAt <= now) || (endsOn && endsOn < day)) status = "ended";
+    else if (startsOn > day) status = "upcoming";
+    const linked = student._count.access > 0;
+    return {
+      id, startsOn: fromDbDate(startsOn), endsOn: endsOn ? fromDbDate(endsOn) : null,
+      status, canEdit: student.status === "ACTIVE" && !cancelledAt && !participationEndsAt,
+      student: {
+        id: student.id, fullName: student.fullName, phone: student.phone, linked,
+        avatarPath: student.access[0]?.user.avatarPath ?? null,
+        inviteState: tutorInviteState(student.invitations, now),
+        canInvite: student.status === "ACTIVE" && !linked && student._count.enrollments > 0,
+      },
+    };
+  });
+  const count = new Set(items.filter(row => row.status === "active").map(row => row.student.id)).size;
+  return {
+    class: { ...classInfo, capacity: resolveCapacity(cls.classType, cls.capacity), activeStudentCount: count,
+      scheduledLessonCount: _count.lessonSessions },
+    items,
+    recurringSchedules: recurringSchedules.map(s => ({
+      weekday: s.weekday, startTime: s.startTime.toISOString().slice(11, 16), endTime: s.endTime.toISOString().slice(11, 16),
+    })),
+  };
 }
 
 export async function canEditField(tutorId: string, classId: string, field: string): Promise<boolean> {

@@ -1,4 +1,5 @@
 import { authedRequest } from "../../services/authed";
+import type { InviteState } from "./invitation-service";
 
 export type StudentInput = {
   fullName: string;
@@ -17,6 +18,8 @@ export type Student = StudentInput & {
   status: StudentStatus;
   /** The student has connected an account to this profile. */
   linked: boolean;
+  inviteState: InviteState;
+  canInvite: boolean;
   avatarPath?: string | null;
   /** What the student asked to fix on their invitation, until the tutor sends a new link. */
   correctionNote: string | null;
@@ -24,6 +27,10 @@ export type Student = StudentInput & {
 
 export async function listStudents(): Promise<Student[]> {
   return (await authedRequest<{ items: Student[] }>("/api/students")).items;
+}
+
+export async function getStudent(id: string): Promise<Student> {
+  return authedRequest<Student>(`/api/students/${encodeURIComponent(id)}`);
 }
 
 export async function createStudent(input: StudentInput): Promise<Student> {

@@ -8,6 +8,7 @@ import * as service from "../src/features/students/student-service";
 vi.mock("../src/features/students/student-service");
 const student: service.Student = {
   id: "s1", fullName: "An Nguyen", status: "ACTIVE", linked: false, correctionNote: null,
+  inviteState: "none", canInvite: false,
   phone: "0900000000", parentName: null, parentPhone: null, notes: null, email: null, parentEmail: null,
 };
 const lesson = {
@@ -20,14 +21,20 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
+async function selectStudentAction(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole("button", { name: "Actions for An Nguyen" }));
+  await user.click(screen.getByRole("menuitem", { name }));
+}
+
 it("lists multiple classes with targeted links and restores focus on Escape", async () => {
   const user = userEvent.setup();
   vi.mocked(service.setStudentStatus).mockRejectedValueOnce(new ApiError(409, "Attendance", {
     code: "ATTENDANCE_PENDING", lessons: [lesson, { ...lesson, lessonId: "lesson2", className: "Math" }],
   }));
   render(<StudentsPage />);
-  const trigger = await screen.findByRole("button", { name: "Archive" });
+  const trigger = await screen.findByRole("button", { name: "Actions for An Nguyen" });
   trigger.focus();
+  await user.keyboard("{Enter}");
   await user.keyboard("{Enter}");
   expect(await screen.findByText(/An Nguyen has 2 past lessons/)).toBeTruthy();
   expect(screen.getAllByText(/08:00/)).toHaveLength(2);
@@ -45,7 +52,7 @@ it("waits for an ongoing lesson without offering an early attendance action", as
     code: "LESSON_IN_PROGRESS", lessons: [{ ...lesson, ongoing: true }],
   }));
   render(<StudentsPage />);
-  await user.click(await screen.findByText("Archive"));
+  await selectStudentAction(user, "Archive");
   expect(await screen.findByText(/Wait until it ends/)).toBeTruthy();
   expect(screen.queryByRole("link", { name: /Review attendance/ })).toBeNull();
   await user.click(screen.getByText("Cancel"));
@@ -58,10 +65,11 @@ it("handles errors, guards duplicate submissions and retries successfully", asyn
   vi.mocked(service.setStudentStatus).mockRejectedValueOnce(new Error("Try again"))
     .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
   render(<StudentsPage />);
-  await user.click(await screen.findByText("Archive"));
+  await selectStudentAction(user, "Archive");
   expect(await screen.findByText("Try again")).toBeTruthy();
-  await user.click(screen.getByText("Archive"));
-  await user.click(await screen.findByText("Saving…"));
+  await selectStudentAction(user, "Archive");
+  await user.click(screen.getByRole("button", { name: "Actions for An Nguyen" }));
+  expect((screen.getByRole("menuitem", { name: "Saving…" }) as HTMLButtonElement).disabled).toBe(true);
   expect(service.setStudentStatus).toHaveBeenCalledTimes(2);
   finish({ ...student, status: "ARCHIVED" });
   expect(await screen.findByText("Student archived")).toBeTruthy();
@@ -73,7 +81,7 @@ it("restores the profile without calling an enrollment endpoint", async () => {
   const user = userEvent.setup();
   render(<StudentsPage />);
   await user.selectOptions(await screen.findByLabelText("Student status"), "ARCHIVED");
-  await user.click(await screen.findByRole("button", { name: "Restore" }));
+  await selectStudentAction(user, "Restore");
   expect(service.setStudentStatus).toHaveBeenCalledWith("s1", "ACTIVE");
   expect(await screen.findByText("Student restored")).toBeTruthy();
 });
@@ -84,7 +92,7 @@ it("uses the singular pending count for a single lesson", async () => {
     code: "ATTENDANCE_PENDING", lessons: [lesson],
   }));
   render(<StudentsPage />);
-  await user.click(await screen.findByText("Archive"));
+  await selectStudentAction(user, "Archive");
   expect(await screen.findByText(/1 past lesson with pending attendance/)).toBeTruthy();
 });
 
@@ -94,7 +102,7 @@ it.each(["BOOKING_CONFLICT", "PRIVATE_LESSON_CONFLICT"])("links %s to the exact 
     code, lessons: [{ ...lesson, startsAt: "2026-01-14T17:15:00Z" }],
   }));
   render(<StudentsPage />);
-  await user.click(await screen.findByText("Archive"));
+  await selectStudentAction(user, "Archive");
   const link = await screen.findByRole("link", { name: "Review English in Calendar" });
   expect(link.getAttribute("href")).toBe("/tutor/calendar?lessonId=lesson1&calendarDate=2026-01-15");
   expect(screen.queryByRole("dialog")).toBeNull();

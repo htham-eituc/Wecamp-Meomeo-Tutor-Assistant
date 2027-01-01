@@ -222,13 +222,26 @@ test("serializeClass includes coverImagePath", () => {
   assert.equal(serialized.enrollmentCount, 3);
 });
 
-test("resolveCapacity defaults both private class types to 1", () => {
+test("resolveCapacity limits Fixed Private to one and leaves Flexible Private without a class-wide limit", () => {
   assert.equal(resolveCapacity(ClassType.FIXED_PRIVATE, null), 1);
   assert.equal(resolveCapacity(ClassType.FIXED_PRIVATE, undefined), 1);
-  assert.equal(resolveCapacity(ClassType.FLEXIBLE_PRIVATE, null), 1);
-  assert.equal(resolveCapacity(ClassType.FLEXIBLE_PRIVATE, undefined), 1);
+  assert.equal(resolveCapacity(ClassType.FLEXIBLE_PRIVATE, null), null);
+  assert.equal(resolveCapacity(ClassType.FLEXIBLE_PRIVATE, undefined), null);
+  assert.equal(resolveCapacity(ClassType.FLEXIBLE_PRIVATE, 1), null);
   assert.equal(resolveCapacity(ClassType.FIXED_GROUP, null), null);
   assert.equal(resolveCapacity(ClassType.FIXED_GROUP, 12), 12);
+});
+
+test("creating a Flexible Private class persists a null capacity for legacy capacity input", async t => {
+  const create = t.mock.fn(async ({ data }: { data: { capacity: number | null } }) => data);
+  const db = { class: { create } } as unknown as Pick<typeof prisma, "class">;
+
+  await createClass("tutor", {
+    name: "Speaking", classType: ClassType.FLEXIBLE_PRIVATE, tuitionPolicy: TuitionPolicy.HOURLY,
+    tuitionAmount: 200000, capacity: 1,
+  }, db);
+
+  assert.equal(create.mock.calls[0].arguments[0].data.capacity, null);
 });
 
 function archivedClassDb() {

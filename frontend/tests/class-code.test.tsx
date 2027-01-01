@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { ClassesPage } from "../src/pages/tutor/classes";
+import { TutorClassMembersPage } from "../src/pages/tutor/class-members";
 import * as classService from "../src/services/class-service";
 import type { ClassItem } from "../src/services/class-service";
 
 vi.mock("../src/services/class-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/services/class-service")>()),
   fetchClasses: vi.fn(),
+  fetchClass: vi.fn(),
+  fetchClassMembers: vi.fn(),
   updateClass: vi.fn(),
   generateClassCode: vi.fn(),
 }));
@@ -23,18 +27,27 @@ const CLASS: ClassItem = {
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
-it("generates a code, shows it on the card, and asks before replacing it", async () => {
-  vi.mocked(classService.fetchClasses).mockResolvedValue([CLASS]);
+function renderOverview(cls: ClassItem) {
+  vi.mocked(classService.fetchClass).mockResolvedValue(cls);
+  vi.mocked(classService.fetchClassMembers).mockResolvedValue({
+    class: { ...cls, activeStudentCount: 2, scheduledLessonCount: 0 }, items: [], recurringSchedules: [],
+  });
+  render(<MemoryRouter initialEntries={["/tutor/classes/cls-1"]}>
+    <Routes><Route path="/tutor/classes/:classId" element={<TutorClassMembersPage />} /></Routes>
+  </MemoryRouter>);
+}
+
+it("generates a code, shows it on the overview, and asks before replacing it", async () => {
   vi.mocked(classService.generateClassCode)
     .mockResolvedValueOnce({ ...CLASS, publicCode: "K7MPX2QA", enrollmentCount: 0 })
     .mockResolvedValueOnce({ ...CLASS, publicCode: "B3NRT8WY", enrollmentCount: 0 });
   const user = userEvent.setup();
-  render(<ClassesPage />);
+  renderOverview(CLASS);
 
-  await user.click(await screen.findByRole("button", { name: "Class code for Toán 9" }));
+  await user.click(await screen.findByRole("button", { name: "Class code" }));
   await user.click(screen.getByRole("button", { name: "Generate code" }));
   await waitFor(() => expect(screen.getByRole("status", { name: "Class code" }).textContent).toBe("K7MPX2QA"));
-  expect(screen.getByText("2 / 8")).toBeTruthy();
+  expect(screen.getByText("Active students").nextElementSibling?.textContent).toBe("2");
 
   await user.click(screen.getByRole("button", { name: "Replace with a new code" }));
   expect(classService.generateClassCode).toHaveBeenCalledTimes(1);
@@ -42,18 +55,16 @@ it("generates a code, shows it on the card, and asks before replacing it", async
   await waitFor(() => expect(screen.getByRole("status", { name: "Class code" }).textContent).toBe("B3NRT8WY"));
 
   await user.click(screen.getByRole("button", { name: "Done" }));
-  expect(screen.getByRole("button", { name: "Class code for Toán 9: B3NRT8WY" })).toBeTruthy();
+  expect(screen.getByText("B3NRT8WY")).toBeTruthy();
 });
 
 it("explains why a code does not work yet and fixes it in place", async () => {
   const closed = { ...CLASS, publicCode: "K7MPX2QA", selfEnrollmentEnabled: false };
-  vi.mocked(classService.fetchClasses).mockResolvedValue([closed]);
   vi.mocked(classService.updateClass).mockResolvedValue({ ...closed, selfEnrollmentEnabled: true });
   const user = userEvent.setup();
-  render(<ClassesPage />);
+  renderOverview(closed);
 
-  await user.click(await screen.findByRole("button", { name: "Actions" }));
-  await user.click(screen.getByRole("menuitem", { name: "Class code" }));
+  await user.click(await screen.findByRole("button", { name: "Class code" }));
   expect(screen.getByText("Self-enrollment is off")).toBeTruthy();
 
   await user.click(screen.getByRole("button", { name: "Turn on" }));
@@ -63,8 +74,9 @@ it("explains why a code does not work yet and fixes it in place", async () => {
 
 it("opens just the selected class from global search and restores all classes", async () => {
   vi.mocked(classService.fetchClasses).mockResolvedValue([CLASS, { ...CLASS, id: "other", name: "English" }]);
-  render(<ClassesPage initialClassId="other" />);
-  expect(await screen.findByText("English")).toBeTruthy();
+  render(<MemoryRouter><ClassesPage initialClassId="other" /></MemoryRouter>);
+  expect((await screen.findByRole("link", { name: "English", exact: true })).getAttribute("href")).toBe("/tutor/classes/other");
+  expect(screen.queryByRole("link", { name: "View students in English" })).toBeNull();
   expect(screen.queryByText(CLASS.name)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Show all classes" }));
   expect(screen.getByText(CLASS.name)).toBeTruthy();

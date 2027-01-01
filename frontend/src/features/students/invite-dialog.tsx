@@ -16,15 +16,18 @@ type InviteDialogProps = {
   student: Student;
   /** Names of the classes the student is enrolled in; the link covers all of them. */
   classNames: string[];
-  onBack: () => void;
+  onBack?: () => void;
   onClose: () => void;
+  copyOnly?: boolean;
+  /** Opens the student form, so the tutor can fix what the student asked to correct. */
+  onEdit?: () => void;
 };
 
 function messageOf(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-export function InviteDialog({ student, classNames, onBack, onClose }: InviteDialogProps) {
+export function InviteDialog({ student, classNames, onBack, onClose, copyOnly = false, onEdit }: InviteDialogProps) {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [current, setCurrent] = useState<InviteStatus | null>(null);
   // The link exists only in the response that created it, so it is kept here.
@@ -101,14 +104,12 @@ export function InviteDialog({ student, classNames, onBack, onClose }: InviteDia
     <Dialog
       open
       title={`Invite ${student.fullName}`}
-      description={`${student.fullName} can use the link to connect their account and see ${
-        classNames.length === 1 ? "this class" : `all ${classNames.length} classes`
-      }: ${classNames.join(", ")}.`}
-      onClose={onClose}
+      description={`This link connects ${student.fullName}'s account to their profile and gives them access to their eligible classes: ${classNames.join(", ")}.`}
+      onClose={() => { if (!saving) onClose(); }}
       footer={
         <>
-          <Button variant="secondary" onClick={onBack}>
-            Back
+          <Button variant="secondary" disabled={saving} onClick={onBack ?? onClose}>
+            {onBack ? "Back" : "Close"}
           </Button>
           {showForm && (
             <Button type="submit" form="invite-form" loading={saving}>
@@ -117,14 +118,14 @@ export function InviteDialog({ student, classNames, onBack, onClose }: InviteDia
           )}
           {status === "ready" && !linked && created && (
             <>
-              <Button
+              {!copyOnly && <Button
                 variant="secondary"
                 icon={created.emailedAt ? "check" : undefined}
                 loading={emailing}
                 onClick={() => emailLink(created)}
               >
                 {created.emailedAt ? "Email sent. Send again" : "Send by email"}
-              </Button>
+              </Button>}
               <Button icon={copy === "copied" ? "check" : undefined} onClick={() => copyLink(link)}>
                 {copy === "copied" ? "Copied" : "Copy link"}
               </Button>
@@ -164,14 +165,19 @@ export function InviteDialog({ student, classNames, onBack, onClose }: InviteDia
           <Banner tone="warning" title="The student asked for a correction">
             “{previous.correctionNote}” Fix the details, then create a new link. The old link no longer
             works.
+            {onEdit && (
+              <div style={{ marginTop: "var(--space-2)" }}>
+                <Button variant="secondary" size="sm" disabled={saving} onClick={onEdit}>Edit student</Button>
+              </div>
+            )}
           </Banner>
         )}
 
         {showForm && (current?.state === "pending" || current?.state === "expired") && previous && (
           <Banner tone="info" title={current.state === "expired" ? "The last link expired" : "A link was already created"}>
-            Sent to {previous.recipientEmail}, {current.state === "expired" ? "expired" : "expires"} on{" "}
+            {copyOnly ? "For" : "Sent to"} {previous.recipientEmail}, {current.state === "expired" ? "expired" : "expires"} on{" "}
             {formatDMY(new Date(previous.expiresAt))}. For security a link can't be shown again. Create a
-            new link to copy or email it; the old one will stop working.
+            new link to {copyOnly ? "copy it" : "copy or email it"}; the old one will stop working.
           </Banner>
         )}
 
