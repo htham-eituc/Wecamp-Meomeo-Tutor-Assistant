@@ -1,0 +1,35 @@
+.otp-code {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  width: 100%;
+  text-align: center;
+}
+.otp-code__label {
+  width: 100%;
+  margin-bottom: var(--space-3);
+  font-weight: 600;
+}
+.otp-code__digits {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(4px, 2vw, 10px);
+  max-width: 320px;
+  margin-inline: auto;
+}
+.otp-code__digit {
+  min-width: 0;
+  height: 3rem;
+  padding: 0;
+  text-align: center;
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.otp-code__helper {
+  margin: var(--space-3) auto 0;
+  max-width: 38ch;
+  font-size: .875rem;
+  line-height: 1.5;
+  color: var(--color-text-muted, #64748b);
+}

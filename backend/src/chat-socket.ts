@@ -5,8 +5,15 @@ import { env } from './config/env.js';
 import { createSocketIdentity } from './services/socket-identity.js';
 import { createChatService } from './services/chat-service.js';
 import { chatEvents } from './services/chat-events.js';
+import { verifySessionUser } from './config/auth.js';
 
-export function attachChat(server: HttpServer, service = createChatService(), verify = createSocketIdentity(token => supabase.auth.getClaims(token), `${env.supabaseUrl.replace(/\/$/, '')}/auth/v1`)) {
+const verifySocket = createSocketIdentity(async token => {
+  const session = await verifySessionUser(token);
+  if (session.error || !session.data.user) throw new Error('Authentication required.');
+  return supabase.auth.getClaims(token);
+}, `${env.supabaseUrl.replace(/\/$/, '')}/auth/v1`);
+
+export function attachChat(server: HttpServer, service = createChatService(), verify = verifySocket) {
   const io = new Server(server, { cors: { origin: env.clientOrigin }, maxHttpBufferSize: 40000 });
   const onMembership = (id: string, userId: string | null) => {
     if (userId) {
@@ -18,7 +25,7 @@ export function attachChat(server: HttpServer, service = createChatService(), ve
   const onMessage = async (message: { conversationId: string }) => {
     const sockets = await io.in(`chat:${message.conversationId}`).fetchSockets();
     await Promise.all(sockets.map(async socket => {
-      try { await service.member(socket.data.identity.userId, message.conversationId); socket.emit('chat:message', message); }
+      try { await verify(socket.handshake.auth.token); await service.member(socket.data.identity.userId, message.conversationId); socket.emit('chat:message', message); }
       catch { socket.leave(`chat:${message.conversationId}`); socket.emit('chat:revoked', message.conversationId); }
     }));
     io.emit('chat:refresh');
@@ -44,7 +51,7 @@ export function attachChat(server: HttpServer, service = createChatService(), ve
         if (Date.now() >= expiresAt) { ack({ error: 'Session expired.' }); socket.disconnect(true); return; }
         if (Date.now() - windowStart > 10000) { count = 0; windowStart = Date.now(); }
         if (++count > 60) { ack({ error: 'Please slow down.' }); return; }
-        try { ack({ data: await operation(input) }); }
+        try { await verify(socket.handshake.auth.token); ack({ data: await operation(input) }); }
         catch { ack({ error: 'Unable to complete chat request.' }); }
       });
     }
