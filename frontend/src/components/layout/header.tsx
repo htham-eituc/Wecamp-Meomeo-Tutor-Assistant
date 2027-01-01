@@ -24,13 +24,13 @@ const ROUTE_LABELS: Record<string, string> = {
   "tutor/tuition": "Tuition",
   "tutor/messages": "Messages",
   "tutor/profile": "Manage profile",
-  "tutor/settings": "Settings / Privacy",
+  "tutor/settings": "Settings",
   "student/schedule": "Schedule",
   "student/classes": "Classes",
   "student/balance": "My Tuition",
   "student/messages": "Messages",
   "student/profile": "Manage profile",
-  "student/settings": "Settings / Privacy",
+  "student/settings": "Settings",
 };
 
 function toBreadcrumb(pathname: string, pageName?: string): string {
@@ -93,7 +93,7 @@ export function Header({ onMenuClick, userName = "Tutor" }: HeaderProps) {
           className="layout-header__account"
           items={[
             { label: "Manage profile", icon: "edit", onSelect: () => void navigate(`/${area}/profile`) },
-            { label: "Settings / Privacy", icon: "settings", onSelect: () => void navigate(`/${area}/settings`) },
+            { label: "Settings", icon: "settings", onSelect: () => void navigate(`/${area}/settings`) },
             { divider: true },
             {
               label: busy ? "Signing out…" : "Sign out",

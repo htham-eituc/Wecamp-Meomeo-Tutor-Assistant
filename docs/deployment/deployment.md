@@ -1,5 +1,7 @@
 # Zero-cost capstone deployment and recovery
 
+See [the fully deployed architecture diagram](deployment-diagram.md) for the target topology.
+
 ## Architecture and ownership
 
 ```text
@@ -110,22 +112,6 @@ Keep this a non-commercial capstone demonstration within Hobby's included limits
 
 The backend's current notification worker and chat event distribution are process local. Begin with **one backend instance**; multiple instances require shared coordination/pubsub work outside this pipeline.
 
-### Free instance limits, memory and background work
-
-Render Free sleeps after 15 minutes without inbound traffic and can take about a minute to wake on HTTP or a new WebSocket connection. The filesystem is ephemeral. The workspace receives 750 free instance hours monthly, shared across its Free services. Quota exhaustion can suspend services/builds; bandwidth or build usage can be billed when a payment method is present. Check the dashboard's included usage and spending controls; do not purchase additional capacity. Custom domains/TLS and WebSockets are supported. Do not add scheduled keep-alive pings to defeat idle behavior. [Render Free limits](https://render.com/docs/free).
-
-The instance has **512 MB RAM and 0.1 CPU**. The start command limits V8 old-space heap to 256 MiB at runtime only, leaving room for native allocations, buffers, Socket.IO and the PostgreSQL driver. This is not a total-process memory limit or proof of load capacity. Build commands retain their normal heap settings. OCR's default 10 GiB available-CPU-memory check makes that model unsuitable for this instance; `OCR_ENABLED=false` stays in the Blueprint. [Render compute specifications](https://render.com/docs/compute-plans).
-
-Use low-volume capstone traffic and measure actual Render memory during image uploads, AI drafts and concurrent chat. Existing attachment/request limits and the eight-generation concurrency cap do not guarantee 512 MB headroom. A cold-start/idle memory sample is recorded in the verification document when measured; realistic load and provider OOM behavior remain separate checks. If capacity is exceeded, reduce demo traffic/features or accept the limitation; do not auto-upgrade.
-
-`startNotificationWorker()` runs immediately at server start and polls every five seconds while that process is awake. Its SQL outbox lives in Supabase; transactional delivery is deduplicated and failed deliveries are scheduled for retry. During sleep, crashes or redeploys the timer does not run, so notifications are delayed until the next wake/start. This is not an always-on background worker or timely delivery guarantee. No paid worker, cron service or external scheduler is added. Pending records must remain in the shared outbox, not be seeded or cleared for a demo.
-
-### WebSocket cold starts and reconnection
-
-REST and Socket.IO use the same Render HTTP server; the browser uses HTTPS/WSS. Connections can drop on service sleep/restart/deploy, so a connection is not durable state. The client now allows 90 seconds per connection attempt and enables network reconnection with 1-second initial / 10-second maximum retry delay. On each connection it reacquires the session through the auth callback, rejoins active rooms and notifies subscribers to catch up persisted history. Server-initiated auth disconnects use the existing session-refresh path. [Render WebSockets](https://render.com/docs/websocket), [Socket.IO client retry options](https://socket.io/docs/v4/client-options/).
-
-Disconnected sends use the existing authenticated HTTP fallback; connected sends retain a ten-second acknowledgement timeout and stable request IDs for safe explicit retry. Requests may still fail during wake-up; preserve drafts and retry with the same ID. Initial browser API requests do not gain the CI smoke runner's five-minute retry loop, and mutations are not blindly replayed. Active inbound socket messages may keep the process warm; idle sockets and timers are not an uptime guarantee. Verify actual sleep/wake and auth-expiry recovery before a demo; local mock/transport tests cannot prove Render behavior.
-
 ## DNS and Supabase authentication
 
 | Host | DNS configuration |
@@ -211,12 +197,6 @@ The earlier audit found all 17 migrations already applied at its recorded SHA. T
 5. Record the recovery result, merge the repair/revert through protected CI, and re-enable deployment only after smoke and authenticated checks pass.
 
 See [Render pre-deploy commands](https://render.com/docs/deploys#pre-deploy-command) and [Prisma production migration troubleshooting](https://www.prisma.io/docs/orm/prisma-migrate/workflows/patching-and-hotfixing).
-
-## OCR stays independent and disabled
-
-Keep **`OCR_ENABLED=false`** for this zero-cost deployment. Do not create a private Render OCR service, expose a laptop endpoint, or add OCR credentials to the Free backend. Its memory budget cannot accommodate PaddleOCR-VL. Gemini continues to receive the original images through the existing optional AI path; its own quota/billing must be checked separately.
-
-The existing Python source, Dockerfiles, Compose variants, contract CI and manual **Publish OCR image** workflow are retained. They do not start or enable OCR during a website deployment. Leave image publishing unused unless an independent release is needed; no new OCR workflow is added. Model experiments can use already available local hardware according to the [OCR service README](../../services/ocr/README.md). Any future hosted OCR plan or change to this capstone's disabled flag requires a separate decision; it is not part of the free hosting setup.
 
 ## Verification record
 

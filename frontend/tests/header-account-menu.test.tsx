@@ -50,7 +50,7 @@ it("hides the account actions until the picture is clicked", async () => {
   // aria-controls must point at the menu that actually opened.
   expect(document.getElementById(trigger.getAttribute("aria-controls")!)).toBeTruthy();
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-    "Manage profile", "Settings / Privacy", "Sign out",
+    "Manage profile", "Settings", "Sign out",
   ]);
 });
 
@@ -64,7 +64,7 @@ it("sends a tutor to the tutor pages and a student to their own", async () => {
   cleanup();
   renderHeader("/student/schedule");
   await user.click(screen.getByRole("button", { name: /Account menu/ }));
-  await user.click(screen.getByRole("menuitem", { name: "Settings / Privacy" }));
+  await user.click(screen.getByRole("menuitem", { name: "Settings" }));
   expect(navigate).toHaveBeenCalledWith("/student/settings");
 });
 
