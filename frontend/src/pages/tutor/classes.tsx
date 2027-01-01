@@ -20,6 +20,7 @@ import { formatVND } from "../../lib/format";
 import { getImageSources } from "../../services/storage-service";
 import {
   CLASS_TYPE_LABELS,
+  enrollmentLabel,
   TUITION_POLICY_SHORT,
   updateClass,
   archiveClass,
@@ -244,7 +245,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
                     </span>
                     <span className="class-card__stat class-card__stat--subtle">
                       <Icon name="users" size={14} />
-                      {capacity === null
+                      {cls.classType === "FLEXIBLE_PRIVATE" ? enrollmentLabel(cls) : capacity === null
                         ? `${cls.enrollmentCount} ${cls.enrollmentCount === 1 ? "student" : "students"}`
                         : `${cls.enrollmentCount} / ${capacity} seats taken`}
                     </span>

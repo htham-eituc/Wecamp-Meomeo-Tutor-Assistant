@@ -31,7 +31,7 @@ import {
 } from "../../features/student-portal/student-portal-service";
 import { formatDMY, parseISO, toISO } from "../../lib/date";
 import { formatVND } from "../../lib/format";
-import { CLASS_TYPE_LABELS, TUITION_POLICY_SHORT } from "../../services/class-service";
+import { CLASS_TYPE_LABELS, enrollmentLabel, TUITION_POLICY_SHORT } from "../../services/class-service";
 import { getImageSources } from "../../services/storage-service";
 
 function handleCoverError(event: SyntheticEvent<HTMLImageElement>) {
@@ -113,7 +113,7 @@ export function StudentClassesPage() {
 
   // Enrolled classes open their own page with schedule, attendance and tuition.
   function openCard(cls: StudentClassItem) {
-    if (cls.enrollment) navigate(`/student/classes/${cls.id}`);
+    if (cls.enrollment && cls.classType !== "FLEXIBLE_PRIVATE") navigate(`/student/classes/${cls.id}`);
     else setSelected(cls);
   }
 
@@ -214,9 +214,7 @@ export function StudentClassesPage() {
             <div className="classes-grid">
               {visible.map((cls) => {
                 const badge = cardBadge(cls);
-                const isPrivate = cls.classType === "FIXED_PRIVATE" || cls.classType === "FLEXIBLE_PRIVATE";
                 const next = nextLessons.get(cls.id);
-                const capacity = cls.capacity != null ? String(cls.capacity) : isPrivate ? "1" : "∞";
                 return (
                   <Card key={cls.id} padding="none" className="class-card">
                     <div className="class-card__cover">
@@ -237,7 +235,7 @@ export function StudentClassesPage() {
                       <span className="class-card__type-tag">{CLASS_TYPE_LABELS[cls.classType]}</span>
                       <span className="class-card__stat class-card__stat--subtle pw-num">
                         <Icon name="users" size={14} />
-                        {cls.enrollmentCount} / {capacity}
+                        {enrollmentLabel(cls)}
                       </span>
                     </div>
                     <div

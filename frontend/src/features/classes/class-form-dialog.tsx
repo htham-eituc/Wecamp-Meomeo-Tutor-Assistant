@@ -1,3 +1,4 @@
+import { expandSlots } from "../scheduling/schedule-model";
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { ClassScheduleFields, type ScheduleChange } from "./class-schedule-fields";
 import defaultCover from "../../assets/class-cover-default.webp";
@@ -118,6 +119,10 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
       errors.totalSessions = "Required for a course.";
     }
     if (schedule && schedule.end <= schedule.start) errors._form = "End time must be after start time.";
+    if (schedule && form.classType === "FLEXIBLE_PRIVATE") {
+      const { error: issue } = expandSlots([schedule, ...(schedule.additionalSlots ?? [])]);
+      if (issue) errors._form = issue;
+    }
     if (schedule?.weekdays?.length === 0) errors._form = "Select at least one weekday.";
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);

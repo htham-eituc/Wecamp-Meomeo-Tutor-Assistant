@@ -1,8 +1,5 @@
-// Service layer for the Student Portal. Classes, lessons, attendance and bills come from the
-// backend; only private-slot booking is still mock data until its API exists.
-
 import type { CalendarSession, SessionStatus } from "../../components/ui";
-import { addDays, mondayOf, pad2, toISO } from "../../lib/date";
+import { pad2, toISO } from "../../lib/date";
 import { fetchClassByCode, fetchStudentClasses, postEnrollment } from "./student-class-api";
 import {
   fetchLinkStatus,
@@ -48,10 +45,12 @@ export type StudentClassItem = {
 export type StudentLessonItem = CalendarSession & {
   classId: string;
   className: string;
+  classType?: ClassType;
   tutorName: string;
   tutorAvatarPath?: string | null;
   topic?: string;
   /** Missing for mock bookings that have not been saved yet. */
+  cancelBy?: string;
   lessonStatus?: LessonStatusDto;
   attendance?: AttendanceStatusDto;
   makeUpFor?: string | null;
@@ -59,18 +58,9 @@ export type StudentLessonItem = CalendarSession & {
   tutorNote?: string | null;
 };
 
-export type BookableSlotDay = {
-  date: string;
-  label: string;
-  slots: { id: string; time: string; end: string; disabled?: boolean }[];
-};
-
 export type StudentBill = StudentBillDto;
 export type StudentBillsSummary = StudentBillsDto;
 export type StudentLinkStatus = LinkStatusDto;
-
-/** Private-slot booking has no backend yet, so the page hides it until it does. */
-export const BOOKING_AVAILABLE: boolean = false;
 
 export function enrollmentStatusOf(
   enrollment: StudentClassItem["enrollment"],
@@ -160,46 +150,6 @@ export function createInitialClasses(): StudentClassItem[] {
   ];
 }
 
-function createInitialSlots(): BookableSlotDay[] {
-  const mon = mondayOf(new Date());
-  const sat = addDays(mon, 5);
-  const sun = addDays(mon, 6);
-  const nextTue = addDays(mon, 8);
-
-  const fmt = (date: Date, prefix: string) =>
-    `${prefix} ${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}`;
-
-  return [
-    {
-      date: toISO(sat),
-      label: fmt(sat, "Sat"),
-      slots: [
-        { id: "slot-sat-14", time: "14:00", end: "15:30" },
-        { id: "slot-sat-16", time: "16:00", end: "17:30", disabled: true },
-      ],
-    },
-    {
-      date: toISO(sun),
-      label: fmt(sun, "Sun"),
-      slots: [
-        { id: "slot-sun-09", time: "09:00", end: "10:30" },
-        { id: "slot-sun-15", time: "15:00", end: "16:30" },
-      ],
-    },
-    {
-      date: toISO(nextTue),
-      label: fmt(nextTue, "Tue"),
-      slots: [{ id: "slot-tue-18", time: "18:00", end: "19:30" }],
-    },
-  ];
-}
-
-let slotsStore: BookableSlotDay[] = createInitialSlots();
-
-export function resetStudentPortalMockStore(): void {
-  slotsStore = createInitialSlots();
-}
-
 export async function listStudentClasses(): Promise<StudentClassItem[]> {
   return fetchStudentClasses();
 }
@@ -239,6 +189,7 @@ export function toStudentLesson(lesson: StudentLessonDto): StudentLessonItem {
     id: lesson.id,
     classId: lesson.classId,
     className: lesson.className,
+    classType: lesson.classType,
     tutorName: lesson.tutorName,
     // The calendar components label sessions with `student` and `subject`.
     student: lesson.className,
@@ -248,6 +199,7 @@ export function toStudentLesson(lesson: StudentLessonDto): StudentLessonItem {
     end: lesson.end,
     status: lessonDisplayStatus(lesson),
     topic: lesson.topic ?? undefined,
+    cancelBy: lesson.cancelBy,
     lessonStatus: lesson.lessonStatus,
     attendance: lesson.attendance,
     makeUpFor: lesson.makeUpFor,
@@ -294,34 +246,6 @@ export async function getLinkStatus(): Promise<StudentLinkStatus> {
 export async function listStudentSessions(classId?: string, from?: string): Promise<StudentLessonItem[]> {
   const lessons = await fetchStudentLessons({ classId, from });
   return lessons.map(toStudentLesson);
-}
-
-export async function listBookableSlots(): Promise<BookableSlotDay[]> {
-  return slotsStore.map((d) => ({ ...d, slots: d.slots.map((s) => ({ ...s })) }));
-}
-
-export async function bookPrivateSlot(slotId: string): Promise<StudentLessonItem> {
-  for (const day of slotsStore) {
-    const slot = day.slots.find((s) => s.id === slotId);
-    if (!slot) continue;
-    if (slot.disabled) throw new Error("That slot has already been booked.");
-    slot.disabled = true;
-    const created: StudentLessonItem = {
-      id: `ses-${Date.now()}`,
-      classId: "cls-adv-cs",
-      className: "Advanced CS 1-on-1",
-      student: "Advanced CS 1-on-1",
-      subject: "Giang Nguyễn",
-      tutorName: "Giang Nguyễn",
-      date: day.date,
-      start: slot.time,
-      end: slot.end,
-      status: "pending",
-      topic: "Booked 1-on-1 session (awaiting tutor confirmation)",
-    };
-    return { ...created };
-  }
-  throw new Error("Selected slot is no longer available.");
 }
 
 export async function getStudentBills(classId?: string): Promise<StudentBillsSummary> {

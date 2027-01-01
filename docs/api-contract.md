@@ -211,32 +211,19 @@ Example. An eligible absence on January 28 under a January 1–31 enrollment can
 
 Hard deletion is restricted to scheduled sessions without attendance, booking, or make-up references. Preserve other sessions through cancellation/history. Weekly and monthly views use the same range endpoint. Recurring scheduling and group classes are later extensions.
 
-## 5. Availability and booking requests
+## 5. Student private booking (UC18)
+
+The verified student account must have an active enrollment in a published Flexible Private class. The lesson date must also fall within the enrollment. All display times use Vietnam time.
 
 | Method | Path | Input | Response |
 | --- | --- | --- | --- |
-| GET | /availability | Required `from`, `to` | 200 list of Slot |
-| POST | /availability | `{ startsAt, endsAt }` | 201 Slot |
-| DELETE | /availability/:id | Slot ID | 204 |
-| GET | /bookings | Optional `studentId`, `status` | 200 list of Booking |
-| POST | /bookings | `{ studentId, slotId }`; tutor or linked portal user | 201 Booking |
-| PATCH | /bookings/:id | `{ status: "approved" \| "rejected" }` | 200 Booking |
+| GET | /student/availability | None | 200 eligible classes with tutor, policy and future open slots |
+| POST | /student/bookings | `{ classId, slotId, revision }` | 200 `{ id }` of the confirmed lesson |
+| DELETE | /student/bookings/:id | Lesson ID | 200 `{ id }` of the cancelled lesson |
 
-```ts
-type Slot = { id: string; startsAt: string; endsAt: string };
-type Booking = {
-  id: string;
-  studentId: string;
-  slotId: string;
-  status: "pending" | "approved" | "rejected";
-  sessionId: string | null;
-  createdAt: string;
-};
-```
+Each slot supplies its ID, date, time, end, duration in minutes, rate in VND and revision. Echo the revision to confirm the reviewed terms. A change of time, price, enrollment or policy requires a new selection. Confirmation checks both calendars, reserves one slot and creates one lesson and participant with the applicable rate. A retry by the same learner returns the existing booking. A competing learner receives 409. No bill or prepaid deduction is created.
 
-The tutor publishes discrete future slots. Reject overlaps between slots or with existing noncancelled sessions. GET returns only future, unoccupied slots inside the requested range. Reject new requests for unavailable slots or duplicate pending requests from the same student with 409.
-
-Approval rechecks availability and student status, creates a session with the current student rate, and marks the booking approved in one transaction. Reject other pending requests for the same slot in that transaction. Repeating an identical decision returns the existing Booking; changing a decided booking returns `409 INVALID_STATE`. Deleting a referenced slot returns `409 RECORD_IN_USE`. Booking lists sort by createdAt then ID. Portal users never see another student's requests.
+Student lessons expose `cancelBy` for scheduled bookings. Cancellation through this inclusive deadline (two hours before start) preserves history and publishes a replacement slot. A late attempt returns 409 and leaves attendance for the tutor to mark. Both actions queue a tutor notification.
 
 ## 6. Tutor attendance (WM-54)
 
@@ -499,24 +486,23 @@ type Dashboard = {
   todaySessions: Session[];
   pendingFees: { studentId: string; balance: number }[];
   recentActivity: { kind: "attendance" | "payment" | "booking"; recordId: string; occurredAt: string }[];
-  urgentItems: { kind: "unmarked_attendance" | "pending_booking"; recordId: string }[];
+  urgentItems: { kind: "unmarked_attendance"; recordId: string }[];
 };
 type Portal = {
   students: Student[];
   sessions: Session[];
   attendance: Attendance[];
   fees: MonthlyFees[];
-  bookings: Booking[];
 };
 ```
 
-Dashboard todaySessions uses the requested local day, excluding cancelled sessions. Pending fees include each student's positive closing balance for that date's month. Recent activity returns the latest 10 changes, newest first. Urgent items include scheduled sessions ending before the requested day's end without attendance, and pending bookings at request time. These are read-only summaries, not stored duplicate totals.
+Dashboard todaySessions uses the requested local day, excluding cancelled sessions. Pending fees include each student's positive closing balance for that date's month. Recent activity returns the latest 10 changes, newest first. Urgent items include scheduled sessions ending before the requested day's end without attendance. These are read-only summaries, not stored duplicate totals.
 
 The tutor-only endpoint `GET /api/search?q=...` returns up to 10 matches per group, with empty arrays for unmatched groups. Students match student or parent names and phone numbers. Classes match name or subject, including classes without sessions. Sessions match class name, topic, participant name or participant note. Notes match the note text. Optional `studentId` (UUID) restricts all four groups to that student and their enrolled classes within the signed-in tutor's records.
 
 Reports use the shared attendance and fee calculations; progress notes are visible session feedback, not AI-generated content. The type selects the report displayed in the web interface; the JSON response contains the same month-specific source data. Reports are generated on request, so publishing is immediate; there is no separate draft workflow.
 
-Portal returns linked students' data for the selected month and their booking requests. It does not return other students' contacts, activity, or balances. Calendar and booking screens can also use the corresponding authorized endpoints directly.
+Portal returns linked students' data for the selected month including confirmed lessons. It does not return other students' contacts, activity, or balances. Calendar and booking screens can also use the corresponding authorized endpoints directly.
 
 ## 9. Atomic writes and implementation handoffs
 
@@ -526,7 +512,7 @@ Portal returns linked students' data for the selected month and their booking re
 | Token refresh | Rotate the refresh token and invalidate its predecessor together |
 | Invitation acceptance | Consume token and attach student access together |
 | Session creation/rescheduling | Check conflicts and write while preventing concurrent overlaps |
-| Booking approval | Lock request/slot, recheck schedule, create session, and resolve competing requests together |
+| Booking confirmation | Recheck access and conflicts, create one participant and lesson, close the slot and queue the notification together |
 | Attendance update | Save marks, completion and prepaid entries together. Append one history event per changed participant in the same transaction |
 | Payment creation/correction | Save payment state and audit entry together |
 

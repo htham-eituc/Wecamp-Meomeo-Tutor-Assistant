@@ -74,6 +74,23 @@ export function ClassScheduleFields({ classId, classType, totalSessions, onChang
 
   const flexible = classType === "FLEXIBLE_PRIVATE";
   return <section className="pw-radios" aria-label="Class schedule" style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--space-4)" }}>
+    {flexible && !!items?.length && (
+      <Switch label="Add availability" hint="Add open slots without changing existing lessons."
+        checked={!original} onChange={event => {
+          if (event.target.checked) {
+            setOriginal(undefined);
+            const next = initialDraft(toISO(addDays(parseISO(today), 1)));
+            setDraft(next);
+            setEnabled(true);
+            onChange(schedulePayload(next));
+          } else {
+            setOriginal(items[0]);
+            setDraft(lessonDraft(items[0]));
+            setEnabled(false);
+            onChange(undefined);
+          }
+        }} />
+    )}
     {original ? <>
       <Select label="Upcoming lesson" value={original.id}
         options={items!.map(item => ({ value: item.id, label: lessonLabel(item) }))}
@@ -88,7 +105,7 @@ export function ClassScheduleFields({ classId, classType, totalSessions, onChang
           { value: "one", label: "This lesson only" },
           { value: "future", label: "This and following lessons", hint: "Shift the rest of this series by the same amount." },
         ]} />}
-    </> : <Switch label={flexible ? "Add availability" : "Schedule lessons"}
+    </> : !items?.length && <Switch label={flexible ? "Add availability" : "Schedule lessons"}
       hint={flexible ? "Add open slots to Schedule for students to book." : "Save the dates and times to Schedule with this class."}
       checked={enabled} onChange={event => {
         const checked = event.target.checked;
@@ -98,7 +115,7 @@ export function ClassScheduleFields({ classId, classType, totalSessions, onChang
       }} />}
     {(original || enabled) && <>
       <ScheduleFields draft={draft} mode={original ? "reschedule" : "create"} update={update}
-        min={today} allowRepeat={classType !== "WORKSHOP"} />
+        min={today} individual={flexible ? publish : undefined} allowRepeat={classType !== "WORKSHOP"} />
       <small>All times are in Vietnam time (UTC+7). Saving updates your schedule.</small>
     </>}
   </section>;

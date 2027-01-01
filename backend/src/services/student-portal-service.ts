@@ -1,5 +1,5 @@
 import { feedbackEligible, validMakeUps, beforeCutoff, hasHistoricalNote, participates, participationSelect } from "./participation.js";
-import type { AttendanceStatus, BillItemType, LessonStatus, PaymentMethod, Prisma } from "../generated/prisma/client.js";
+import type { AttendanceStatus, BillItemType, ClassType, LessonStatus, PaymentMethod, Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../config/prisma.js";
 import { ServiceError } from "./service-error.js";
 
@@ -56,14 +56,14 @@ export function parseRange(from: unknown, to: unknown): { gte?: Date; lt?: Date 
 const lessonInclude = {
   lessonSession: {
     select: {
-      id: true, tutorId: true,
+      id: true, tutorId: true, availabilitySlotId: true,
       classId: true,
       startsAt: true,
       endsAt: true,
       status: true,
       topic: true,
       cancellationReason: true,
-      class: { select: { tutorId: true, name: true, tutor: { select: { fullName: true } } } },
+      class: { select: { tutorId: true, classType: true, name: true, tutor: { select: { fullName: true } } } },
     },
   },
   makeUpFor: { select: { lessonSession: { select: { startsAt: true } } } },
@@ -77,8 +77,9 @@ type PortalRow = Prisma.LessonParticipantGetPayload<{ include: typeof lessonIncl
 
 type ParticipantRow = Omit<PortalRow, "enrollment" | "lessonSession"> & {
   enrollment: Pick<PortalRow["enrollment"], keyof typeof participationSelect>;
-  lessonSession: Omit<PortalRow["lessonSession"], "tutorId" | "class"> & {
-    class: Pick<PortalRow["lessonSession"]["class"], "name" | "tutor">;
+  lessonSession: Omit<PortalRow["lessonSession"], "tutorId" | "class" | "availabilitySlotId"> & {
+    availabilitySlotId?: string | null;
+    class: Pick<PortalRow["lessonSession"]["class"], "name" | "tutor"> & { classType?: ClassType };
   };
 };
 
@@ -115,10 +116,12 @@ export type StudentLessonView = {
   participantId: string;
   classId: string;
   className: string;
+  classType?: ClassType;
   tutorName: string;
   date: string;
   start: string;
   end: string;
+  cancelBy?: string;
   lessonStatus: LessonStatus;
   attendance: AttendanceStatus;
   /** The date of the missed lesson this one makes up for, if any. */
@@ -136,10 +139,14 @@ export function toLessonView(row: ParticipantRow): StudentLessonView {
     participantId: row.id,
     classId: lesson.classId,
     className: lesson.class.name,
+    classType: lesson.class.classType,
     tutorName: lesson.class.tutor.fullName,
     date: start.date,
     start: start.time,
     end: localParts(lesson.endsAt).time,
+    ...(lesson.availabilitySlotId && lesson.status === "SCHEDULED" && {
+      cancelBy: new Date(+lesson.startsAt - 2 * 3600000).toISOString(),
+    }),
     lessonStatus: lesson.status,
     attendance: row.attendanceStatus,
     makeUpFor: row.makeUpFor ? localParts(row.makeUpFor.lessonSession.startsAt).date : null,

@@ -19,7 +19,6 @@ import {
   lessonDisplayStatus,
   nextLessonByClass,
   toStudentLesson,
-  resetStudentPortalMockStore,
   type StudentClassItem,
 } from "../src/features/student-portal/student-portal-service";
 import { toISO } from "../src/lib/date";
@@ -61,12 +60,18 @@ const today = toISO(new Date());
 const api = vi.hoisted(() => ({
   linked: true,
   lessons: [] as StudentLessonDto[],
+  availability: vi.fn(),
+  confirm: vi.fn(),
+  cancel: vi.fn(),
   lessonsFail: false,
   lessonsGate: null as Promise<void> | null,
   bills: { items: [], summary: { total: 0, paid: 0, remaining: 0 }, prepaid: [] } as StudentBillsDto,
   requests: [] as string[],
 }));
 vi.mock("../src/features/student-portal/student-portal-api", () => ({
+  fetchAvailability: api.availability,
+  confirmBooking: api.confirm,
+  cancelBooking: api.cancel,
   fetchLinkStatus: async () => ({ linked: api.linked, enrollmentCount: api.linked ? 1 : 0 }),
   fetchStudentLessons: async ({ classId }: { classId?: string; from?: string } = {}) => {
     if (api.lessonsGate) await api.lessonsGate;
@@ -100,7 +105,7 @@ const BILL: StudentBillDto = {
 };
 
 beforeEach(() => {
-  resetStudentPortalMockStore();
+  api.availability.mockResolvedValue([]);
   classes = createInitialClasses();
   api.linked = true;
   api.lessons = [];
@@ -146,6 +151,15 @@ describe("StudentClassesPage", () => {
     await user.clear(screen.getByLabelText("Search classes"));
     await user.type(screen.getByLabelText("Search classes"), "nonexistent");
     expect(screen.getByText(/No classes match/)).toBeTruthy();
+  });
+
+  it("keeps Messages and hides Open class for enrolled Flexible Private students", async () => {
+    render(<MemoryRouter><StudentClassesPage /></MemoryRouter>);
+    await userEvent.setup().click(await screen.findByText("Advanced CS 1-on-1"));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("link", { name: /Messages/ }).classList.contains("pw-btn--sm")).toBe(false);
+    expect(dialog.queryByRole("button", { name: "Open class" })).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Enroll" })).toBeNull();
   });
 
   it("allows enrolling in an open class and disables enroll on a full class", async () => {
@@ -254,13 +268,86 @@ describe("StudentSchedulePage", () => {
     expect(screen.getByRole("heading", { name: "Schedule" })).toBeTruthy();
     expect(screen.getByRole("radio", { name: "Week" })).toBeTruthy();
     expect(screen.getByRole("group", { name: "Week schedule" })).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toContain("Loading schedule");
+    expect(screen.getByText(/Loading schedule/)).toBeTruthy();
 
     await act(async () => { finishLessons(); });
     expect(await screen.findByText("No sessions scheduled")).toBeTruthy();
   });
 
-  it("shows saved lessons with attendance and hides booking until its API exists", async () => {
+  it("shows times for one available date and clears the selection when changing dates", async () => {
+    const user = userEvent.setup();
+    api.availability.mockResolvedValue([{
+      classId: "private", className: "Piano", tutorName: "An", policy: "HOURLY",
+      slots: Array.from({ length: 6 }, (_, i) => ({
+        id: "s" + i, date: "2030-01-0" + (i + 1), time: i ? "15:00" : "10:00",
+        end: "16:00", minutes: 60, rate: 120000, revision: "v1",
+      })),
+    }]);
+    render(<MemoryRouter><StudentSchedulePage /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "Book slot" }));
+    expect(screen.queryByRole("radio", { name: /15:00/ })).toBeNull();
+    await user.click(screen.getByRole("radio", { name: /10:00/ }));
+    expect(screen.getByText("Free cancellation until 1 Jan, 08:00")).toBeTruthy();
+    const confirm = screen.getByRole("button", { name: "Confirm booking" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(false);
+    await user.click(screen.getByRole("button", { name: /2 January 2030/ }));
+    expect(confirm.disabled).toBe(true);
+    expect(screen.getAllByRole("radio", { name: /15:00/ })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Next dates" }));
+    expect(screen.getByRole("button", { name: /6 January 2030/ }).getAttribute("aria-pressed")).toBe("true");
+    await user.click(screen.getByRole("button", { name: "Previous dates" }));
+    expect(screen.getByRole("radio", { name: /10:00/ })).toBeTruthy();
+  });
+
+  it("reviews a real slot, confirms it, then cancels the saved lesson", async () => {
+    const user = userEvent.setup();
+    api.availability.mockResolvedValue([{
+      classId: "private", className: "Piano", tutorName: "An", policy: "HOURLY",
+      slots: [{ id: "slot", date: today, time: "10:00", end: "11:30", minutes: 90, rate: 120000, revision: "v1" }],
+    }]);
+    api.confirm.mockImplementationOnce(async () => {
+      api.lessons = [lesson({ classId: "private", classType: "FLEXIBLE_PRIVATE", className: "Piano", start: "10:00", end: "11:30",
+        cancelBy: new Date(Date.now() + 3600000).toISOString() })];
+      return { id: "les-1" };
+    });
+    render(<MemoryRouter><StudentSchedulePage /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "Book slot" }));
+    await user.click(screen.getByRole("radio", { name: /10:00/ }));
+    expect(screen.queryByText(/90 min|120.000 ₫|Booking policy/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Confirm booking" }));
+    expect(api.confirm).toHaveBeenCalledWith("private", "slot", "v1");
+    expect(await screen.findByText("Booking confirmed")).toBeTruthy();
+    await user.click(await within(screen.getByRole("group", { name: "Week schedule" })).findByRole("button", { name: /Piano/ }));
+    expect(screen.queryByRole("button", { name: "Open class" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Cancel booking" }));
+    await user.click(screen.getByRole("button", { name: "Confirm cancellation" }));
+    expect(api.cancel).toHaveBeenCalledWith("les-1");
+    expect(await screen.findByText("Booking cancelled")).toBeTruthy();
+    expect(screen.queryByText("Booking confirmed")).toBeNull();
+    await waitFor(() => expect(screen.queryByText("Booking cancelled")).toBeNull(), { timeout: 4000 });
+  }, 10000);
+
+  it("navigates year to month to week and searches the student agenda by tutor", async () => {
+    const year = new Date().getFullYear();
+    api.lessons = [lesson({ date: year + "-01-15", tutorName: "Mai Tran" }),
+      lesson({ id: "les-2", date: year + "-01-16", tutorName: "Lan Pham", lessonStatus: "CANCELLED" })];
+    const user = userEvent.setup();
+    render(<MemoryRouter><StudentSchedulePage /></MemoryRouter>);
+    await user.click(await screen.findByRole("radio", { name: "Year" }));
+    const january = screen.getByRole("group", { name: "January " + year });
+    await user.click(within(january).getByRole("button", { name: "15/01/" + year }));
+    const agenda = within(screen.getByRole("table", { name: "Lesson agenda" }));
+    expect(agenda.getByText("Lan Pham")).toBeTruthy();
+    await user.type(screen.getByRole("searchbox", { name: "Search lessons" }), "Mai Tran");
+    expect(agenda.getByText("Mai Tran")).toBeTruthy();
+    expect(agenda.queryByText("Lan Pham")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "15/01/" + year + ", 1 sessions" }));
+    expect(screen.getByRole("group", { name: "Week schedule" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Schedule lessons" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Manage / })).toBeNull();
+  });
+
+  it("shows saved lessons with attendance and hides booking without an eligible enrollment", async () => {
     api.lessons = [
       lesson({ id: "les-1", topic: "Prisma ORM", attendance: "PRESENT", lessonStatus: "COMPLETED", tutorNote: "Great work" }),
       lesson({ id: "les-2", start: "08:00", end: "09:00", lessonStatus: "CANCELLED", cancellationReason: "Tutor ill" }),
@@ -276,9 +363,9 @@ describe("StudentSchedulePage", () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("radio", { name: "Month" }));
-    expect(screen.getByText(/Sessions on/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /08:00 – 09:00, Cancelled/ })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /19:30 – 21:00, Present/ }));
+    expect(screen.getByRole("table", { name: "Lesson agenda" })).toBeTruthy();
+    expect(within(screen.getByRole("table", { name: "Lesson agenda" })).getByText("Cancelled")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /View .* at 19:30/ }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Great work")).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Open class" })).toBeTruthy();
@@ -316,11 +403,11 @@ describe("StudentSchedulePage", () => {
     const user = userEvent.setup();
     expect(await screen.findByRole("button", { name: /19:30.*No-show/ })).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: "Month" }));
-    await user.click(screen.getByRole("button", { name: /19:30 – 21:00, No-show/ }));
+    await user.click(screen.getByRole("button", { name: /View .* at 19:30/ }));
     const dialog = screen.getByRole("dialog");
     // Once as the status badge, once as the attendance value.
     expect(within(dialog).getAllByText("No-show")).toHaveLength(2);
-    expect(screen.queryByText("Absent")).toBeNull();
+    expect(within(dialog).queryByText("Absent")).toBeNull();
   });
 
   it("grows the week grid to fit lessons before 8:00 and after 22:00", async () => {
@@ -335,7 +422,7 @@ describe("StudentSchedulePage", () => {
     );
 
     const grid = await screen.findByRole("group", { name: "Week schedule" });
-    const hours = within(grid).getAllByText(/^\d{2}:00$/).map((label) => label.textContent);
+    const hours = Array.from(grid.querySelectorAll(".pw-week__hour"), label => label.textContent);
     expect(hours[0]).toBe("06:00");
     expect(hours.at(-1)).toBe("22:00");
   });
@@ -349,7 +436,7 @@ describe("StudentSchedulePage", () => {
     );
 
     const grid = await screen.findByRole("group", { name: "Week schedule" });
-    const hours = within(grid).getAllByText(/^\d{2}:00$/).map((label) => label.textContent);
+    const hours = Array.from(grid.querySelectorAll(".pw-week__hour"), label => label.textContent);
     expect(hours[0]).toBe("08:00");
     expect(hours.at(-1)).toBe("21:00");
   });
@@ -363,7 +450,7 @@ describe("StudentSchedulePage", () => {
     expect(await screen.findByText("No sessions scheduled")).toBeTruthy();
     expect(screen.getByRole("group", { name: "Week schedule" })).toBeTruthy();
     await userEvent.setup().click(screen.getByRole("radio", { name: "Month" }));
-    expect(screen.getByText("No lessons scheduled for this day.")).toBeTruthy();
+    expect(screen.getByText("No lessons scheduled for this period.")).toBeTruthy();
   });
 });
 

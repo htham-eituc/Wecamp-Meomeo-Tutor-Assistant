@@ -1,3 +1,4 @@
+import type { ClassType } from "../../services/class-service";
 import { authedRequest } from "../../services/authed";
 
 /** Shapes returned by the student-only portal routes (backend student-portal-service). */
@@ -10,12 +11,14 @@ export type StudentLessonDto = {
   participantId: string;
   classId: string;
   className: string;
+  classType?: ClassType;
   tutorName: string;
   /** yyyy-mm-dd, Vietnam time */
   date: string;
   /** HH:mm, Vietnam time */
   start: string;
   end: string;
+  cancelBy?: string;
   lessonStatus: LessonStatusDto;
   attendance: AttendanceStatusDto;
   makeUpFor: string | null;
@@ -77,4 +80,24 @@ export async function fetchStudentLessons(params: { classId?: string; from?: str
 
 export function fetchStudentBills(params: { classId?: string } = {}): Promise<StudentBillsDto> {
   return authedRequest<StudentBillsDto>(`/api/student/bills${query(params)}`);
+}
+
+export type BookingClass = {
+  classId: string;
+  className: string;
+  tutorName: string;
+  policy: "PER_SESSION" | "PER_BOOKED_SESSION" | "HOURLY" | "PREPAID_PACKAGE";
+  slots: { id: string; date: string; time: string; end: string; minutes: number; rate: number; revision: string }[];
+};
+
+export function fetchAvailability() {
+  return authedRequest<BookingClass[]>("/api/student/availability");
+}
+
+export function confirmBooking(classId: string, slotId: string, revision: string) {
+  return authedRequest<{ id: string }>("/api/student/bookings", { method: "POST", body: { classId, slotId, revision } });
+}
+
+export function cancelBooking(id: string) {
+  return authedRequest<{ id: string }>("/api/student/bookings/" + id, { method: "DELETE" });
 }

@@ -6,7 +6,7 @@ import { TutorProfileButton } from '../profile/tutor-profile-button';
 import { ClassChatLink } from "../messaging/class-chat-link";
 import { formatDMY, parseISO } from "../../lib/date";
 import { formatVND } from "../../lib/format";
-import { CLASS_TYPE_LABELS, TUITION_POLICY_LABELS } from "../../services/class-service";
+import { CLASS_TYPE_LABELS, enrollmentLabel, TUITION_POLICY_LABELS } from "../../services/class-service";
 import { getImageSources } from "../../services/storage-service";
 import {
   enrollmentStatusOf,
@@ -37,8 +37,6 @@ export function ClassDetailDialog({
   const [error, setError] = useState("");
 
   const enrollmentStatus = enrollmentStatusOf(item.enrollment);
-  const isPrivate = item.classType === "FIXED_PRIVATE" || item.classType === "FLEXIBLE_PRIVATE";
-  const capacityLabel = item.capacity != null ? String(item.capacity) : isPrivate ? "1" : "∞";
   const isFull = item.capacity != null && item.enrollmentCount >= item.capacity;
   const canEnroll = !item.enrollment && item.selfEnrollmentEnabled && !isFull;
 
@@ -59,6 +57,7 @@ export function ClassDetailDialog({
     <Dialog
       open
       size="md"
+      className="student-class-dialog"
       title={item.name}
       description={CLASS_TYPE_LABELS[item.classType]}
       onClose={onClose}
@@ -68,11 +67,12 @@ export function ClassDetailDialog({
             Close
           </Button>
           {item.enrollment && <ClassChatLink classId={item.id} />}
-          {item.enrollment ? (
+          {item.enrollment && item.classType !== "FLEXIBLE_PRIVATE" && (
             <Button icon="arrow-up-right" onClick={onOpenClass}>
               Open class
             </Button>
-          ) : (
+          )}
+          {!item.enrollment && (
             <Button
               loading={enrolling}
               disabled={!canEnroll}
@@ -130,9 +130,9 @@ export function ClassDetailDialog({
           <dd className="pw-num">
             {item.tuitionAmount === null ? "Price not set" : `${formatVND(item.tuitionAmount)} (${TUITION_POLICY_LABELS[item.tuitionPolicy]})`}
           </dd>
-          <dt>Places</dt>
+          <dt>{item.classType === "FLEXIBLE_PRIVATE" ? "Enrollment" : "Places"}</dt>
           <dd className="pw-num">
-            {item.enrollmentCount} / {capacityLabel}
+            {enrollmentLabel(item)}
           </dd>
           {item.totalSessions != null && (
             <>
