@@ -7,7 +7,6 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import * as feedback from "../src/services/lesson-note-service";
 import { useAuth } from "../src/auth/auth-context";
 import { Header } from "../src/components/layout/header";
-import { BreadcrumbContext } from "../src/components/layout/breadcrumb-context";
 import { LinkPrompt } from "../src/features/student-portal/link-prompt";
 import type {
   StudentBillDto,
@@ -34,7 +33,10 @@ vi.mock("../src/auth/auth-context", () => ({
 // In-memory stand-in for the backend: same rules the server enforces on enrollment.
 let classes: StudentClassItem[] = [];
 vi.mock("../src/features/student-portal/student-class-api", () => ({
-  fetchStudentClasses: async () => classes.map((c) => ({ ...c })),
+  fetchStudentClasses: async () => {
+    if (api.classesGate) await api.classesGate;
+    return classes.map((c) => ({ ...c }));
+  },
   fetchClassByCode: async (code: string) =>
     classes.find((c) => c.publicCode?.toUpperCase() === code.trim().toUpperCase()) ?? null,
   postEnrollment: async (classId: string) => {
@@ -63,8 +65,10 @@ const api = vi.hoisted(() => ({
   availability: vi.fn(),
   confirm: vi.fn(),
   cancel: vi.fn(),
+  classesGate: null as Promise<void> | null,
   lessonsFail: false,
   lessonsGate: null as Promise<void> | null,
+  billsGate: null as Promise<void> | null,
   bills: { items: [], summary: { total: 0, paid: 0, remaining: 0 }, prepaid: [] } as StudentBillsDto,
   requests: [] as string[],
 }));
@@ -80,6 +84,7 @@ vi.mock("../src/features/student-portal/student-portal-api", () => ({
     return api.lessons.filter((l) => !classId || l.classId === classId);
   },
   fetchStudentBills: async ({ classId }: { classId?: string } = {}) => {
+    if (api.billsGate) await api.billsGate;
     api.requests.push(`bills:${classId ?? "all"}`);
     const items = api.bills.items.filter((b) => !classId || b.classId === classId);
     return { ...api.bills, items };
@@ -110,7 +115,9 @@ beforeEach(() => {
   api.linked = true;
   api.lessons = [];
   api.lessonsFail = false;
+  api.classesGate = null;
   api.lessonsGate = null;
+  api.billsGate = null;
   api.bills = { items: [], summary: { total: 0, paid: 0, remaining: 0 }, prepaid: [] };
   api.requests = [];
   window.matchMedia = vi.fn().mockReturnValue({
@@ -133,6 +140,21 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("StudentClassesPage", () => {
+  it("keeps the class page controls visible while classes are loading", async () => {
+    let finishClasses!: () => void;
+    api.classesGate = new Promise<void>((resolve) => { finishClasses = resolve; });
+    render(<MemoryRouter><StudentClassesPage /></MemoryRouter>);
+
+    expect(screen.getByRole("heading", { name: "Classes" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "My classes" })).toBeTruthy();
+    expect(screen.getByLabelText("Search classes")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Loading classes…");
+    expect(document.querySelectorAll(".class-card--loading")).toHaveLength(3);
+
+    await act(async () => { finishClasses(); });
+    expect(await screen.findByText("MeomeoCamp Full-Stack")).toBeTruthy();
+  });
+
   it("lists enrolled classes with cover, tutor name, and supports accent-insensitive search", async () => {
     render(
       <MemoryRouter>
@@ -269,6 +291,11 @@ describe("StudentSchedulePage", () => {
     expect(screen.getByRole("radio", { name: "Week" })).toBeTruthy();
     expect(screen.getByRole("group", { name: "Week schedule" })).toBeTruthy();
     expect(screen.getByText(/Loading schedule/)).toBeTruthy();
+    expect(document.querySelectorAll(".pw-week__session--loading").length).toBeGreaterThan(0);
+    expect(document.querySelectorAll(".lesson-agenda-loading__row")).toHaveLength(3);
+
+    await userEvent.setup().click(screen.getByRole("radio", { name: "Month" }));
+    expect(document.querySelectorAll(".pw-month__loading-chip").length).toBeGreaterThan(0);
 
     await act(async () => { finishLessons(); });
     expect(await screen.findByText("No sessions scheduled")).toBeTruthy();
@@ -465,6 +492,20 @@ describe("StudentClassDetailPage", () => {
     );
   }
 
+  it("keeps the class header and section tabs visible while the class loads", async () => {
+    let finishClasses!: () => void;
+    api.classesGate = new Promise<void>((resolve) => { finishClasses = resolve; });
+    renderClass("cls-fullstack");
+
+    expect(screen.getByRole("heading", { name: "Class", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "All classes" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Schedule" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Loading class…");
+
+    await act(async () => { finishClasses(); });
+    expect(await screen.findByRole("heading", { name: "MeomeoCamp Full-Stack", level: 1 })).toBeTruthy();
+  });
+
   it("shows the class schedule, attendance history and itemized tuition", async () => {
     api.lessons = [
       lesson({ id: "old-1", date: "2026-11-03", attendance: "PRESENT", lessonStatus: "COMPLETED", topic: "Intro" }),
@@ -524,30 +565,29 @@ describe("StudentClassDetailPage", () => {
   });
 });
 
-describe("Header breadcrumb", () => {
-  it("labels class detail routes without exposing the class id", () => {
-    render(
-      <MemoryRouter initialEntries={["/student/classes/cls-fullstack"]}>
-        <BreadcrumbContext.Provider value={{ pageLabel: "ZZ-TEST English B2", setPageLabel: () => {} }}>
-          <Header />
-        </BreadcrumbContext.Provider>
-      </MemoryRouter>,
-    );
-    expect(screen.getByText("Student / Classes / ZZ-TEST English B2")).toBeTruthy();
-  });
-
-  it("names the tuition page like the menu does", () => {
-    render(<MemoryRouter initialEntries={["/student/balance"]}><Header /></MemoryRouter>);
-    expect(screen.getByText("Student / My Tuition")).toBeTruthy();
-  });
-
-  it("uses the settings title for the current route", () => {
-    render(<MemoryRouter initialEntries={["/tutor/settings"]}><Header /></MemoryRouter>);
-    expect(screen.getByText("Tutor / Settings")).toBeTruthy();
+describe("Header", () => {
+  it("does not display route breadcrumbs", () => {
+    render(<MemoryRouter initialEntries={["/student/classes/cls-fullstack"]}><Header /></MemoryRouter>);
+    expect(document.querySelector(".layout-header__title")).toBeNull();
+    expect(screen.queryByText(/Student \/ Classes/)).toBeNull();
   });
 });
 
 describe("StudentBalancePage", () => {
+  it("keeps tuition summaries and payment history visible while bills load", async () => {
+    let finishBills!: () => void;
+    api.billsGate = new Promise<void>((resolve) => { finishBills = resolve; });
+    render(<MemoryRouter><StudentBalancePage /></MemoryRouter>);
+
+    expect(screen.getByRole("heading", { name: "My Tuition" })).toBeTruthy();
+    expect(screen.getByText("Remaining").closest(".pw-stat")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Payment history" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Loading tuition…");
+
+    await act(async () => { finishBills(); });
+    expect(await screen.findByText("No tuition bills yet")).toBeTruthy();
+  });
+
   it("does not highlight Remaining once everything is paid", async () => {
     api.bills = { items: [BILL], summary: { total: 3000000, paid: 3000000, remaining: 0 }, prepaid: [] };
     render(<MemoryRouter><StudentBalancePage /></MemoryRouter>);

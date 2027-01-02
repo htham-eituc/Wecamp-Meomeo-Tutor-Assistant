@@ -66,9 +66,15 @@ export function LessonAgenda<T extends CalendarSession & { classId: string }>({
         {agendaDates && <p className="page-header__desc">Custom date range</p>}
         {agendaDates && <Button variant="ghost" size="sm" onClick={() => { setAgendaDates(null); setAgendaPage(1); }}>Use calendar dates</Button>}
       </div>
-      <p className="page-header__desc" role="status">Showing {shownAgenda.length ? agendaOffset + 1 : 0}–{agendaOffset + shownAgenda.length} of {agenda.length} lessons</p>
+      <p className="page-header__desc" role="status">
+        {loading ? "Loading lessons…" : `Showing ${shownAgenda.length ? agendaOffset + 1 : 0}–${agendaOffset + shownAgenda.length} of ${agenda.length} lessons`}
+      </p>
       <Table caption="Lesson agenda" rowKey="id" rows={shownAgenda}
-        empty={loading ? <p>Loading lessons...</p> : loadError ? <p>Unable to load lessons.</p> : <EmptyState title={hasAgendaFilters ? "No matching lessons" : "No lessons yet"}
+        empty={loading ? <div className="lesson-agenda-loading" aria-hidden="true">
+          {[0, 1, 2].map(row => <div className="lesson-agenda-loading__row" key={row}>
+            {[0, 1, 2, 3, 4, 5].map(cell => <span key={cell} />)}
+          </div>)}
+        </div> : loadError ? <p>Unable to load lessons.</p> : <EmptyState title={hasAgendaFilters ? "No matching lessons" : "No lessons yet"}
           body={hasAgendaFilters ? "Try another search or clear the filters." : student ? "No lessons scheduled for this period." : "Schedule a lesson to get started."} />}
 
         columns={[

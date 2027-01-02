@@ -19,7 +19,6 @@ import {
   SegmentedControl,
 } from "../../components/ui";
 import { TUITION_POLICY_LABELS } from "../../services/class-service";
-import { parseISO } from "../../lib/date";
 import {
   draftFor,
   handoff,
@@ -164,16 +163,7 @@ export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, s
         </Button>
         <Delivery lesson={l} />
       </div>
-      <PageHeader
-        title={l.name}
-        description={
-          parseISO(l.date).toLocaleDateString("en-GB", { dateStyle: "long" }) +
-          " · " +
-          l.time + (l.endTime ? "–" + l.endTime : "") +
-          " · " +
-          l.kind
-        }
-      />
+      <PageHeader title={l.name} />
       {success && <Banner tone="success">{success}</Banner>}
       {reason && <Banner>{reason}</Banner>}
       {l.includedFor ? (

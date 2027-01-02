@@ -196,7 +196,14 @@ export function TutorClassMembersPage() {
       <PageHeader title="Class" />
       {error === "missing" ? <EmptyState title="Class not found" body="Choose a class from your list." />
         : error ? <Banner tone="danger" title="Could not load class"><Button size="sm" variant="secondary" onClick={reload}>Try again</Button></Banner>
-        : <Card padding="lg"><p role="status">Loading class…</p></Card>}
+        : <div className="student-section" aria-busy="true">
+          <Tabs idPrefix="tutor-class" aria-label="Class sections" activeId={tab}
+            onChange={id => setParams(id === "students" ? { tab: id } : {}, { replace: true })}
+            tabs={[{ id: "overview", label: "Overview" }, { id: "students", label: "Students" }]} />
+          <section id={`tutor-class-panel-${tab}`} role="tabpanel" aria-labelledby={`tutor-class-tab-${tab}`}>
+            <p role="status">Loading class…</p>
+          </section>
+        </div>}
     </>
   );
 

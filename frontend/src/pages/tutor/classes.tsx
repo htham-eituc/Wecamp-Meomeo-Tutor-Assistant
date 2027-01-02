@@ -145,7 +145,6 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
     <>
       <PageHeader
         title="Classes"
-        description="Create classes and set their fee rules."
         actions={<Button icon="plus" onClick={() => setFormTarget("new")}>New class</Button>}
       />
 

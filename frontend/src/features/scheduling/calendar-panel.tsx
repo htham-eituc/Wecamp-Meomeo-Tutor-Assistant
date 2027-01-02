@@ -5,13 +5,14 @@ import type { CalendarPeriod } from "./use-calendar-period";
 type Props = {
   period: CalendarPeriod;
   sessions: CalendarSession[];
+  loading?: boolean;
   student?: boolean;
   selectedId?: string;
   onSelect: (session: CalendarSession) => void;
   onSlotClick?: (date: string, time: string) => void;
 };
 
-export function CalendarPanel({ period, sessions: calendarLessons, student, selectedId, onSelect: select, onSlotClick }: Props) {
+export function CalendarPanel({ period, sessions: calendarLessons, loading = false, student, selectedId, onSelect: select, onSlotClick }: Props) {
   const { date, view, anchor, periodStart, periodEnd, periodLabel, navigate, changeCalendarDate, changeCalendarView } = period;
   const from = toISO(periodStart);
   const to = toISO(periodEnd);
@@ -33,12 +34,12 @@ export function CalendarPanel({ period, sessions: calendarLessons, student, sele
           </nav>
           <h2 className="heading" aria-live="polite">{periodLabel}</h2>
         </div>
-        {view === "week" && <WeekGrid weekStart={date} selectedId={selectedId} sessions={visible.filter((lesson) => lesson.status !== "cancelled")}
+        {view === "week" && <WeekGrid weekStart={date} selectedId={selectedId} loading={loading} sessions={visible.filter((lesson) => lesson.status !== "cancelled")}
           startHour={Math.min(student ? 8 : 7, ...visible.map(lesson => Math.floor(toMinutes(lesson.start) / 60)))}
           endHour={Math.max(student ? 22 : 21, ...visible.map(lesson => Math.ceil(toMinutes(lesson.end ?? lesson.start) / 60)))}
           onSelect={select}
           onSlotClick={onSlotClick} />}
-        {view === "month" && <MonthGrid year={anchor.getFullYear()} month={anchor.getMonth()} sessions={visible}
+        {view === "month" && <MonthGrid year={anchor.getFullYear()} month={anchor.getMonth()} loading={loading} sessions={visible}
           selectedDate={date} onSelectDay={(day) => { changeCalendarDate(day); changeCalendarView("week"); }} />}
         {view === "year" && <div className="pw-tablewrap__scroll" role="group" aria-label="Year schedule">
           <table className="pw-table" role="presentation"><tbody>

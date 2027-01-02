@@ -263,7 +263,6 @@ export function DashboardPage() {
     <>
       <PageHeader
         title="Dashboard"
-        description="Today's lessons, unpaid tuition and key figures."
         actions={<span className="dash-date">{formatDMY(new Date())}</span>}
       />
       <Metrics />

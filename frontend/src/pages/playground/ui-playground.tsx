@@ -94,7 +94,6 @@ export function UiPlaygroundPage() {
     <>
       <PageHeader
         title="UI playground"
-        description="Preview of the shared components from the MeoDesk v3 design system."
       />
 
       <Section title="Buttons">

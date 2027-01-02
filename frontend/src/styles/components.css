@@ -262,6 +262,11 @@
 .pw-table__strong { font-weight: 600; }
 .pw-table__actions { width: 1%; white-space: nowrap; text-align: right; }
 .pw-table__empty { padding: var(--space-8) var(--space-5); text-align: center; color: var(--ink-muted); }
+.lesson-agenda-loading { display: grid; gap: var(--space-4); }
+.lesson-agenda-loading__row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-4); align-items: center; }
+.lesson-agenda-loading__row span { height: 0.75rem; border-radius: var(--radius-sm); background: var(--surface-sunken); }
+.lesson-agenda-loading__row span:first-child { width: 70%; }
+.lesson-agenda-loading__row span:nth-child(3) { width: 80%; }
 .pw-table__sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .pw-table__sort:hover { color: var(--ink); }
 .pw-table__sort:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
@@ -306,6 +311,9 @@
 }
 .pw-week__col.is-today { background-color: var(--accent-soft); }
 .pw-week__session { position: absolute; padding: 0 2px; container: lesson / size; }
+.pw-week__session--loading { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-sm); background: var(--surface-sunken); pointer-events: none; }
+.pw-week__session--loading span { height: 0.75rem; border-radius: var(--radius-sm); background: var(--line); }
+.pw-week__session--loading span:last-child { width: 65%; }
 .pw-week__now { position: absolute; left: 0; right: 0; z-index: 1; height: 2px; margin-top: -1px; background: var(--accent-strong); pointer-events: none; }
 .pw-week__now::before { content: ""; position: absolute; left: 0; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: inherit; }
 .pw-week__session > .pw-session { height: 100%; overflow: hidden; }
@@ -353,6 +361,7 @@
 .pw-mchip--makeup { background: var(--makeup-soft); color: var(--makeup); }
 .pw-mchip--pending { background: var(--warning-soft); color: var(--warning); }
 .pw-mchip--cancelled { text-decoration: line-through; background: var(--danger-soft); color: var(--danger); }
+.pw-month__loading-chip { display: block; height: 18px; border-radius: var(--radius-sm); background: var(--surface-sunken); }
 .pw-month__more { padding-left: 6px; font: 600 12px/16px var(--font-sans); color: var(--ink-muted); }
 
 /* ---------- DatePicker / TimePicker ---------- */
@@ -500,6 +509,14 @@
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: var(--space-4);
 }
+.classes-grid--loading { align-items: stretch; }
+.class-card--loading { overflow: hidden; }
+.class-card__loading-cover { height: 120px; background: var(--surface-sunken); }
+.class-card__loading-body { display: grid; gap: var(--space-3); padding: var(--space-4); }
+.class-card__loading-line { height: 0.75rem; border-radius: var(--radius-sm); background: var(--surface-sunken); }
+.class-card__loading-line:nth-child(2) { width: 72%; }
+.class-card__loading-line:nth-child(3) { width: 88%; }
+.class-card__loading-line:nth-child(4) { width: 56%; }
 
 .class-card { display: flex; flex-direction: column; overflow: visible; transition: border-color .15s ease-out, box-shadow .15s ease-out; }
 .class-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow-sm); }

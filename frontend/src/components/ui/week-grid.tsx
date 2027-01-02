@@ -78,6 +78,7 @@ type WeekGridProps = {
   today?: string;
   startHour?: number;
   endHour?: number;
+  loading?: boolean;
   hourHeight?: number;
   selectedId?: string;
   onSelect?: (session: CalendarSession) => void;
@@ -93,6 +94,7 @@ export function WeekGrid({
   today = toISO(new Date()),
   startHour = 7,
   endHour = 21,
+  loading = false,
   hourHeight = 56,
   selectedId,
   onSelect,
@@ -112,7 +114,7 @@ export function WeekGrid({
   const totalHeight = (endHour - startHour) * hourHeight;
 
   return (
-    <div className={cx("pw-week", className)} role="group" aria-label={ariaLabel}>
+    <div className={cx("pw-week", className)} role="group" aria-label={ariaLabel} aria-busy={loading}>
       <div className="pw-week__scroll">
         <div
           className="pw-week__inner"
@@ -138,7 +140,7 @@ export function WeekGrid({
                 </div>
               ))}
             </div>
-            {days.map((day) => {
+            {days.map((day, dayIndex) => {
               const iso = toISO(day);
               const items = sessions
                 .filter((session) => session.date === iso)
@@ -171,6 +173,20 @@ export function WeekGrid({
                       style={{ top: ((nowMinutes - startHour * 60) * hourHeight) / 60 }}
                       aria-hidden="true"
                     />
+                  )}
+                  {loading && [1, 3, 5].includes(dayIndex) && (
+                    <div
+                      className="pw-week__session pw-week__session--loading"
+                      style={{
+                        top: Math.min((2 + dayIndex % 3) * hourHeight, Math.max(0, totalHeight - hourHeight)),
+                        height: Math.min(hourHeight, totalHeight),
+                        left: "6%",
+                        width: "88%",
+                      }}
+                      aria-hidden="true"
+                    >
+                      <span /><span />
+                    </div>
                   )}
                   {laidOut.map((item) => {
                     const duration = item.end - item.start;

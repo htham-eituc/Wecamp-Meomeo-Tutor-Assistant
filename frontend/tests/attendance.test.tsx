@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { Attendance } from "../src/pages/tutor/attendance";
@@ -98,6 +98,35 @@ function setup(id: string, fail = false) {
   );
   return { user: userEvent.setup(), service };
 }
+it("keeps the attendance page header visible while classes load", async () => {
+  const service = mockService([], "", 0, [{ id: "club", name: "Club" }]);
+  let finish!: (rows: { id: string; name: string }[]) => void;
+  vi.spyOn(service, "classes").mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  render(<MemoryRouter><Attendance service={service} /></MemoryRouter>);
+
+  expect(screen.getByRole("heading", { name: "Attendance" })).toBeTruthy();
+  expect(screen.getByRole("radiogroup", { name: "View" })).toBeTruthy();
+  expect(screen.getByLabelText("Class")).toHaveProperty("disabled", true);
+  expect(screen.getByLabelText("Previous period")).toBeTruthy();
+  expect(screen.getByText("Present").closest(".att-legend")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Attendance matrix" })).toBeTruthy();
+  expect(screen.getByRole("table", { name: "Attendance matrix loading" })).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("Loading attendance…");
+
+  await userEvent.setup().click(screen.getByLabelText("Previous period"));
+  expect(service.classes).toHaveBeenCalledTimes(1);
+
+  await act(async () => { finish([{ id: "club", name: "Club" }]); });
+  expect(await screen.findByLabelText("Class")).toBeTruthy();
+});
+it("shows an empty class state after loading finishes without classes", async () => {
+  const service = mockService([], "", 0, []);
+  render(<MemoryRouter><Attendance service={service} /></MemoryRouter>);
+
+  expect(await screen.findByRole("heading", { name: "No classes available" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "No classes available" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "Loading classes…" })).toBeNull();
+});
 it("keeps draft on failure, retries, completes with pending, corrects and discards safely", async () => {
   const { user, service } = setup("english", true);
   const click = async (name: string) => user.click(await screen.findByRole("button", { name }));

@@ -46,8 +46,6 @@
 }
 
 .settings-page__item[aria-current="page"] {
-  border-left: 3px solid var(--accent-strong);
-  padding-left: 9px;
   background: var(--accent-soft);
   font-weight: 700;
 }

@@ -141,7 +141,6 @@ export function StudentSchedulePage() {
     <>
       <PageHeader
         title="Schedule"
-        description="Lessons in all your classes, including cancelled and make-up lessons."
         actions={
           choices.length > 0 && <Button
             icon="plus"
@@ -178,7 +177,7 @@ export function StudentSchedulePage() {
             Lessons your tutor schedules for your classes will appear here.
           </Banner>
         )}
-        <CalendarPanel student period={period} sessions={filteredSessions} selectedId={selectedSession?.id}
+        <CalendarPanel student loading={status === "loading"} period={period} sessions={filteredSessions} selectedId={selectedSession?.id}
           onSelect={session => openDetails(sessions.find(item => item.id === session.id) ?? null)} />
         <LessonAgenda student loading={status === "loading"} loadError={status === "error" ? "Unable to load schedule" : ""} period={period} lessons={sessions} classes={classOptions}
           searchNames={lesson => [lesson.tutorName, lesson.topic ?? ""]}
