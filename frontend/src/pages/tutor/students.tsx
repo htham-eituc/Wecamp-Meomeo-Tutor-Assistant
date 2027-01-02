@@ -211,7 +211,7 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
     ),
   }];
   if (!narrow) columns.push(
-    { key: "phone", header: "Phone", width: "1%", render: student => student.phone ?? "—" },
+    { key: "phone", header: "Phone", render: student => <span className="student-directory__phone">{student.phone ?? "—"}</span> },
     { key: "status", header: "Student status", render: student => <ProfileStatus student={student} /> },
     { key: "access", header: "Account access", render: student => <StudentAccountBadge {...student} /> },
   );

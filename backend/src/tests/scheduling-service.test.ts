@@ -486,6 +486,23 @@ test("rejects overlapping, malformed or excessive slots before writing any avail
   assert.equal(f.batches.length, 0);
 });
 
+test("class save reports the original slot number and conflicting weekly occurrence in Vietnam time", async () => {
+  const f = fixture();
+  f.tx.class.findFirst = async () => ({ id: classId, classType: "FLEXIBLE_PRIVATE", status: "PUBLISHED",
+    tuitionPolicy: "HOURLY", tuitionAmount: 100000n, plannedSessionCount: 12 });
+  const change = { date: "2090-02-01", start: "09:00", end: "10:00", requestId, additionalSlots: [
+    { date: "2090-01-01", start: "06:00", end: "07:00", weekdays: [new Date("2090-01-01").getUTCDay() || 7], count: 2 },
+  ] };
+  f.tx.lessonSession.findMany = async () => [
+    { id: lessonId, startsAt: new Date("2090-01-07T23:30Z"), endsAt: new Date("2090-01-08T00:30Z") },
+  ];
+  await assert.rejects(f.service.saveClassSchedule(tutor, change, { classId }, async () => ({ id: classId })), {
+    status: 409, code: "SCHEDULE_CONFLICT",
+    message: "Slot 2 (08/01/2090, 06:00 - 07:00) overlaps an existing lesson or open slot.",
+  });
+  assert.equal(f.batches.length, 0);
+});
+
 test("weekly and one-time slots share one batch and reject later conflicts", async () => {
   const f = fixture();
   f.tx.class.findFirst = async () => ({ id: classId, classType: "FLEXIBLE_PRIVATE", status: "PUBLISHED",

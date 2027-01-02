@@ -99,6 +99,7 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
   const [help, setHelp] = useState<"types" | "policies" | null>(null);
   const priceFieldId = useId();
   const [schedule, setSchedule] = useState<ScheduleChange>();
+  const availability = editingClass?.classType === "FLEXIBLE_PRIVATE" ? schedule : undefined;
   const scheduleRequest = useRef<{ key: string; id: string } | null>(null);
   const pendingCovers = useRef(new Set<string>());
   const coverGeneration = useRef(0);
@@ -273,7 +274,7 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
       }
     >
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-        {formErrors._form && <p style={{ color: "var(--danger)", font: "var(--text-body-sm)" }}>{formErrors._form}</p>}
+        {!availability && formErrors._form && <p style={{ color: "var(--danger)", font: "var(--text-body-sm)" }}>{formErrors._form}</p>}
         <div className="cover-upload">
           <img
             src={form.coverPreview ?? defaultCover}
@@ -386,7 +387,13 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
         )}
         {editingClass?.status !== "COMPLETED" && editingClass?.status !== "ARCHIVED" && (
           <ClassScheduleFields key={editingClass?.id ?? form.classType} classId={editingClass?.id}
-            classType={form.classType} totalSessions={Number(form.totalSessions)} onChange={setSchedule} />
+            classType={form.classType} totalSessions={Number(form.totalSessions)} onChange={next => {
+              setSchedule(next);
+              setFormErrors(prev => ({ ...prev, _form: "" }));
+            }} />
+        )}
+        {availability && formErrors._form && (
+          <p role="alert" style={{ color: "var(--danger)", font: "var(--text-body-sm)", whiteSpace: "pre-line" }}>{formErrors._form}</p>
         )}
         <div style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--space-4)" }}>
           <Switch

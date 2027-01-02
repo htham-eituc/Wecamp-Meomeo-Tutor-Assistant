@@ -802,7 +802,8 @@
 
 .student-directory__student { display: grid; gap: var(--space-1); }
 .student-directory__identity { display: flex; align-items: center; gap: var(--space-2); }
-.student-directory__phone { color: var(--ink-muted); font: var(--text-body-sm); }
+.student-directory__phone { white-space: nowrap; }
+.student-directory__student .student-directory__phone { color: var(--ink-muted); font: var(--text-body-sm); }
 .student-directory__badges { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .student-directory__actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 @media (max-width: 640px) {
