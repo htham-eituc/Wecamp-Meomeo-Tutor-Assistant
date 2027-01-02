@@ -16,6 +16,14 @@ type ChargeSource = {
 
 const notFound = () => new ServiceError(404, "NOT_FOUND", "Billing record not found.");
 const conflict = (message: string) => new ServiceError(409, "BILLING_CONFLICT", message);
+const packageEnrollment = (day: Date, tutorId: string) => ({
+  cancelledAt: null, participationEndsAt: null,
+  OR: [{ endsOn: null }, { endsOn: { gte: day } }],
+  class: { status: "PUBLISHED", tutorId }, student: { status: { not: "ARCHIVED" } },
+} satisfies Prisma.EnrollmentWhereInput);
+const unpaidPackage = {
+  itemType: "PREPAID_PACKAGE", voidedAt: null, bill: { status: "ISSUED", payment: { is: null } },
+} satisfies Prisma.BillItemWhereInput;
 
 const billListInclude = {
   enrollment: { select: { studentId: true, classId: true, student: { select: { fullName: true } }, class: { select: { name: true } } } },
@@ -57,14 +65,12 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
     }
     const day = pricingDay(now);
     const enrollment = await tx.enrollment.findFirst({
-      where: { id: enrollmentId, classId, cancelledAt: null, participationEndsAt: null,
-        OR: [{ endsOn: null }, { endsOn: { gte: day } }],
-        class: { status: "PUBLISHED" }, student: { status: { not: "ARCHIVED" } } },
+      where: { id: enrollmentId, classId, ...packageEnrollment(day, tutorId) },
       select: { id: true, student: { select: { id: true, fullName: true } } },
     });
     if (!enrollment) throw notFound();
     const unpaid = await tx.billItem.findFirst({
-      where: { enrollmentId, itemType: "PREPAID_PACKAGE", voidedAt: null, bill: { status: "ISSUED", payment: { is: null } } },
+      where: { enrollmentId, ...unpaidPackage },
       select: { id: true },
     });
     if (unpaid) throw conflict("This enrollment already has an unpaid package bill. Record payment or void it first.");
@@ -83,7 +89,7 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
       description: `Prepaid package (${packageSessions} sessions)`, quantity: 1, packageSessions, unitAmount: amount, amount }];
     const result = { classId, policy, attendancePending: false, rows: [{
       enrollmentId: enrollment.id, student: enrollment.student, periodStartsOn: day, periodEndsOn: day,
-      lessons: [], items, attendancePending: false, subtotal: amount,
+      lessons: [], items, attendancePending: false, pendingLessons: [], existingMonthlyBillId: undefined, subtotal: amount,
     }] };
     return { ...result, revision: createHash("sha256").update(billingJson({ result, latest })).digest("hex") };
   }
@@ -126,14 +132,14 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
         : monthly ? { itemType: "MONTHLY", billingMonth: scope?.start }
         : { itemType: policy === "FIXED_COURSE_FEE" ? "COURSE" : "WORKSHOP" }),
     },
-    select: { enrollmentId: true, lessonParticipantId: true },
+    select: { enrollmentId: true, lessonParticipantId: true, billId: true },
   });
   const covered = participantIds.length ? await tx.prepaidSessionLedger.findMany({
     where: { lessonParticipantId: { in: participantIds }, reason: "LESSON_CONSUMPTION", reversals: { none: {} } },
     select: { lessonParticipantId: true },
   }) : [];
   const claimedParticipants = new Set(claimed.map(({ lessonParticipantId }) => lessonParticipantId));
-  const claimedEnrollments = new Set(claimed.map((item) => item.enrollmentId));
+  const claimedEnrollments = new Map(claimed.map((item) => [item.enrollmentId, item.billId]));
   const coveredParticipants = new Set(covered.map(({ lessonParticipantId }) => lessonParticipantId));
   const byEnrollment = new Map<string, typeof participants>();
   for (const participant of participants) {
@@ -152,14 +158,19 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
         ...(scope ? { startsAt: { gte: vietnamMidnight(scope.start), lt: vietnamMidnight(scope.next) } } : {}),
       },
     },
-    select: { id: true, makeUpForParticipantId: true, enrollmentId: true, lessonSession: { select: { startsAt: true } } },
+    select: { id: true, makeUpForParticipantId: true, enrollmentId: true, lessonSession: { select: { id: true, startsAt: true } } },
   }) : [];
   const valid = await validMakeUps(tx, sessions ? participants : pendingFees, now);
   const enrollmentMap = new Map(enrollments.map((row) => [row.id, row]));
-  const pendingEnrollmentIds = new Set(pendingFees.flatMap((row) => {
+  const pendingByEnrollment = new Map<string, { id: string; startsAt: Date }[]>();
+  for (const row of pendingFees) {
     const enrollment = enrollmentMap.get(row.enrollmentId);
-    return enrollment && eligibleParticipant(enrollment, row.lessonSession.startsAt, row, valid) ? [row.enrollmentId] : [];
-  }));
+    if (enrollment && eligibleParticipant(enrollment, row.lessonSession.startsAt, row, valid)) {
+      const pending = pendingByEnrollment.get(row.enrollmentId) ?? [];
+      pending.push(row.lessonSession);
+      pendingByEnrollment.set(row.enrollmentId, pending);
+    }
+  }
   const rows = enrollments.filter(e => !sessions || !e.endsOn || e.endsOn >= sessions.start ||
     byEnrollment.get(e.id)?.some(p => valid.has(p.id) && p.lessonSession.status !== "CANCELLED")
   ).map((enrollment) => {
@@ -197,9 +208,14 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
       });
       return { ...lesson, attendance: participant.attendanceStatus, participantId: participant.id, rate: participant.unitRateSnapshot, ...result };
     });
+    const pendingLessons = sessions
+      ? lessons.filter((lesson) => lesson.pending).map(({ id, startsAt }) => ({ id, startsAt }))
+      : pendingByEnrollment.get(enrollment.id) ?? [];
     return {
       enrollmentId: enrollment.id, student: enrollment.student, periodStartsOn, periodEndsOn, lessons, items,
-      attendancePending: pendingEnrollmentIds.has(enrollment.id) || lessons.some((lesson) => lesson.pending),
+      existingMonthlyBillId: monthly ? claimedEnrollments.get(enrollment.id) : undefined,
+      pendingLessons,
+      attendancePending: pendingLessons.length > 0,
       subtotal: items.reduce((sum, item) => sum + item.amount, 0n),
     };
   });
@@ -287,12 +303,18 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
         select: { id: true, fullName: true } });
       return { classes, students };
     },
-    async enrollments(tutorId: string, rawId: string) {
+    async enrollments(tutorId: string, rawId: string, packageOnly = false) {
       const classId = billingId(rawId);
-      if (!await db.class.findFirst({ where: { id: classId, tutorId }, select: { id: true } })) throw notFound();
+      if (!await db.class.findFirst({
+        where: { id: classId, tutorId, ...(packageOnly ? { tuitionPolicy: "PREPAID_PACKAGE" } : {}) }, select: { id: true },
+      })) throw notFound();
       const items = await db.enrollment.findMany({
-        where: { classId, cancelledAt: null, class: { tutorId } }, orderBy: [{ student: { fullName: "asc" } }, { startsOn: "desc" }, { id: "asc" }],
-        select: { id: true, startsOn: true, endsOn: true, student: { select: { id: true, fullName: true } } },
+        where: packageOnly ? {
+          classId, ...packageEnrollment(pricingDay(clock()), tutorId),
+          billItems: { none: unpaidPackage },
+        } : { classId, cancelledAt: null, class: { tutorId } },
+        orderBy: [{ student: { fullName: "asc" } }, { startsOn: "desc" }, { id: "asc" }],
+        select: { id: true, startsOn: true, endsOn: true, student: { select: { id: true, fullName: true, phone: true } } },
       });
       return { items };
     },

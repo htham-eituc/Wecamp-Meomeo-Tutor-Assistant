@@ -437,7 +437,7 @@ All routes in this section require a Tutor session and scope records to that tut
 | Method | Path | Input | Response |
 | --- | --- | --- | --- |
 | GET | /api/billing/options | None | 200 with tutor's classes and student profiles |
-| GET | /api/billing/classes/:id/enrollments | Class ID | 200 with enrollment options and dates |
+| GET | /api/billing/classes/:id/enrollments | Class ID, optional `purpose=package` | 200 with enrollment options and dates |
 | POST | /api/billing/preview | Billing selection | 200 with revision and one breakdown per enrollment |
 | POST | /api/billing/bills | Billing selection, revision, optional adjustments | 201 with issued bills |
 | GET | /api/billing/bills | Optional classId, studentId, month, status, view, search, sort, direction, page, pageSize | 200 with bill summaries, matching count, pagination and tutor totals |
@@ -455,6 +455,8 @@ All routes in this section require a Tutor session and scope records to that tut
 - A payment requires the full bill total, a nonfuture paidAt and a method of CASH or BANK_TRANSFER. Use YYYY-MM-DD in Vietnam time or an ISO timestamp with an offset. An already paid or void bill returns 409. Paid bills and payments are immutable in P0.
 - Manual prepaid reasons are OPENING_BALANCE, MANUAL_CREDIT and MANUAL_ADJUSTMENT. A manual adjustment requires a description. WM-54 records attendance deductions and reversals (§6).
 - For PREPAID_PACKAGE, preview and issue take classId, enrollmentId, packageSessions (positive integer), and optional packageAmount (whole VND). The server uses the effective PricingTerm if packageAmount is omitted. The bill date is the local issue date. A package bill may be issued for a current or upcoming enrollment in a published class. Only one unpaid package bill per enrollment can be issued at a time. Payment and the linked PACKAGE_PURCHASE credit commit together.
+- Use `purpose=package` to list enrollments eligible for a new prepaid package bill. Without it, the endpoint includes historical enrollments for billing previous periods.
+- Non-package preview rows include `pendingLessons` with lesson IDs and start times for attendance that blocks issuance. Monthly previews include `existingMonthlyBillId` if that enrollment's monthly charge is already on an active bill.
 - Payment History uses the receipt date in Vietnam time and shows each bill payment once. Package payments are labeled with their session count. Totals include package bills. Manual credit and adjustment entries affect the session balance only.
 
 ## 8. Dashboard, search, reports, and portal

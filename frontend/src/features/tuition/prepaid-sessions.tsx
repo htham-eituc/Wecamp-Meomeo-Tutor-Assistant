@@ -44,9 +44,7 @@ async function loadOverview(key: string) {
 }
 
 export function PrepaidSessions({ classes }: { classes: BillingClass[] | undefined }) {
-  const eligible = classes?.filter((cls) => cls.tuitionPolicy === "PREPAID_PACKAGE" ||
-    (["FIXED_PRIVATE", "FLEXIBLE_PRIVATE"].includes(cls.classType) &&
-      ["PER_SCHEDULED_SESSION", "PER_SESSION", "PER_BOOKED_SESSION", "HOURLY"].includes(cls.tuitionPolicy)));
+  const eligible = classes?.filter((cls) => cls.tuitionPolicy === "PREPAID_PACKAGE");
   const classNames = new Map(eligible?.map(({ id, name }) => [id, name]));
   const [classId, setClassId] = useState("");
   const [search, setSearch] = useState("");
@@ -100,7 +98,7 @@ export function PrepaidSessions({ classes }: { classes: BillingClass[] | undefin
             setRetry((value) => value + 1);
           }}>Retry</Button>
         </Banner> : !ready ? <p role="status">Loading prepaid enrollments...</p>
-          : !rows.length ? <EmptyState title="No eligible enrollments" body="Prepaid sessions are available for eligible private-class enrollments." />
+          : !rows.length ? <EmptyState title="No prepaid package enrollments" body="Enroll a student in a class that uses the Prepaid package policy." />
           : <>
             <div className="tuition-fields tuition-filters">
               <TextField label="Student name" type="search" icon="search" placeholder="Search students" value={search}

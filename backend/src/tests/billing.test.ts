@@ -77,7 +77,7 @@ function billingFixture(policy: TuitionPolicy, { includeClassmate = false } = {}
       (!where.studentId || row.student.id === where.studentId) && (!where.id || row.id === where.id)) },
     lessonParticipant: { findMany: async ({ where }: { where: { enrollmentId: { in: string[] } } }) =>
       where.enrollmentId.in.filter((id) => pendingEnrollments.has(id)).map((id) => ({
-        enrollmentId: id, lessonSession: { startsAt: new Date("2026-12-22T08:00:00Z") },
+        enrollmentId: id, lessonSession: { id: "pending-lesson", startsAt: new Date("2026-12-22T08:00:00Z") },
       })) },
     pricingTerm: { findMany: async () => [
       { enrollmentId: null, amount: 800000n, effectiveFrom: new Date("2026-12-01Z"), effectiveTo: null },
@@ -98,7 +98,7 @@ function billingFixture(policy: TuitionPolicy, { includeClassmate = false } = {}
     },
     billItem: {
       findFirst: async ({ where }: { where: { bill?: object } }) => where.bill && bill.payment ? null : packageClaim,
-      findMany: async () => enrolled.billItems.map((item) => ({ ...item, enrollmentId })),
+      findMany: async () => enrolled.billItems.map((item) => ({ ...item, enrollmentId, billId })),
       updateMany: async () => { enrolled.billItems.length = 0; },
     },
     payment: { create: async ({ data }: { data: Record<string, unknown> }) => {
@@ -123,6 +123,9 @@ test("monthly anchor, enrollment override, adjustment and stale retry", async ()
   assert.equal(draft.rows[0].periodStartsOn.toISOString().slice(0, 10), "2026-12-01");
   const input = { ...selection, revision: draft.revision, adjustments: [{ enrollmentId, amountDelta: -100000, description: "Discount" }] };
   assert.equal((await service.issue(tutorId, input)).bills[0].totalAmount, 750000n);
+  const alreadyBilled = await service.preview(tutorId, selection);
+  assert.equal(alreadyBilled.rows[0].existingMonthlyBillId, billId);
+  assert.equal(alreadyBilled.rows[0].items.length, 0);
   await assert.rejects(service.issue(tutorId, input), /Preview them again/);
   assert.equal(writes(), 1);
 });
@@ -133,7 +136,9 @@ test("classmate pending blocks a class-wide bill but does not block billing the 
   const previousClassPreview = await service.preview(tutorId, selection);
   pendingEnrollments.add(otherEnrollmentId);
 
-  assert.equal((await service.preview(tutorId, selection)).attendancePending, true);
+  const blocked = await service.preview(tutorId, selection);
+  assert.equal(blocked.attendancePending, true);
+  assert.deepEqual(blocked.rows.map((row) => row.pendingLessons?.map(({ id }) => id)), [[], ["pending-lesson"]]);
   await assert.rejects(service.issue(tutorId, { ...selection, revision: previousClassPreview.revision }),
     { status: 409, code: "ATTENDANCE_PENDING" });
   assert.equal(writes(), 0);

@@ -48,18 +48,6 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
 }
 
-.tuition-section-heading {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
-.tuition-section-heading h2 {
-  margin: 0 0 var(--space-1);
-}
-
 .tuition-prepaid-actions {
   display: flex;
   flex-wrap: wrap;
@@ -211,6 +199,78 @@ html:has(.tuition-prepaid) {
 .tuition-preview-action {
   display: flex;
   justify-content: flex-end;
+}
+
+.billing-picker {
+  min-width: 0;
+}
+
+.billing-picker__panel {
+  position: fixed;
+  z-index: 50;
+  box-sizing: border-box;
+  max-height: min(14rem, var(--billing-picker-space, 14rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.billing-picker__panel [role="listbox"] {
+  border: 0;
+}
+
+.billing-picker__panel .class-student-picker__result > span {
+  flex-shrink: 1;
+}
+
+.billing-picker__panel [data-active="true"] {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  background: var(--accent-soft);
+}
+
+.billing-picker__panel p {
+  padding: var(--space-2) var(--space-3);
+}
+
+.tuition-pending-lessons {
+  max-height: 12rem;
+  overflow-y: auto;
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+}
+
+.tuition-review-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.tuition-review-toggle:hover {
+  background: var(--accent-soft);
+}
+
+.tuition-review-toggle small {
+  display: block;
+  color: var(--ink-muted);
+}
+
+.tuition-review-toggle > :last-child {
+  text-align: right;
 }
 
 .tuition-summary > .pw-btn {

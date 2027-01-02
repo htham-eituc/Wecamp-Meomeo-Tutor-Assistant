@@ -5,7 +5,7 @@ import type { ClassType, TuitionPolicy } from "../../services/class-service";
 
 export const PAYMENT_LABELS = { CASH: "Cash", BANK_TRANSFER: "Bank transfer" };
 export type PaymentMethod = keyof typeof PAYMENT_LABELS;
-export type Student = { id: string; fullName: string };
+export type Student = { id: string; fullName: string; phone?: string | null };
 export type BillingClass = { id: string; name: string; classType: ClassType; tuitionPolicy: TuitionPolicy };
 export type Enrollment = { id: string; startsOn: string; endsOn: string | null; student: Student };
 export type Selection = { classId: string; studentId?: string; enrollmentId?: string; month?: string; startsOn?: string; endsOn?: string; packageSessions?: number; packageAmount?: string };
@@ -14,7 +14,8 @@ type Item = { id?: string; description: string; quantity: number | string; amoun
 type Lesson = { id: string; startsAt: string; attendance: string; participantId: string; topic: string | null;
   rate: string | null; amount: string; minutes: number; quantity: number; exclusion: string | null; pending: boolean };
 type Preview = { revision: string; attendancePending: boolean; rows: { enrollmentId: string; student: Student; periodStartsOn: string; periodEndsOn: string;
-  subtotal: string; items: Item[]; lessons: Lesson[] }[] };
+  subtotal: string; items: Item[]; lessons: Lesson[]; existingMonthlyBillId?: string;
+  pendingLessons?: { id: string; startsAt: string }[] }[] };
 type BillPayload = { id: string; issuedAt: string; periodStartsOn: string; periodEndsOn: string; totalAmount: string; balanceDue: string;
   voidReason: string | null; paymentStatus: "PAID" | "UNPAID" | "VOID"; enrollment: { student: Student; class: { name: string } };
   items?: Item[]; adjustments?: { id: string; amountDelta: string; description: string }[];
@@ -33,6 +34,7 @@ export type Ledger = { credited: number; used: number; remaining: number; entrie
 const api = <T>(path: string, body?: unknown) => authedRequest<T>("/api/billing" + path, body === undefined ? {} : { method: "POST", body });
 export const billingOptions = () => api<{ classes: BillingClass[]; students: Student[] }>("/options");
 export const classEnrollments = (id: string) => api<{ items: Enrollment[] }>("/classes/" + id + "/enrollments");
+export const packageEnrollments = (id: string) => api<{ items: Enrollment[] }>("/classes/" + id + "/enrollments?purpose=package");
 export const billDetail = async (id: string) => mapBill(await api<BillPayload>("/bills/" + id));
 export const issueBills = (selection: Selection, revision: string, adjustments: { enrollmentId: string; amountDelta: string; description: string }[]) =>
   api<{ bills: { id: string }[] }>("/bills", { ...selection, revision, adjustments });
@@ -97,7 +99,11 @@ export async function previewBills(selection: Selection) {
       ...items[index], id: String(index), date: item.billingMonth?.slice(0, 10) ?? period(row).startsOn,
       eligible: true, reason: "Charged at the applicable rate",
     }));
+    const pendingLessons = (row.pendingLessons ?? row.lessons.filter((lesson) => lesson.pending)).map(({ id, startsAt }) => ({
+      id, date: vietnamDay(startsAt), time: timeFormatter.format(new Date(startsAt)),
+    }));
     return { id: row.enrollmentId, studentId: row.student.id, student: row.student.fullName, ...period(row), items, lines,
+      existingMonthlyBillId: row.existingMonthlyBillId, pendingLessons,
       subtotal: BigInt(row.subtotal) };
   });
   return { selection, revision: data.revision, attendancePending: data.attendancePending, rows };

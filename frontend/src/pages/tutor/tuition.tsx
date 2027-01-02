@@ -7,9 +7,10 @@ import { formatDMY, parseISO } from "../../lib/date";
 import { ApiError } from "../../services/api";
 import { TUITION_POLICY_LABELS } from "../../services/class-service";
 import { PrepaidSessions } from "../../features/tuition/prepaid-sessions";
+import { BillingPicker } from "../../features/tuition/billing-picker";
 import {
   billingError, billingOptions, billDetail, classEnrollments, formatMoney, isEnrollmentFee, issueBills,
-  listBills, listPaymentHistory, monthPeriod, PAYMENT_LABELS, previewBills, recordPayment, useBillingQuery, vietnamDay, voidBill,
+  listBills, listPaymentHistory, monthPeriod, packageEnrollments, PAYMENT_LABELS, previewBills, recordPayment, useBillingQuery, vietnamDay, voidBill,
   type Bill, type BillingClass, type BillPreview, type PaymentMethod, type PaymentReceipt, type ReviewLine, type Selection,
 } from "../../features/tuition/tuition-api";
 import "./tuition.css";
@@ -17,6 +18,7 @@ import "./tuition.css";
 const tabs = [{ id: "bills", label: "Bills" }, { id: "payments", label: "Payment history" }, { id: "prepaid", label: "Prepaid sessions" }];
 const classOptions = (classes: BillingClass[]) => classes.map(({ id, name }) => ({ value: id, label: name }));
 const dateLabel = (day: string) => formatDMY(parseISO(day));
+const monthLabel = (month: string) => new Intl.DateTimeFormat("en", { month: "long", year: "numeric" }).format(parseISO(month + "-01"));
 const periodLabel = (bill: { startsOn: string; endsOn: string }) => `${dateLabel(bill.startsOn)} – ${dateLabel(bill.endsOn)}`;
 
 function RequestState({ error, loading, onRetry }: { error?: string; loading: string; onRetry: () => void }) {
@@ -92,7 +94,9 @@ function BillBreakdown({ bill }: { bill: Bill }) {
   );
 }
 
-function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]; onClose: () => void; onIssue: (count: number) => void }) {
+function GenerateDialog({ classes, onClose, onIssue, onViewBill }: {
+  classes: BillingClass[]; onClose: () => void; onIssue: (count: number) => void; onViewBill: (id: string) => void;
+}) {
   const [classId, setClassId] = useState(classes[0].id);
   const [student, setStudent] = useState("");
   const [packageSessions, setPackageSessions] = useState("");
@@ -101,6 +105,7 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
   const [startsOn, setStartsOn] = useState(() => monthPeriod(month)[0]);
   const [endsOn, setEndsOn] = useState(() => monthPeriod(month)[1]);
   const [drafts, setDrafts] = useState<Awaited<ReturnType<typeof previewBills>> | null>(null);
+  const [openRows, setOpenRows] = useState<string[]>([]);
   const [adjustments, setAdjustments] = useState<Record<string, { amount: string; description: string }>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -110,11 +115,15 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
   const monthly = cls.tuitionPolicy === "FIXED_MONTHLY";
   const enrollmentFee = isEnrollmentFee(cls.tuitionPolicy);
   const sessions = !monthly && !enrollmentFee;
-  const enrollmentResult = useBillingQuery(classId, classEnrollments, retry);
+  const enrollmentResult = useBillingQuery(classId, prepaid ? packageEnrollments : classEnrollments, retry);
   const enrollments = enrollmentResult?.data?.items ?? [];
   const students = enrollmentFee
-    ? enrollments.map((entry) => ({ value: entry.id, label: `${entry.student.fullName} · ${dateLabel(entry.startsOn)}` }))
-    : [...new Map(enrollments.map((entry) => [entry.student.id, { value: entry.student.id, label: entry.student.fullName }])).values()];
+    ? enrollments.map((entry) => ({ value: entry.id, label: `${entry.student.fullName} · ${dateLabel(entry.startsOn)}`,
+      phone: entry.student.phone, detail: entry.student.phone ?? undefined }))
+    : [...new Map(enrollments.map(({ student }) => [student.id, {
+      value: student.id, label: student.fullName, phone: student.phone, detail: student.phone ?? undefined,
+    }])).values()];
+  const studentOptions = prepaid ? students : [{ value: "", label: "All enrolled students" }, ...students];
   const reviewed = (drafts?.rows ?? []).map((bill) => {
     const value = adjustments[bill.id];
     const invalidAmount = Boolean(value?.amount && !/^[+-]?\d+$/.test(value.amount));
@@ -129,6 +138,16 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
   const subtotal = reviewed.reduce((sum, bill) => sum + bill.subtotal, 0n);
   const units = reviewed.reduce((sum, bill) => sum + bill.items.reduce((quantity, line) => quantity + line.quantity, 0), 0);
   const adjustmentTotal = reviewed.reduce((sum, bill) => sum + bill.amount, 0n);
+  const pendingLessons = reviewed.flatMap((bill) => bill.pendingLessons.map((lesson) => ({ ...lesson, student: bill.student, studentId: bill.studentId })))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.student.localeCompare(b.student));
+  const selectedStudent = !enrollmentFee && students.find((option) => option.value === student);
+  const selectedEnrollments = enrollments.filter((entry) => entry.student.id === student);
+  const [periodStart, periodEnd] = monthly ? monthPeriod(month) : [startsOn, endsOn];
+  const beforeEnrollment = selectedEnrollments.length > 0 && selectedEnrollments.every((entry) => entry.startsOn.slice(0, 10) > periodEnd);
+  const emptyTitle = beforeEnrollment ? "Billing period is before enrollment" : "No eligible charges";
+  const emptyText = selectedStudent
+    ? `${selectedStudent.label} was not enrolled ${monthly ? `in ${monthLabel(month)}` : `from ${dateLabel(periodStart)} to ${dateLabel(periodEnd)}`}.`
+    : "Try another student, class or period.";
 
   async function handlePreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -139,6 +158,7 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
     setBusy(true);
     setError("");
     setDrafts(null);
+    setOpenRows([]);
     setAdjustments({});
     try { setDrafts(await previewBills(selection)); }
     catch (error) { setError(billingError(error)); }
@@ -157,6 +177,12 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
     } catch (error) {
       if (error instanceof ApiError && error.code === "ATTENDANCE_PENDING") {
         setDrafts({ ...drafts, attendancePending: true });
+        try {
+          const updated = await previewBills(drafts.selection);
+          setDrafts({ ...updated, attendancePending: true });
+        } catch {
+          setError("Attendance changed. Preview charges again to see the latest lessons.");
+        }
       } else {
         setError(billingError(error));
       }
@@ -168,13 +194,25 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
     <Dialog open size="lg" className="tuition-generate-dialog" title="Generate bills" onClose={() => { if (!busy) onClose(); }}>
       <form id="tuition-preview-form" className="tuition-preview-form" onSubmit={handlePreview} onChange={() => setDrafts(null)}>
         <fieldset disabled={busy} className="tuition-fields tuition-input-group">
-          <Select label="Class" hint={TUITION_POLICY_LABELS[cls.tuitionPolicy]} options={classOptions(classes)} value={classId} onChange={(event) => {
-            setClassId(event.target.value);
+          <BillingPicker label="Class" hint={TUITION_POLICY_LABELS[cls.tuitionPolicy]} options={classOptions(classes)} value={classId}
+            disabled={busy} onSelect={(value) => {
+            if (value === classId) return;
+            setClassId(value);
             setStudent("");
             setPackageSessions("");
             setPackageAmount("");
+            setDrafts(null);
+            setError("");
           }} />
-          <Select label={enrollmentFee ? "Enrollment" : "Student"} disabled={!enrollmentResult?.data} options={[{ value: "", label: prepaid ? "Select an enrollment" : "All enrolled students" }, ...students]} value={student} onChange={(event) => setStudent(event.target.value)} />
+          <BillingPicker key={classId} label={enrollmentFee ? "Enrollment" : "Student"}
+            hint={prepaid && enrollmentResult?.data && !students.length ? "No enrollments eligible for a new package." : undefined}
+            disabled={busy || !enrollmentResult?.data || studentOptions.length === 0} options={studentOptions} value={student}
+            onSelect={(value) => {
+              if (value === student) return;
+              setStudent(value);
+              setDrafts(null);
+              setError("");
+            }} />
           {prepaid && <>
             <TextField label="Package sessions" type="number" min={1} max={2147483647} step={1} required
               value={packageSessions} onChange={(event) => setPackageSessions(event.target.value)} />
@@ -199,18 +237,41 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
         <div className="tuition-stack">
           {drafts.attendancePending && (
             <Banner tone="danger" title="Complete attendance before issuing bills">
-              Record pending attendance for the selected students, then preview charges again. <Link to="/tutor/attendance">Open Attendance</Link>
+              Record pending attendance for the selected students, then preview charges again.{" "}
+              <Link to={`/tutor/attendance?classId=${classId}`}>Open Attendance</Link>
+              {pendingLessons.length > 0 && <ul className="tuition-pending-lessons">
+                {pendingLessons.map((lesson) => <li key={`${lesson.id}-${lesson.studentId}`}>
+                  <Link to={`/tutor/attendance?${new URLSearchParams({
+                    classId, lessonId: lesson.id, date: lesson.date, studentId: lesson.studentId,
+                  })}`}>{lesson.student} · {dateLabel(lesson.date)} at {lesson.time}</Link>
+                </li>)}
+              </ul>}
             </Banner>
           )}
-          {reviewed.length === 0 && <EmptyState title="No eligible charges" body="Try another student, class or period." />}
+          {reviewed.length === 0 && <EmptyState title={emptyTitle} body={emptyText} />}
           {reviewed.map((bill) => {
             const value = adjustments[bill.id] ?? { amount: "", description: "" };
             const change = (field: "amount" | "description", input: string) =>
               setAdjustments((current) => ({ ...current, [bill.id]: { ...value, [field]: input } }));
+            const expanded = openRows.includes(bill.id);
             return (
               <section key={bill.id} className="tuition-stack tuition-student-review" aria-label={`Charges for ${bill.student}`}>
-                <div className="tuition-section-heading"><h2>{bill.student}</h2><span className="tuition-muted">{periodLabel(bill)}</span></div>
-                {bill.lines.length ? <ReviewTable bill={bill} sessions={sessions} /> : <p className="tuition-muted">No eligible charges for this period.</p>}
+                <button type="button" className="tuition-review-toggle" aria-expanded={expanded}
+                  aria-controls={`tuition-review-${bill.id}`} onClick={() => setOpenRows((current) =>
+                    expanded ? current.filter((id) => id !== bill.id) : [...current, bill.id])}>
+                  <span><strong>{bill.student}</strong><small>{periodLabel(bill)}</small></span>
+                  <span><strong>{formatMoney(bill.total)}</strong><small>{expanded ? "Hide details" : "Review details"}</small></span>
+                </button>
+                {bill.existingMonthlyBillId && <p className="tuition-muted">
+                  Already billed for {monthLabel(bill.startsOn.slice(0, 7))}.{" "}
+                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => onViewBill(bill.existingMonthlyBillId!)}>View bill</Button>
+                </p>}
+                {!bill.existingMonthlyBillId && bill.lines.length === 0 && <p className="tuition-muted">
+                  {sessions ? "No billable lessons in this period." : "No eligible charges for this period."}
+                </p>}
+                <div id={`tuition-review-${bill.id}`} className={expanded ? "tuition-stack" : undefined} hidden={!expanded}>
+                {expanded && <>
+                {bill.lines.length > 0 && <ReviewTable bill={bill} sessions={sessions} />}
                 {bill.items.length > 0 && <div className="tuition-fields">
                   <TextField label={`Adjustment for ${bill.student} (VND)`} inputMode="numeric" disabled={busy} value={value.amount}
                     hint="Use a negative amount for a discount or a positive amount for an additional fee."
@@ -219,8 +280,9 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
                   <TextField label="Adjustment description" disabled={busy} maxLength={500} value={value.description} error={bill.amount !== 0n && !bill.description ? "Enter a reason for this adjustment." : undefined} onChange={(event) => change("description", event.target.value)} />
                 </div>}
                 {bill.total < 0n && <Banner tone="danger" title="The total cannot be negative." />}
-                {bill.total === 0n && <p className="tuition-muted">No bill will be issued for this student.</p>}
-                <strong>Student total · {formatMoney(bill.total)}</strong>
+                {bill.total === 0n && bill.items.length > 0 && <p className="tuition-muted">No bill will be issued for this student.</p>}
+                </>}
+                </div>
               </section>
             );
           })}
@@ -450,7 +512,8 @@ export function TuitionPage() {
           </div>
         </>}
       </Card>}
-      {generating && classes.length > 0 && <GenerateDialog classes={classes} onClose={() => setGenerating(false)} onIssue={issue} />}
+      {generating && classes.length > 0 && <GenerateDialog classes={classes} onClose={() => setGenerating(false)} onIssue={issue}
+        onViewBill={(id) => { setGenerating(false); setSelected(id); }} />}
       {selected && <BillDetails key={selected} id={selected} onClose={() => setSelected(undefined)} onSave={save} />}
     </div>
   );
