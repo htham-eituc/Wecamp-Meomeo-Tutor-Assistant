@@ -3,10 +3,10 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "re
 import { createPortal } from "react-dom";
 import { TextField } from "../../components/ui";
 
-type Option = { value: string; label: string; detail?: string; phone?: string | null };
+type Option = { value: string; label: string; detail?: string; phone?: string | null; kind?: "outside" | "disclosure" };
 
-export function BillingPicker({ label, hint, options, value, disabled, onSelect }: {
-  label: string; hint?: string; options: Option[]; value: string; disabled?: boolean;
+export function BillingPicker({ label, hint, error, options, outside = [], value, disabled, onSelect }: {
+  label: string; hint?: string; error?: string; options: Option[]; outside?: Option[]; value: string; disabled?: boolean;
   onSelect: (value: string) => void;
 }) {
   const id = useId();
@@ -16,13 +16,22 @@ export function BillingPicker({ label, hint, options, value, disabled, onSelect 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState<string | null>(null);
   const [active, setActive] = useState(-1);
+  const [showOutside, setShowOutside] = useState(false);
   const expanded = open && !disabled;
   const selected = options.find((option) => option.value === value);
   const all = options.find((option) => option.value === "");
-  const matches = query?.trim()
-    ? fuzzySearch(options.filter((option) => option !== all), query, (option) => [option.label, option.detail], (option) => [option.phone])
-    : options.filter((option) => option !== all);
-  const visible = all ? [all, ...matches] : matches;
+  const search = query?.trim() ?? "";
+  const match = (items: Option[]) => search
+    ? fuzzySearch(items, search, (option) => [option.label, option.detail], (option) => [option.phone]) : items;
+  const matches = match(options.filter((option) => option !== all));
+  const excluded = match(outside);
+  const disclosure: Option[] = !search && outside.length ? [{
+    value: "outside-period", kind: "disclosure",
+    label: `${showOutside ? "Hide" : "View"} ${outside.length} ${outside.length === 1 ? "student" : "students"} outside this period`,
+  }] : [];
+  const visible = [...(all ? [all] : []), ...matches, ...disclosure,
+    ...(search || showOutside ? excluded.map((option): Option => ({ ...option, kind: "outside" })) : [])];
+  const visibleCount = visible.length;
   const optionId = (index: number) => `${id}-option-${index}`;
 
   useLayoutEffect(() => {
@@ -67,7 +76,7 @@ export function BillingPicker({ label, hint, options, value, disabled, onSelect 
       viewport?.removeEventListener("resize", reposition);
       viewport?.removeEventListener("scroll", reposition);
     };
-  }, [expanded, portalTarget, query]);
+  }, [expanded, portalTarget, query, visibleCount]);
 
   function show() {
     // Keep the list inside the modal and outside its scrolling body.
@@ -79,9 +88,15 @@ export function BillingPicker({ label, hint, options, value, disabled, onSelect 
     setOpen(false);
     setQuery(null);
     setActive(-1);
+    setShowOutside(false);
   }
 
   function select(option: Option) {
+    if (option.kind === "outside") return;
+    if (option.kind === "disclosure") {
+      setShowOutside((shown) => !shown);
+      return;
+    }
     onSelect(option.value);
     close();
   }
@@ -105,7 +120,7 @@ export function BillingPicker({ label, hint, options, value, disabled, onSelect 
   }
 
   return <div className="billing-picker" ref={root}>
-    <TextField label={label} hint={hint} placeholder={`Search ${label.toLowerCase()}…`} icon="search"
+    <TextField label={label} hint={hint} error={error} placeholder={`Search ${label.toLowerCase()}…`} icon="search"
       role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={expanded}
       aria-controls={expanded ? id : undefined} aria-activedescendant={expanded && visible[active] ? optionId(active) : undefined}
       disabled={disabled} value={query ?? selected?.label ?? ""}
@@ -122,13 +137,15 @@ export function BillingPicker({ label, hint, options, value, disabled, onSelect 
       <ul id={id} role="listbox" aria-label={`${label} options`} className="class-student-picker__results">
         {visible.map((option, index) => (
           <li key={option.value} id={optionId(index)} role="option" aria-selected={option.value === value}
+            aria-disabled={option.kind === "outside" || undefined}
             data-active={active === index} className="class-student-picker__result"
             onMouseDown={(event) => event.preventDefault()} onClick={() => select(option)}>
             <span>{option.label}{option.detail && <small>{option.detail}</small>}</span>
           </li>
         ))}
       </ul>
-      {!matches.length && <p role="status" className="tuition-muted">No matching {label.toLowerCase()} options.</p>}
+      {!matches.length && (search ? !excluded.length : !outside.length) &&
+        <p role="status" className="tuition-muted">No matching {label.toLowerCase()} options.</p>}
     </div>, portalTarget)}
   </div>;
 }

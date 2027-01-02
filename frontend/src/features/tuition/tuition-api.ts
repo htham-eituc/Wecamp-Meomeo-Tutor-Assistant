@@ -7,7 +7,8 @@ export const PAYMENT_LABELS = { CASH: "Cash", BANK_TRANSFER: "Bank transfer" };
 export type PaymentMethod = keyof typeof PAYMENT_LABELS;
 export type Student = { id: string; fullName: string; phone?: string | null };
 export type BillingClass = { id: string; name: string; classType: ClassType; tuitionPolicy: TuitionPolicy };
-export type Enrollment = { id: string; startsOn: string; endsOn: string | null; student: Student };
+export type Enrollment = { id: string; startsOn: string; endsOn: string | null; student: Student;
+  outsidePeriod?: "BEFORE_ENROLLMENT" | "AFTER_ENROLLMENT" | null };
 export type Selection = { classId: string; studentId?: string; enrollmentId?: string; month?: string; startsOn?: string; endsOn?: string; packageSessions?: number; packageAmount?: string };
 type Item = { id?: string; description: string; quantity: number | string; amount: string; unitAmount: string;
   billingMonth: string | null; lessonParticipantId: string | null; lessonStartsAt?: string };
@@ -15,6 +16,7 @@ type Lesson = { id: string; startsAt: string; attendance: string; participantId:
   rate: string | null; amount: string; minutes: number; quantity: number; exclusion: string | null; pending: boolean };
 type Preview = { revision: string; attendancePending: boolean; rows: { enrollmentId: string; student: Student; periodStartsOn: string; periodEndsOn: string;
   subtotal: string; items: Item[]; lessons: Lesson[]; existingMonthlyBillId?: string;
+  existingFixedFeeBillId?: string;
   pendingLessons?: { id: string; startsAt: string }[] }[] };
 type BillPayload = { id: string; issuedAt: string; periodStartsOn: string; periodEndsOn: string; totalAmount: string; balanceDue: string;
   voidReason: string | null; paymentStatus: "PAID" | "UNPAID" | "VOID"; enrollment: { student: Student; class: { name: string } };
@@ -35,6 +37,7 @@ const api = <T>(path: string, body?: unknown) => authedRequest<T>("/api/billing"
 export const billingOptions = () => api<{ classes: BillingClass[]; students: Student[] }>("/options");
 export const classEnrollments = (id: string) => api<{ items: Enrollment[] }>("/classes/" + id + "/enrollments");
 export const packageEnrollments = (id: string) => api<{ items: Enrollment[] }>("/classes/" + id + "/enrollments?purpose=package");
+export const periodEnrollments = (key: string) => api<{ items: Enrollment[] }>("/classes/" + key);
 export const billDetail = async (id: string) => mapBill(await api<BillPayload>("/bills/" + id));
 export const issueBills = (selection: Selection, revision: string, adjustments: { enrollmentId: string; amountDelta: string; description: string }[]) =>
   api<{ bills: { id: string }[] }>("/bills", { ...selection, revision, adjustments });
@@ -88,11 +91,11 @@ export async function previewBills(selection: Selection) {
   const rows = data.rows.map((row) => {
     const items = row.items.map(charge);
     const lines: { id: string; date: string; description: string; unitAmount: bigint; amount: bigint;
-      eligible: boolean; reason: string; attendance?: string; duration?: number; time?: string }[] =
+      eligible: boolean; reason: string; exclusion?: string | null; attendance?: string; duration?: number; time?: string }[] =
       row.lessons.map((lesson) => ({
         id: lesson.participantId, date: vietnamDay(lesson.startsAt), time: timeFormatter.format(new Date(lesson.startsAt)),
         description: lesson.topic || "Lesson tuition", attendance: attendance[lesson.attendance], duration: lesson.minutes,
-        unitAmount: BigInt(lesson.rate ?? 0), amount: BigInt(lesson.amount), eligible: BigInt(lesson.amount) > 0n,
+        unitAmount: BigInt(lesson.rate ?? 0), amount: BigInt(lesson.amount), eligible: BigInt(lesson.amount) > 0n, exclusion: lesson.exclusion,
         reason: lesson.exclusion ? exclusions[lesson.exclusion] ?? "Excluded" : BigInt(lesson.amount) > 0n ? "Charged at the frozen rate" : "No charge",
       }));
     if (!lines.length) row.items.forEach((item, index) => lines.push({
@@ -103,7 +106,7 @@ export async function previewBills(selection: Selection) {
       id, date: vietnamDay(startsAt), time: timeFormatter.format(new Date(startsAt)),
     }));
     return { id: row.enrollmentId, studentId: row.student.id, student: row.student.fullName, ...period(row), items, lines,
-      existingMonthlyBillId: row.existingMonthlyBillId, pendingLessons,
+      existingMonthlyBillId: row.existingMonthlyBillId, existingFixedFeeBillId: row.existingFixedFeeBillId, pendingLessons,
       subtotal: BigInt(row.subtotal) };
   });
   return { selection, revision: data.revision, attendancePending: data.attendancePending, rows };

@@ -262,37 +262,59 @@ it("blocks issuing a preview with pending attendance and links to Attendance", a
   expect(dialog.queryByText("Attendance has not been recorded")).toBeNull();
   expect(dialog.getByText("Complete attendance before issuing bills")).toBeTruthy();
   expect(dialog.getByRole("link", { name: "Open Attendance" }).getAttribute("href")).toBe("/tutor/attendance?classId=private");
-  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Issue 1 bill" }).disabled).toBe(true);
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Issuance blocked" }).disabled).toBe(true);
+  const row = within(dialog.getByRole("region", { name: "Charges for Minh An" }));
+  expect(row.getByText("Attendance pending")).toBeTruthy();
+  expect(row.queryByText(formatMoney(0n))).toBeNull();
 });
 
-it("searches with the keyboard and explains a pre-enrollment month only after previewing", async () => {
+it("lists students by period, explains excluded matches and requires a new selection after changing the month", async () => {
   const defaultRequest = api.getMockImplementation()!;
-  const futureEnrollment = { ...enrollment, startsOn: "2100-01-01" };
+  const binh = { ...enrollment, id: "binh-enrollment", student: { id: "binh", fullName: "Binh" } };
   api.mockImplementation(async (path, init) => {
-    if (path === "/api/billing/classes/monthly/enrollments") return { items: [futureEnrollment] };
-    if (path === "/api/billing/preview") return { revision: "empty", attendancePending: false, rows: [] };
+    if (path.startsWith("/api/billing/classes/monthly/enrollments?month=")) {
+      return { items: [binh, path.endsWith("2024-02")
+        ? { ...enrollment, startsOn: "2024-03-05", outsidePeriod: "BEFORE_ENROLLMENT" }
+        : enrollment] };
+    }
     return defaultRequest(path, init);
   });
   renderTuition();
   const dialog = await openGenerate();
   const studentPicker = dialog.getByRole<HTMLInputElement>("combobox", { name: "Student" });
   fireEvent.change(studentPicker, { target: { value: "minh" } });
-  expect(dialog.getByRole("option", { name: "All enrolled students" })).toBeTruthy();
+  expect(dialog.getByRole("option", { name: "All students in this period (2)" })).toBeTruthy();
   fireEvent.keyDown(studentPicker, { key: "Enter" });
   expect(studentPicker.value).toBe("Minh An");
-  expect(dialog.queryByText("Billing period is before enrollment")).toBeNull();
+  fireEvent.click(dialog.getByLabelText("Billing month"));
+  const months = within(screen.getByRole("dialog", { name: "Choose month" }));
+  fireEvent.change(months.getByLabelText("Year"), { target: { value: "2024" } });
+  fireEvent.click(months.getByRole("button", { name: "February 2024" }));
+  await dialog.findByText("Choose a student in this period.");
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Preview charges" }).disabled).toBe(true);
+  const nextPicker = dialog.getByRole("combobox", { name: "Student" });
+  fireEvent.click(nextPicker);
+  fireEvent.click(dialog.getByRole("option", { name: "View 1 student outside this period" }));
+  expect(dialog.getByRole("option", { name: /Minh An.*Enrollment starts on 5 Mar 2024/ }).getAttribute("aria-disabled")).toBe("true");
+  fireEvent.change(nextPicker, { target: { value: "minh" } });
+  fireEvent.keyDown(nextPicker, { key: "Enter" });
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Preview charges" }).disabled).toBe(true);
+  await pick(dialog, "Student", "All students in this period (1)");
   fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
-  await dialog.findByText("Billing period is before enrollment");
-  expect(dialog.getByText(/Minh An was not enrolled in/)).toBeTruthy();
+  await dialog.findByRole("button", { name: "Issue 1 bill" });
+  expect(api).toHaveBeenCalledWith("/api/billing/preview", { method: "POST", body: { classId: "monthly", month: "2024-02" } });
 });
 
-it("distinguishes an existing monthly bill from a period with no billable lessons", async () => {
+it("distinguishes an existing monthly bill from a period with no lessons or no billable lessons", async () => {
   const defaultRequest = api.getMockImplementation()!;
+  let canceledLesson = false;
   api.mockImplementation(async (path, init) => {
     if (path !== "/api/billing/preview") return defaultRequest(path, init);
     const monthly = (init?.body as { classId: string }).classId === "monthly";
     return { revision: "empty", attendancePending: false, rows: [{
-      enrollmentId: enrollment.id, student, ...period, subtotal: "0", items: [], lessons: [],
+      enrollmentId: enrollment.id, student, ...period, subtotal: "0", items: [],
+      lessons: !monthly && canceledLesson ? [{ id: "lesson", participantId: "part", startsAt: "2024-02-02T10:00:00Z",
+        attendance: "PENDING", rate: "200000", amount: "0", minutes: 60, exclusion: "CANCELLED", pending: false }] : [],
       existingMonthlyBillId: monthly ? billId : undefined,
     }] };
   });
@@ -305,7 +327,12 @@ it("distinguishes an existing monthly bill from a period with no billable lesson
   expect(dialog.queryByText("Already billed for February 2024.")).toBeNull();
   await waitFor(() => expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Preview charges" }).disabled).toBe(false));
   fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
-  await dialog.findByText("No billable lessons in this period.");
+  await dialog.findByText("No lessons in this period");
+  expect(dialog.queryByRole("button", { name: /Review details/ })).toBeNull();
+  canceledLesson = true;
+  fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
+  fireEvent.click(await dialog.findByRole("button", { name: /No billable lessons.*Review details/ }));
+  expect(dialog.getByText("Lesson cancelled")).toBeTruthy();
 });
 
 it("records the opening prepaid balance for the selected enrollment", async () => {
@@ -352,6 +379,7 @@ it("selects February by keyboard and shows the leap-year period from the preview
   const february = months.getByRole("button", { name: "February 2024" });
   expect(document.activeElement).toBe(february);
   fireEvent.keyDown(february, { key: "Enter" });
+  await waitFor(() => expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Preview charges" }).disabled).toBe(false));
   fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
   await dialog.findByText("01/02/2024 \u2013 29/02/2024");
   expect(api).toHaveBeenCalledWith("/api/billing/preview", { method: "POST", body: { classId: "monthly", month: "2024-02" } });

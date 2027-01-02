@@ -232,6 +232,11 @@ html:has(.tuition-prepaid) {
   background: var(--accent-soft);
 }
 
+.billing-picker__panel [aria-disabled="true"] {
+  color: var(--ink-muted);
+  cursor: default;
+}
+
 .billing-picker__panel p {
   padding: var(--space-2) var(--space-3);
 }
@@ -260,8 +265,16 @@ html:has(.tuition-prepaid) {
   cursor: pointer;
 }
 
-.tuition-review-toggle:hover {
+button.tuition-review-toggle:hover {
   background: var(--accent-soft);
+}
+
+.tuition-review-toggle:not(button) {
+  cursor: default;
+}
+
+.tuition-review-toggle .pw-badge {
+  margin-top: var(--space-1);
 }
 
 .tuition-review-toggle small {

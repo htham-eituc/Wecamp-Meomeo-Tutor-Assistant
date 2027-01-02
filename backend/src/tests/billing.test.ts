@@ -130,6 +130,50 @@ test("monthly anchor, enrollment override, adjustment and stale retry", async ()
   assert.equal(writes(), 1);
 });
 
+test("enrollment options report dates outside the billing period without changing the historical list", async () => {
+  const { service } = billingFixture("FIXED_MONTHLY", { includeClassmate: true });
+  const november = await service.enrollments(tutorId, classId, false, { month: "2026-11" });
+  const december = await service.enrollments(tutorId, classId, false, { month: "2026-12" });
+  const history = await service.enrollments(tutorId, classId);
+  assert.deepEqual(november.items.map(row => "outsidePeriod" in row && row.outsidePeriod), ["BEFORE_ENROLLMENT", "BEFORE_ENROLLMENT"]);
+  assert.deepEqual(december.items.map(row => "outsidePeriod" in row && row.outsidePeriod), [null, null]);
+  assert.equal(history.items.length, 2);
+  await assert.rejects(service.enrollments(studentId, classId, false, { month: "2026-12" }), /not found/);
+});
+
+test("session options and preview both keep an ended enrollment with a valid make-up", async () => {
+  const student = { id: studentId, fullName: "An", tutorId, status: "ACTIVE" };
+  const enrolled = { id: enrollmentId, startsOn: new Date("2026-12-01Z"), endsOn: new Date("2026-12-06Z"), classId, student };
+  const makeUp = {
+    id: "make-up", enrollmentId, makeUpForParticipantId: "original", attendanceStatus: "PRESENT",
+    unitRateSnapshot: 200000n, billabilityOverride: false,
+    lessonSession: { id: "lesson", classId, tutorId, startsAt: new Date("2026-12-07T01:00Z"),
+      endsAt: new Date("2026-12-07T02:00Z"), status: "COMPLETED", rosterMode: "SELECTED_PARTICIPANTS",
+      class: { classType: "FIXED_PRIVATE", tutorId }, availabilitySlotId: null, topic: null },
+    enrollment: enrolled,
+    makeUpFor: { enrollmentId, attendanceStatus: "ABSENT", makeUpForParticipantId: null,
+      lessonSession: { ...lesson, classId, tutorId }, makeUps: [{ id: "make-up" }] },
+  };
+  const db = {
+    class: { findFirst: async () => ({ tuitionPolicy: "PER_SESSION" }) },
+    enrollment: { findMany: async () => [enrolled] },
+    lessonParticipant: { findMany: async () => [makeUp] },
+    billItem: { findMany: async () => [] },
+    prepaidSessionLedger: { findMany: async () => [] },
+  };
+  const service = createBillingService(db as unknown as Parameters<typeof createBillingService>[0], () => now);
+  const scope = { startsOn: "2026-12-07", endsOn: "2026-12-07" };
+  const expectEligible = async (eligible: boolean) => {
+    const options = await service.enrollments(tutorId, classId, false, scope);
+    assert.equal("outsidePeriod" in options.items[0] && options.items[0].outsidePeriod, eligible ? null : "AFTER_ENROLLMENT");
+    const reviewed = await service.preview(tutorId, { classId, ...scope });
+    assert.equal(reviewed.rows.length, eligible ? 1 : 0);
+  };
+  await expectEligible(true);
+  makeUp.makeUpFor.attendanceStatus = "PRESENT";
+  await expectEligible(false);
+});
+
 test("classmate pending blocks a class-wide bill but does not block billing the selected student", async () => {
   const { service, pendingEnrollments, writes } = billingFixture("FIXED_MONTHLY", { includeClassmate: true });
   const selection = { classId, month: "2026-12" };
@@ -159,6 +203,15 @@ for (const policy of ["FIXED_COURSE_FEE", "ONE_TIME_WORKSHOP_FEE"] as const) {
     await assert.rejects(service.issue(tutorId, { classId, enrollmentId, revision: draft.revision }),
       { status: 409, code: "ATTENDANCE_PENDING" });
     assert.equal(writes(), 0);
+  });
+  test(`${policy} identifies the active bill when the fee was already issued`, async () => {
+    const { service } = billingFixture(policy);
+    const selection = { classId, enrollmentId };
+    const draft = await service.preview(tutorId, selection);
+    await service.issue(tutorId, { ...selection, revision: draft.revision });
+    const reviewed = await service.preview(tutorId, selection);
+    assert.equal(reviewed.rows[0].existingFixedFeeBillId, billId);
+    assert.equal(reviewed.rows[0].items.length, 0);
   });
 }
 
