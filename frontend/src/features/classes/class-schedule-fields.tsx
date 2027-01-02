@@ -26,6 +26,7 @@ function lessonLabel(item: UpcomingLesson) {
 }
 
 export function ClassScheduleFields({ classId, classType, totalSessions, onChange }: Props) {
+  const flexible = classType === "FLEXIBLE_PRIVATE";
   const today = localParts(new Date().toISOString()).date;
   const [draft, setDraft] = useState(() => initialDraft(toISO(addDays(parseISO(today), 1))));
   const [items, setItems] = useState<UpcomingLesson[]>();
@@ -34,7 +35,7 @@ export function ClassScheduleFields({ classId, classType, totalSessions, onChang
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (!classId) return;
+    if (!classId || flexible) return;
     let cancelled = false;
     fetchUpcomingLessons(classId).then(rows => {
       if (cancelled) return;
@@ -45,7 +46,7 @@ export function ClassScheduleFields({ classId, classType, totalSessions, onChang
       }
     }).catch(() => { if (!cancelled) setError("Could not load upcoming lessons."); });
     return () => { cancelled = true; };
-  }, [classId, retry]);
+  }, [classId, flexible, retry]);
 
   function publish(next: Draft) {
     setDraft(next);
@@ -70,27 +71,9 @@ export function ClassScheduleFields({ classId, classType, totalSessions, onChang
   if (error) return <div role="alert">{error} <Button variant="ghost" onClick={() => {
     setError(""); setRetry(n => n + 1);
   }}>Retry</Button></div>;
-  if (classId && !items) return <p role="status">Loading schedule...</p>;
+  if (classId && !flexible && !items) return <p role="status">Loading schedule...</p>;
 
-  const flexible = classType === "FLEXIBLE_PRIVATE";
   return <section className="pw-radios" aria-label="Class schedule" style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--space-4)" }}>
-    {flexible && !!items?.length && (
-      <Switch label="Add availability" hint="Add open slots without changing existing lessons."
-        checked={!original} onChange={event => {
-          if (event.target.checked) {
-            setOriginal(undefined);
-            const next = initialDraft(toISO(addDays(parseISO(today), 1)));
-            setDraft(next);
-            setEnabled(true);
-            onChange(schedulePayload(next));
-          } else {
-            setOriginal(items[0]);
-            setDraft(lessonDraft(items[0]));
-            setEnabled(false);
-            onChange(undefined);
-          }
-        }} />
-    )}
     {original ? <>
       <Select label="Upcoming lesson" value={original.id}
         options={items!.map(item => ({ value: item.id, label: lessonLabel(item) }))}
@@ -105,7 +88,7 @@ export function ClassScheduleFields({ classId, classType, totalSessions, onChang
           { value: "one", label: "This lesson only" },
           { value: "future", label: "This and following lessons", hint: "Shift the rest of this series by the same amount." },
         ]} />}
-    </> : !items?.length && <Switch label={flexible ? "Add availability" : "Schedule lessons"}
+    </> : <Switch label={flexible ? "Add availability" : "Schedule lessons"}
       hint={flexible ? "Add open slots to Schedule for students to book." : "Save the dates and times to Schedule with this class."}
       checked={enabled} onChange={event => {
         const checked = event.target.checked;
@@ -115,7 +98,7 @@ export function ClassScheduleFields({ classId, classType, totalSessions, onChang
       }} />}
     {(original || enabled) && <>
       <ScheduleFields draft={draft} mode={original ? "reschedule" : "create"} update={update}
-        min={today} individual={flexible ? publish : undefined} allowRepeat={classType !== "WORKSHOP"} />
+        min={today} showSlotErrors={!classId} individual={flexible ? publish : undefined} allowRepeat={classType !== "WORKSHOP"} />
       <small>All times are in Vietnam time (UTC+7). Saving updates your schedule.</small>
     </>}
   </section>;

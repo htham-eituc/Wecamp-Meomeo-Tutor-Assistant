@@ -34,6 +34,8 @@ function renderHeader(at = "/tutor/classes") {
 beforeEach(() => {
   vi.clearAllMocks();
   signOut.mockResolvedValue(undefined);
+  localStorage.removeItem("meodesk-theme-choice");
+  document.documentElement.dataset.theme = "light";
 });
 afterEach(cleanup);
 
@@ -50,16 +52,23 @@ it("hides the account actions until the picture is clicked", async () => {
   // aria-controls must point at the menu that actually opened.
   expect(document.getElementById(trigger.getAttribute("aria-controls")!)).toBeTruthy();
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-    "Manage profile", "Settings", "Sign out",
+    "Dark mode", "Settings", "Sign out",
   ]);
+  const settingsIcon = screen.getByRole("menuitem", { name: "Settings" }).querySelector("svg");
+  expect(settingsIcon?.querySelector("circle")).toBeTruthy();
+  expect(settingsIcon?.querySelector("path")?.getAttribute("d")).toContain("M9.5 2.5");
 });
 
-it("sends a tutor to the tutor pages and a student to their own", async () => {
+it("toggles the theme from the account menu and sends students to their own settings", async () => {
   const user = userEvent.setup();
   renderHeader("/tutor/classes");
   await user.click(screen.getByRole("button", { name: /Account menu/ }));
-  await user.click(screen.getByRole("menuitem", { name: "Manage profile" }));
-  expect(navigate).toHaveBeenCalledWith("/tutor/profile");
+  await user.click(screen.getByRole("menuitem", { name: "Dark mode" }));
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  expect(localStorage.getItem("meodesk-theme-choice")).toBe("dark");
+  await user.click(screen.getByRole("button", { name: /Account menu/ }));
+  await user.click(screen.getByRole("menuitem", { name: "Light mode" }));
+  expect(document.documentElement.dataset.theme).toBe("light");
 
   cleanup();
   renderHeader("/student/schedule");

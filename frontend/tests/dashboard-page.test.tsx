@@ -56,6 +56,8 @@ function renderPage() {
 
 it("puts the lessons and unpaid bills above Trends, each part in its own box", async () => {
   renderPage();
+  expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+  expect(screen.queryByText("Today's lessons, unpaid tuition and key figures.")).toBeNull();
   const trends = await screen.findByRole("heading", { name: "Trends" });
   const lessons = screen.getByRole("heading", { name: "Today's lessons" });
   const unpaid = screen.getByRole("heading", { name: "Unpaid bills" });

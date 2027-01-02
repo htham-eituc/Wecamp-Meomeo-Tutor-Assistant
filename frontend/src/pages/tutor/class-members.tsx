@@ -18,7 +18,7 @@ import { StudentAccountBadge } from "../../features/students/student-account-bad
 import { inviteActions } from "../../features/students/student-account";
 import { StudentDetailsDrawer } from "../../features/students/student-details-drawer";
 import { StudentFormDialog } from "../../features/students/student-form-dialog";
-import { getStudent, listStudents, updateStudent, type Student } from "../../features/students/student-service";
+import { createStudent, getStudent, listStudents, updateStudent, type Student } from "../../features/students/student-service";
 import { formatVND } from "../../lib/format";
 import { ApiError } from "../../services/api";
 import { CLASS_TYPE_LABELS, TUITION_POLICY_LABELS, TUITION_POLICY_SHORT, fetchClass, fetchClassMembers, type ClassEnrollment, type ClassItem, type ClassMembers } from "../../services/class-service";
@@ -56,6 +56,7 @@ export function TutorClassMembersPage() {
   const [editClassOpen, setEditClassOpen] = useState(false);
   const [actionError, setActionError] = useState("");
   const [picking, setPicking] = useState(false);
+  const [creatingStudent, setCreatingStudent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [studentDirectory, setStudentDirectory] = useState<Student[] | null>(null);
 
@@ -196,7 +197,14 @@ export function TutorClassMembersPage() {
       <PageHeader title="Class" />
       {error === "missing" ? <EmptyState title="Class not found" body="Choose a class from your list." />
         : error ? <Banner tone="danger" title="Could not load class"><Button size="sm" variant="secondary" onClick={reload}>Try again</Button></Banner>
-        : <Card padding="lg"><p role="status">Loading class…</p></Card>}
+        : <div className="student-section" aria-busy="true">
+          <Tabs idPrefix="tutor-class" aria-label="Class sections" activeId={tab}
+            onChange={id => setParams(id === "students" ? { tab: id } : {}, { replace: true })}
+            tabs={[{ id: "overview", label: "Overview" }, { id: "students", label: "Students" }]} />
+          <section id={`tutor-class-panel-${tab}`} role="tabpanel" aria-labelledby={`tutor-class-tab-${tab}`}>
+            <p role="status">Loading class…</p>
+          </section>
+        </div>}
     </>
   );
 
@@ -319,9 +327,19 @@ export function TutorClassMembersPage() {
       {codeOpen && <ClassCodeDialog cls={cls} onChange={setClass} onClose={() => setCodeOpen(false)} />}
       {editClassOpen && <ClassFormDialog editingClass={cls} onClose={() => setEditClassOpen(false)}
         onSaved={saved => { setClass(saved); classList?.save(saved); setEditClassOpen(false); reload(); }} />}
-      {picking && <ClassStudentPicker students={studentDirectory} busy={busy} error={actionError}
+      {picking && <ClassStudentPicker open={!creatingStudent} students={studentDirectory} busy={busy} error={actionError}
+        onCreate={() => setCreatingStudent(true)}
         onSelect={id => void openStudent("add", id)} onRetry={loadDirectory} onClose={() => {
           if (!busy) { setPicking(false); setActionError(""); }
+        }} />}
+      {creatingStudent && <StudentFormDialog student={null} existing={studentDirectory ?? []}
+        onClose={() => setCreatingStudent(false)}
+        onSave={async input => {
+          const student = await createStudent(input);
+          setCreatingStudent(false);
+          setPicking(false);
+          setActionError("");
+          setDialog({ kind: "add", student });
         }} />}
       {dialog?.kind === "profile" && <StudentDetailsDrawer student={dialog.student} busy={busy} error={actionError}
         onClose={() => { if (!busy) { setDialog(null); setActionError(""); } }}
@@ -346,9 +364,9 @@ export function TutorClassMembersPage() {
   );
 }
 
-function ClassStudentPicker({ students, busy, error, onSelect, onClose, onRetry }: {
-  students: Student[] | null; busy: boolean; error: string;
-  onSelect: (id: string) => void; onClose: () => void; onRetry: () => void;
+function ClassStudentPicker({ open, students, busy, error, onSelect, onCreate, onClose, onRetry }: {
+  open: boolean; students: Student[] | null; busy: boolean; error: string;
+  onSelect: (id: string) => void; onCreate: () => void; onClose: () => void; onRetry: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [studentId, setStudentId] = useState("");
@@ -398,16 +416,16 @@ function ClassStudentPicker({ students, busy, error, onSelect, onClose, onRetry 
   }
 
   return (
-    <Dialog open title="Enroll student" onClose={onClose}
+    <Dialog open={open} title="Enroll student" onClose={onClose}
       footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button disabled={!selected} loading={busy} onClick={() => { if (selected && !busy) onSelect(selected.id); }}>Continue</Button></>}>
       <div className="student-section">
         {error && <Banner tone="danger" title="Could not load student information">{error}
           {!students && <Button variant="secondary" size="sm" onClick={onRetry}>Try again</Button>}</Banner>}
         {!students && busy && <p role="status">Loading students…</p>}
-        {students && active.length === 0 && <EmptyState title="No active students" body="Add or restore a student from Students first." />}
+        {students && active.length === 0 && <EmptyState title="No active students" body="Create a profile below or restore an existing student from Students." />}
         <div className="class-student-picker">
-          <TextField id={inputId} label="Search students" placeholder="Search by name or phone..." icon="search"
+          <TextField id={inputId} label="Existing student" placeholder="Search by name or phone..." icon="search"
             role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={expanded}
             aria-controls={expanded ? listId : undefined} aria-activedescendant={options[highlighted] ? optionId(highlighted) : undefined}
             disabled={!students || busy || active.length === 0} value={selected?.fullName ?? query}
@@ -434,6 +452,15 @@ function ClassStudentPicker({ students, busy, error, onSelect, onClose, onRetry 
               </li>
             ))}
           </ul>}
+        </div>
+        <div className="class-student-picker__create">
+          <div className="class-student-picker__alternative">
+            <span>or</span>
+            <button type="button" className="class-detail__action" disabled={!students || busy} onClick={onCreate}>
+              Create a new student profile
+            </button>
+          </div>
+          <p className="pw-field__msg pw-field__msg--hint">Save the profile, then choose enrollment dates.</p>
         </div>
       </div>
     </Dialog>

@@ -256,7 +256,17 @@ export function createSchedulingService(db = prisma) {
     const cls = await owned(tx, tutorId, classId);
     const intervals = buildSchedule(input, cls.classType === 'FLEXIBLE_PRIVATE'); intervals.forEach(future);
     if (cls.classType === 'FLEXIBLE_PRIVATE') {
-      await noConflicts(tx, tutorId, intervals);
+      const busy = await conflicts(tx, tutorId, intervals);
+      if (busy.length) {
+        const blocked = intervals.filter(slot => busy.some(existing => overlaps(slot, existing)));
+        const rows = [input, ...(input.additionalSlots ?? [])];
+        const messages = blocked.map(({ slotNumber, startsAt }) => {
+          const { start, end } = rows[slotNumber! - 1];
+          const date = localDay(startsAt).split('-').reverse().join('/');
+          return `Slot ${slotNumber} (${date}, ${start} - ${end}) overlaps an existing lesson or open slot.`;
+        });
+        throw new SchedulingError(409, 'SCHEDULE_CONFLICT', messages.join('\n') || 'Tutor already has a lesson or open slot at this time.');
+      }
       const items = await tx.tutorAvailabilitySlot.createManyAndReturn({ data: intervals.map(interval => ({ tutorId, startsAt: interval.startsAt, endsAt: interval.endsAt })) });
       items.sort((a, b) => +a.startsAt - +b.startsAt);
       return { result: { items, kind: 'availability' }, enrollmentIds: [] };

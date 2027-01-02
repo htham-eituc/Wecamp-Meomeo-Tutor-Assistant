@@ -32,21 +32,21 @@ export function parseInterval(input: { startsAt: string; endsAt: string }): Inte
 }
 export function localDay(date: Date) { return new Date(+date + 7 * 3600000).toISOString().slice(0, 10); }
 export function buildSchedule(input: ScheduleInput, flexible = false) {
-  if (input?.additionalSlots === undefined) return expand(input);
+  if (input?.additionalSlots === undefined) return expand(input, flexible ? 1 : undefined);
   if (!flexible) invalid('Multiple slots require a Flexible Private class.');
   if (!Array.isArray(input.additionalSlots) || input.additionalSlots.length > 103)
     invalid('Choose at most 104 slots per schedule.');
-  const intervals = expand(input);
-  for (const slot of input.additionalSlots) {
+  const intervals = expand(input, 1);
+  for (const [index, slot] of input.additionalSlots.entries()) {
     if (!slot || typeof slot !== 'object' || 'additionalSlots' in slot)
       invalid('Each slot requires its own date, time and optional weekly settings.');
-    intervals.push(...expand(slot));
+    intervals.push(...expand(slot, index + 2));
     if (intervals.length > 104) invalid('Choose at most 104 slots including repetitions.');
   }
   return intervals.sort((a, b) => +a.startsAt - +b.startsAt);
 }
 
-function expand(input: SlotInput) {
+function expand(input: SlotInput, slotNumber?: number) {
   if (!input || typeof input !== 'object') invalid('Schedule is required.');
   const first = parseDate(input.date);
   for (const time of [input.start, input.end]) if (typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) invalid('Use HH:mm times.');
@@ -58,14 +58,14 @@ function expand(input: SlotInput) {
   if (input.count !== undefined && (!Number.isInteger(input.count) || input.count < 1 || input.count > 104)) invalid('Count must be 1 to 104.');
   const until = input.until === undefined ? undefined : parseDate(input.until);
   if (until && (+until < +first || +until - +first > 731 * 86400000)) invalid('End date must be within two years of start.');
-  const result: (Interval & { weekday: number })[] = [];
+  const result: (Interval & { weekday: number; slotNumber?: number })[] = [];
   for (let i = 0; i < 732; i++) {
     const date = new Date(+first + i * 86400000);
     if (until && date > until) break;
     const weekday = date.getUTCDay() || 7;
     if (!recurring || input.weekdays!.includes(weekday)) {
       const day = date.toISOString().slice(0, 10);
-      result.push({ ...parseInterval({ startsAt: `${day}T${input.start}:00+07:00`, endsAt: `${day}T${input.end}:00+07:00` }), weekday });
+      result.push({ ...parseInterval({ startsAt: `${day}T${input.start}:00+07:00`, endsAt: `${day}T${input.end}:00+07:00` }), weekday, ...(slotNumber && { slotNumber }) });
       if (result.length > 104) invalid('At most 104 lessons per schedule.');
       if (!recurring || result.length === input.count) break;
     }

@@ -521,29 +521,100 @@
 
 .landing-footer {
   border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--pop-pink) 28%, var(--surface));
 }
 
 .landing-footer__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: var(--space-8);
+  padding-block: var(--space-8) var(--space-5);
+}
+
+.landing-footer__brand {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-3);
+}
+
+.landing-footer__brand p {
+  max-width: 42ch;
+  margin: 0;
+  color: var(--ink-muted);
+  font: var(--text-body-sm);
+}
+
+.landing-footer__nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+}
+
+.landing-footer__link-column {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-3);
+}
+
+.landing-footer__link-column h2 {
+  margin: 0 0 var(--space-1);
+  color: var(--ink);
+  font: var(--text-label);
+}
+
+.landing-footer__link-column a {
+  color: var(--ink);
+  font: var(--text-body-sm);
+  text-decoration: none;
+}
+
+.landing-footer__link-column a:hover {
+  color: var(--accent-strong);
+}
+
+.landing-footer__bottom {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding-block: var(--space-8);
+  grid-column: 1 / -1;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
 }
 
-.landing-footer nav {
-  display: flex;
-  gap: var(--space-6);
-}
-
-.landing-footer nav a {
-  color: var(--ink);
-  font: var(--text-label);
-  font-size: 15px;
-}
-
-.landing-footer p {
+.landing-footer__bottom p {
+  margin: 0;
   color: var(--ink-muted);
-  font: var(--text-body-sm);
+  font: var(--text-caption);
+}
+
+.landing-footer__socials {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--ink-muted);
+}
+
+.landing-footer__socials svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+.landing-footer__socials svg:last-child {
+  fill: none;
+}
+
+@media (max-width: 640px) {
+  .landing-footer__inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+
+  .landing-footer__bottom { grid-column: auto; }
 }

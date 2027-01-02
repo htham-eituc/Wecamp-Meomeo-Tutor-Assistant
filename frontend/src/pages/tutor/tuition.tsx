@@ -529,7 +529,7 @@ export function TuitionPage() {
 
   return (
     <div className="tuition-stack">
-      <PageHeader title="Tuition & Payments" description="Review tuition, issue bills, and record offline payments."
+      <PageHeader title="Tuition & Payments"
         actions={<Button icon="plus" disabled={!classes.length} onClick={() => setGenerating(true)}>Generate bills</Button>} />
       {!options?.data && <RequestState error={options?.error} loading="Loading classes and students…" onRetry={() => setOptionsRetry(optionsRetry + 1)} />}
       {options?.data && !classes.length && <p className="tuition-muted">Create a class before generating bills.</p>}

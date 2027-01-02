@@ -198,7 +198,7 @@ it("sorts both views by name then student ID and focuses the selected namesake",
     },
   ];
   const user = mount([{ ...row, status: "Completed", roster }]);
-  const table = await screen.findByRole("table");
+  const table = await screen.findByRole("table", { name: /Conversation club/ });
   const cells = within(table).getAllByRole("cell");
   expect(cells.slice(0, 3).map((cell) => cell.textContent)).toEqual(["Pending", "No-show", "Present"]);
   await user.click(within(cells[1]).getByRole("button"));

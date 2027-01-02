@@ -1,9 +1,11 @@
 import { expandSlots } from "../scheduling/schedule-model";
-import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { ClassScheduleFields, type ScheduleChange } from "./class-schedule-fields";
+import { CLASS_TYPE_GUIDANCE, TUITION_GUIDANCE } from "./class-form-guidance";
 import defaultCover from "../../assets/class-cover-default.webp";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
+import { Icon, type IconName } from "../../components/ui/icon";
 import { Select } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
 import { TextField } from "../../components/ui/text-field";
@@ -31,6 +33,20 @@ function priceChangeHint(cls: ClassItem, amount: string): string {
 }
 
 const CLASS_TYPES: ClassType[] = ["FIXED_GROUP", "FIXED_PRIVATE", "FLEXIBLE_PRIVATE", "COURSE", "WORKSHOP"];
+
+function ClassChoice({ label, value, options, hint, help, onChange }: {
+  label: string; value: string; options: { value: string; label: string }[]; hint: string;
+  help: ReactNode; onChange?: (value: string) => void;
+}) {
+  if (onChange) return <Select label={label} labelAction={help} value={value} options={options}
+    hint={hint} onChange={(event) => onChange(event.target.value)} />;
+
+  return <div className="pw-field">
+    <div className="pw-field__label-row"><span className="pw-label">{label}</span>{help}</div>
+    <strong>{options.find((option) => option.value === value)?.label}</strong>
+    <p className="pw-field__msg pw-field__msg--hint">{hint}</p>
+  </div>;
+}
 
 type FormState = {
   name: string;
@@ -80,7 +96,10 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
   const [form, setForm] = useState(() => editingClass ? formForClass(editingClass) : INITIAL_FORM);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [help, setHelp] = useState<"types" | "policies" | null>(null);
+  const priceFieldId = useId();
   const [schedule, setSchedule] = useState<ScheduleChange>();
+  const availability = editingClass?.classType === "FLEXIBLE_PRIVATE" ? schedule : undefined;
   const scheduleRequest = useRef<{ key: string; id: string } | null>(null);
   const pendingCovers = useRef(new Set<string>());
   const coverGeneration = useRef(0);
@@ -232,10 +251,16 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
 
   const isEditing = !!editingClass;
   const allowedPolicies = ALLOWED_POLICIES[form.classType];
+  const tuition = TUITION_GUIDANCE[form.tuitionPolicy];
+  const priceTiming = editingClass && priceChangeHint(editingClass, form.tuitionAmount);
+  const helpEntries: { label: string; description: string; icon: IconName; unit?: string }[] = help === "types"
+    ? CLASS_TYPES.map((type) => ({ label: CLASS_TYPE_LABELS[type], ...CLASS_TYPE_GUIDANCE[type] }))
+    : allowedPolicies.map((policy) => ({ label: TUITION_POLICY_LABELS[policy], ...TUITION_GUIDANCE[policy] }));
   const showCapacity = form.classType !== "FIXED_PRIVATE" && form.classType !== "FLEXIBLE_PRIVATE";
   const showTotalSessions = form.classType === "COURSE";
 
   return (
+    <>
     <Dialog
       open
       title={isEditing ? "Edit class" : "New class"}
@@ -249,7 +274,7 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
       }
     >
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-        {formErrors._form && <p style={{ color: "var(--danger)", font: "var(--text-body-sm)" }}>{formErrors._form}</p>}
+        {!availability && formErrors._form && <p style={{ color: "var(--danger)", font: "var(--text-body-sm)" }}>{formErrors._form}</p>}
         <div className="cover-upload">
           <img
             src={form.coverPreview ?? defaultCover}
@@ -307,31 +332,39 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
           placeholder="A short description of the class"
           multiline
         />
-        {!isEditing && (
-          <Select
+          <ClassChoice
             label="Class type"
             value={form.classType}
-            onChange={(e) => handleClassTypeChange(e.target.value as ClassType)}
+            hint={CLASS_TYPE_GUIDANCE[form.classType].description}
+            help={<Button variant="ghost" size="sm" iconOnly icon="info" aria-label="About class types"
+              aria-haspopup="dialog" disabled={saving} onClick={() => setHelp("types")} />}
+            onChange={isEditing ? undefined : (value) => handleClassTypeChange(value as ClassType)}
             options={CLASS_TYPES.map((ct) => ({ value: ct, label: CLASS_TYPE_LABELS[ct] }))}
           />
-        )}
-        {!isEditing && (
-          <Select
+          <ClassChoice
             label="Tuition policy"
             value={form.tuitionPolicy}
-            onChange={(e) => setForm((p) => ({ ...p, tuitionPolicy: e.target.value as TuitionPolicy }))}
+            hint={tuition.description}
+            help={<Button variant="ghost" size="sm" iconOnly icon="info" aria-label="About tuition policies"
+              aria-haspopup="dialog" disabled={saving} onClick={() => setHelp("policies")} />}
+            onChange={isEditing ? undefined : (value) => setForm((p) => ({ ...p, tuitionPolicy: value as TuitionPolicy }))}
             options={allowedPolicies.map((p) => ({ value: p, label: TUITION_POLICY_LABELS[p] }))}
           />
-        )}
-        <TextField
-          label={form.tuitionPolicy === "PREPAID_PACKAGE" ? "Default package price (₫)" : "Tuition amount (₫)"}
-          type="number"
-          value={form.tuitionAmount}
-          error={formErrors.tuitionAmount}
-          onChange={(e) => setForm((p) => ({ ...p, tuitionAmount: e.target.value }))}
-          placeholder="e.g. 500000"
-          hint={editingClass ? priceChangeHint(editingClass, form.tuitionAmount) : undefined}
-        />
+        <div className="pw-field">
+          <TextField
+            id={priceFieldId}
+            label={`${tuition.amountLabel} (VND)`}
+            suffix={`/ ${tuition.unit}`}
+            type="number"
+            value={form.tuitionAmount}
+            error={formErrors.tuitionAmount}
+            onChange={(e) => setForm((p) => ({ ...p, tuitionAmount: e.target.value }))}
+            placeholder="e.g. 500000"
+            hint={tuition.amountHint}
+            aria-describedby={`${priceFieldId}-msg${priceTiming ? ` ${priceFieldId}-timing` : ""}`}
+          />
+          {priceTiming && <p id={`${priceFieldId}-timing`} className="pw-field__msg pw-field__msg--hint">{priceTiming}</p>}
+        </div>
         {showCapacity && (
           <TextField
             label="Capacity (optional)"
@@ -354,7 +387,13 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
         )}
         {editingClass?.status !== "COMPLETED" && editingClass?.status !== "ARCHIVED" && (
           <ClassScheduleFields key={editingClass?.id ?? form.classType} classId={editingClass?.id}
-            classType={form.classType} totalSessions={Number(form.totalSessions)} onChange={setSchedule} />
+            classType={form.classType} totalSessions={Number(form.totalSessions)} onChange={next => {
+              setSchedule(next);
+              setFormErrors(prev => ({ ...prev, _form: "" }));
+            }} />
+        )}
+        {availability && formErrors._form && (
+          <p role="alert" style={{ color: "var(--danger)", font: "var(--text-body-sm)", whiteSpace: "pre-line" }}>{formErrors._form}</p>
         )}
         <div style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--space-4)" }}>
           <Switch
@@ -366,5 +405,28 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
         </div>
       </div>
     </Dialog>
+    {help && <Dialog open size="md" className="class-form-guide-dialog"
+      title={help === "types" ? "Class type guide" : "Tuition policy guide"}
+      description={help === "types" ? "Choose a class type based on how you schedule and teach." : "Choose a policy based on how you charge your students."}
+      onClose={() => setHelp(null)}>
+      <ul className="class-form-guide">
+        {helpEntries.map(({ label, description, icon, unit }) => <li key={label} className="class-form-guide__row">
+          <span className="class-form-guide__icon"><Icon name={icon} size={18} /></span>
+          <div className="class-form-guide__content">
+            <div className="class-form-guide__heading">
+              <strong>{label}</strong>
+              {unit && <span className="class-form-guide__unit">Per {unit}</span>}
+            </div>
+            <p>{description}</p>
+          </div>
+        </li>)}
+      </ul>
+      {help === "policies" && <aside className="class-form-guide__note">
+        <strong><Icon name="info" size={16} /> Good to know</strong>
+        <p>Attendance does not change monthly, course, or workshop fees. Past lessons with pending attendance can still block
+          issuing those bills. Prepaid package bills can be issued before lessons take place.</p>
+      </aside>}
+    </Dialog>}
+    </>
   );
 }

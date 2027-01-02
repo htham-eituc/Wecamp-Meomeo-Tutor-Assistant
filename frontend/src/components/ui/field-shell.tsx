@@ -6,6 +6,7 @@ import { Icon } from "./icon";
 type FieldShellProps = {
   id: string;
   label?: string;
+  labelAction?: ReactNode;
   hint?: string;
   error?: string;
   success?: string;
@@ -16,6 +17,7 @@ type FieldShellProps = {
 export function FieldShell({
   id,
   label,
+  labelAction,
   hint,
   error,
   success,
@@ -24,14 +26,11 @@ export function FieldShell({
 }: FieldShellProps) {
   const message = error ?? success ?? hint;
   const tone = error ? "error" : success ? "success" : "hint";
+  const caption = label ? <label className="pw-label" htmlFor={id}>{label}</label> : null;
 
   return (
     <div className={cx("pw-field", className)}>
-      {label && (
-        <label className="pw-label" htmlFor={id}>
-          {label}
-        </label>
-      )}
+      {labelAction ? <div className="pw-field__label-row">{caption}{labelAction}</div> : caption}
       {children}
       {message && (
         <p id={`${id}-msg`} className={cx("pw-field__msg", `pw-field__msg--${tone}`)}>

@@ -1,4 +1,4 @@
-import { useId, type SelectHTMLAttributes } from "react";
+import { useId, type ReactNode, type SelectHTMLAttributes } from "react";
 
 import { cx } from "../../lib/cx";
 import { FieldShell } from "./field-shell";
@@ -6,6 +6,7 @@ import { Icon } from "./icon";
 
 type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
   label?: string;
+  labelAction?: ReactNode;
   hint?: string;
   error?: string;
   options?: { value: string; label: string }[];
@@ -13,6 +14,7 @@ type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
 
 export function Select({
   label,
+  labelAction,
   hint,
   error,
   options = [],
@@ -28,6 +30,7 @@ export function Select({
     <FieldShell
       id={fieldId}
       label={label}
+      labelAction={labelAction}
       hint={hint}
       error={error}
       className={className}

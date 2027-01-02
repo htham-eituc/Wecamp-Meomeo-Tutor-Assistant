@@ -8,11 +8,12 @@ type Props = {
   update: <K extends keyof Draft>(key: K, value: Draft[K]) => void;
   min?: string;
   allowRepeat?: boolean;
+  showSlotErrors?: boolean;
   individual?: (draft: Draft) => void;
 };
 
-export function ScheduleFields({ draft, mode, update, min, allowRepeat = true, individual }: Props) {
-  if (mode === "create" && individual) return <IndividualSlots draft={draft} min={min} publish={individual} />;
+export function ScheduleFields({ draft, mode, update, min, allowRepeat = true, individual, showSlotErrors = true }: Props) {
+  if (mode === "create" && individual) return <IndividualSlots draft={draft} min={min} publish={individual} showErrors={showSlotErrors} />;
   return <TimeFields draft={draft} mode={mode} min={min} update={update} allowRepeat={allowRepeat} />;
 }
 
@@ -52,7 +53,8 @@ function TimeFields({ draft, mode, min, update, allowRepeat = true }: {
   </>;
 }
 
-function IndividualSlots({ draft, min, publish }: {
+function IndividualSlots({ draft, min, publish, showErrors }: {
+  showErrors: boolean;
   draft: Draft; min?: string; publish: (next: Draft) => void;
 }) {
   const { date, start, end, until, repeat, weekdays, ending, count } = draft;
@@ -93,7 +95,7 @@ function IndividualSlots({ draft, min, publish }: {
         <TimeFields mode="create" draft={slot} min={min} update={(key, value) => edit(i, key, value)} />
       </Card>
     ))}
-    {preview.error && <div role="alert">{preview.error}</div>}
+    {showErrors && preview.error && <div role="alert">{preview.error}</div>}
     <div className="pw-stat__top">
       <Button icon="plus" variant="secondary" disabled={!last.date || slots.length >= 104}
         onClick={add}>

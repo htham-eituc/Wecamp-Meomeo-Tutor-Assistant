@@ -27,6 +27,7 @@ type MonthGridProps = {
   /** 0 = January, 11 = December */
   month: number;
   sessions: CalendarSession[];
+  loading?: boolean;
   today?: string;
   selectedDate?: string;
   onSelectDay?: (iso: string) => void;
@@ -39,6 +40,7 @@ export function MonthGrid({
   year,
   month,
   sessions,
+  loading = false,
   today = toISO(new Date()),
   selectedDate,
   onSelectDay,
@@ -62,6 +64,7 @@ export function MonthGrid({
       className={cx("pw-month", className)}
       role="group"
       aria-label={ariaLabel ?? monthLabel(first, lang)}
+      aria-busy={loading}
     >
       <div className="pw-month__head">
         {WEEKDAYS[lang].map((weekday) => (
@@ -101,6 +104,9 @@ export function MonthGrid({
                   </span>
                 );
               })}
+              {loading && !outside && !list.length && day.getDate() % 4 === 0 && (
+                <span className="pw-month__loading-chip" aria-hidden="true" />
+              )}
               {list.length > 3 && (
                 <span className="pw-month__more">
                   {`+${list.length - 3}${lang === "vi" ? " buổi" : " more"}`}

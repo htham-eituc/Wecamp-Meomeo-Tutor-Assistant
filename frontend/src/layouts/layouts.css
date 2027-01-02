@@ -26,10 +26,6 @@
   border-bottom: 1px solid var(--line);
 }
 
-.layout-header__title {
-  font: var(--text-subheading);
-}
-
 .layout-header__actions {
   display: flex;
   align-items: center;
@@ -78,6 +74,11 @@
 
 /* Footer */
 .layout-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
   padding: var(--space-4) var(--space-6);
   border-top: 1px solid var(--line);
   color: var(--ink-muted);

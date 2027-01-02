@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../auth/auth-context";
 import { attendanceApi, attendanceError, vietnamDay, type ClassOption, type AttendanceService } from "../../features/attendance/service";
@@ -43,10 +43,15 @@ function Detail({ id, service, now, studentId, back }: {
     retry(n => n + 1);
   }
   if (error) return <>
+    <PageHeader title="Attendance" />
     <LoadFailure error={error} retry={reload} />
     <Button onClick={() => back()}>Back to attendance</Button>
   </>;
-  if (!lesson) return <p role="status">Loading attendance…</p>;
+  if (!lesson) return <>
+    <PageHeader title="Attendance" />
+    <p role="status">Loading attendance…</p>
+    <Button onClick={() => back()}>Back to attendance</Button>
+  </>;
   return <LessonDetail lesson={lesson} studentId={studentId} now={now} service={service}
     back={() => back(lesson)} onSaved={setLesson} reload={reload} />;
 }
@@ -56,6 +61,7 @@ export function Attendance({ service }: { service: AttendanceService }) {
   const [params, set] = useSearchParams();
   const [now, clock] = useState(() => new Date());
   const [classes, setClasses] = useState<ClassOption[]>();
+  const classesRequest = useRef<{ service: AttendanceService; promise: Promise<ClassOption[]> } | null>(null);
   const [result, load] = useState<{ key: string; lessons?: Lesson[]; error?: unknown }>();
   const [attempt, retry] = useState(0);
   const today = vietnamDay(now);
@@ -76,7 +82,20 @@ export function Attendance({ service }: { service: AttendanceService }) {
     let active = true;
     const failed = (error: unknown) => { if (active) load({ key, error }); };
     if (!classes) {
-      service.classes().then(items => { if (active) setClasses(items); }, failed);
+      const currentRequest = classesRequest.current;
+      const promise = currentRequest?.service === service ? currentRequest.promise : service.classes();
+      classesRequest.current = { service, promise };
+      promise.then(items => {
+        if (active) {
+          classesRequest.current = null;
+          setClasses(items);
+        }
+      }, error => {
+        if (active) {
+          classesRequest.current = null;
+          failed(error);
+        }
+      });
     } else if (classId) {
       service.list({ from, to, classId }).then(lessons => {
         if (active) load({ key, lessons });
@@ -102,15 +121,17 @@ export function Attendance({ service }: { service: AttendanceService }) {
       classId: lesson?.classId || params.get("classId") || classId,
     })} />;
   const current = result?.key === key ? result : undefined;
-  if (current?.error) return <LoadFailure error={current.error} retry={() => retry(n => n + 1)} />;
-  if (!classes) return <p role="status">Loading attendance…</p>;
+  if (current?.error) return <section className="attendance">
+    <PageHeader title="Attendance" />
+    <LoadFailure error={current.error} retry={() => retry(n => n + 1)} />
+  </section>;
   return (
     <section className="attendance">
       <PageHeader title="Attendance" />
       <AttendanceMatrix
-        classes={classes}
+        classes={classes ?? []}
         lessons={current?.lessons ?? []}
-        loading={!!classId && !current}
+        loading={!classes || (!!classId && !current)}
         now={now}
         today={today}
         date={date}

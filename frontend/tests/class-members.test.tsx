@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -14,7 +14,7 @@ vi.mock("../src/services/class-service", async original => ({
   fetchUpcomingLessons: vi.fn(), updateClass: vi.fn(),
 }));
 vi.mock("../src/features/students/student-service", async original => ({
-  ...await original<typeof students>(), getStudent: vi.fn(), listStudents: vi.fn(), updateStudent: vi.fn(),
+  ...await original<typeof students>(), getStudent: vi.fn(), listStudents: vi.fn(), updateStudent: vi.fn(), createStudent: vi.fn(),
 }));
 vi.mock("../src/features/students/enrollment-service", async original => ({
   ...await original<typeof enrollments>(), listEnrollments: vi.fn(), createEnrollment: vi.fn(), updateEnrollment: vi.fn(),
@@ -62,6 +62,28 @@ function renderStudents() {
     <Routes><Route path="/tutor/classes/:classId" element={<TutorClassMembersPage />} /></Routes>
   </MemoryRouter>);
 }
+
+it("keeps the class sections visible while class details are loading", async () => {
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  vi.mocked(classes.fetchClass).mockImplementation(async () => { await gate; return cls; });
+  vi.mocked(classes.fetchClassMembers).mockImplementation(async () => {
+    await gate;
+    return {
+      class: { ...cls, activeStudentCount: 1, scheduledLessonCount: 0 }, recurringSchedules: [], items: [],
+    };
+  });
+  renderStudents();
+
+  expect(screen.getByRole("heading", { name: "Class" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "All classes" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Overview" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Students" })).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("Loading class…");
+
+  await act(async () => { finish(); });
+  expect(await screen.findByRole("heading", { name: "Math" })).toBeTruthy();
+});
 
 it("edits on Overview and keeps the same page on cancel and save", async () => {
   const saved = { ...cls, name: "Math Grade 7", capacity: 10 };
@@ -168,7 +190,7 @@ it("enrolls an active student using the preselected class and reloads the roster
   renderStudents();
   await user.click(await screen.findByRole("button", { name: "Enroll student" }));
   const picker = await screen.findByRole("dialog", { name: "Enroll student" });
-  const search = await within(picker).findByRole("combobox", { name: "Search students" });
+  const search = await within(picker).findByRole("combobox", { name: "Existing student" });
   expect(within(picker).queryByRole("listbox")).toBeNull();
   await user.type(search, "Archived learner");
   expect(await within(picker).findByText("No students match your search.")).toBeTruthy();
@@ -192,6 +214,39 @@ it("enrolls an active student using the preselected class and reloads the roster
     classId: cls.id, startsOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), endsOn: null,
   });
   expect(await screen.findByRole("table", { name: "Class enrollments" })).toBeTruthy();
+});
+
+it("creates a profile from the class and retries enrollment with the same student", async () => {
+  const created = { ...binh, id: "chi", fullName: "Minh Chi", phone: "0902345678" };
+  vi.mocked(students.createStudent).mockResolvedValue(created);
+  vi.mocked(enrollments.createEnrollment).mockRejectedValueOnce(new Error("Try enrolling again."))
+    .mockResolvedValueOnce({ ...current, studentId: created.id });
+  const user = userEvent.setup();
+  renderStudents();
+  await user.click(await screen.findByRole("button", { name: "Enroll student" }));
+  const picker = within(screen.getByRole("dialog", { name: "Enroll student" }));
+  const create = picker.getByRole<HTMLButtonElement>("button", { name: "Create a new student profile" });
+  await waitFor(() => expect(create.disabled).toBe(false));
+  await user.click(create);
+
+  const editor = within(screen.getByRole("dialog", { name: "Add student" }));
+  await user.type(editor.getByLabelText("Full name *"), created.fullName);
+  await user.type(editor.getByLabelText("Student phone"), created.phone!);
+  await user.click(editor.getByRole("button", { name: "Save" }));
+  const form = within(await screen.findByRole("dialog", { name: "Enroll in a class" }));
+  expect(form.getByText("Enroll Minh Chi in Math.")).toBeTruthy();
+  expect(students.createStudent).toHaveBeenCalledTimes(1);
+  expect(enrollments.createEnrollment).not.toHaveBeenCalled();
+
+  const enroll = form.getByRole<HTMLButtonElement>("button", { name: "Save" });
+  await waitFor(() => expect(enroll.disabled).toBe(false));
+  await user.click(enroll);
+  await form.findByText("Try enrolling again.");
+  await user.click(enroll);
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Enroll in a class" })).toBeNull());
+  expect(students.createStudent).toHaveBeenCalledTimes(1);
+  expect(enrollments.createEnrollment).toHaveBeenCalledTimes(2);
+  expect(enrollments.createEnrollment).toHaveBeenLastCalledWith(created.id, expect.objectContaining({ classId: cls.id }));
 });
 
 it("ends the selected enrollment through the existing date form", async () => {
