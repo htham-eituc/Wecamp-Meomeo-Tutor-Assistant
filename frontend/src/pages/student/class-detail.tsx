@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useStudentClasses, useStudentSessions, useStudentBills } from "../../features/student-portal/queries";
+import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { EmptyState } from "../../components/common/empty-state";
@@ -11,49 +12,22 @@ import { AttendanceHistoryTable, LessonScheduleTable } from "../../features/stud
 import {
   attendanceCounts,
   enrollmentStatusOf,
-  getStudentBills,
   isPastLesson,
-  listStudentClasses,
-  listStudentSessions,
-  type StudentBillsSummary,
-  type StudentClassItem,
-  type StudentLessonItem,
 } from "../../features/student-portal/student-portal-service";
 import { formatVND } from "../../lib/format";
-
-type Loaded = { cls: StudentClassItem; lessons: StudentLessonItem[]; bills: StudentBillsSummary };
-type LoadState = { classId: string; status: "ready" | "missing" | "error"; data: Loaded | null };
 
 /** One enrolled class: its schedule, the student's attendance and their tuition bills. */
 export function StudentClassDetailPage() {
   const { classId = "" } = useParams();
   const navigate = useNavigate();
-  const [loaded, setLoaded] = useState<LoadState | null>(null);
   const [tab, setTab] = useState("schedule");
-  // Until the result for this class arrives (also after moving to another class), show loading.
-  const current = loaded?.classId === classId ? loaded : null;
-  const status = current?.status ?? "loading";
-  const data = current?.data ?? null;
-
-  useEffect(() => {
-    let cancelled = false;
-    listStudentClasses()
-      .then(async (classes) => {
-        const cls = classes.find((c) => c.id === classId && c.enrollment !== null);
-        if (!cls) {
-          if (!cancelled) setLoaded({ classId, status: "missing", data: null });
-          return;
-        }
-        const [lessons, bills] = await Promise.all([listStudentSessions(classId), getStudentBills(classId)]);
-        if (!cancelled) setLoaded({ classId, status: "ready", data: { cls, lessons, bills } });
-      })
-      .catch(() => {
-        if (!cancelled) setLoaded({ classId, status: "error", data: null });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [classId]);
+  const classes = useStudentClasses();
+  const cls = classes.data?.find(c => c.id === classId && c.enrollment !== null);
+  const sessions = useStudentSessions(classId, undefined, Boolean(cls));
+  const bills = useStudentBills(classId, Boolean(cls));
+  const status = classes.isError || sessions.isError || bills.isError ? "error"
+    : classes.isPending ? "loading" : !cls ? "missing" : sessions.isPending || bills.isPending ? "loading" : "ready";
+  const data = useMemo(() => cls && sessions.data && bills.data ? { cls, lessons: sessions.data, bills: bills.data } : null, [cls, sessions.data, bills.data]);
 
   const upcoming = useMemo(() => data?.lessons.filter((l) => !isPastLesson(l)) ?? [], [data]);
   const history = useMemo(

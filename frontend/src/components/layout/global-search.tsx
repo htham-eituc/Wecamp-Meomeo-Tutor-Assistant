@@ -1,3 +1,5 @@
+import { useServerQuery } from "../../hooks/use-server-query";
+import { useDebouncedValue } from "../../features/messaging/use-debounced-value";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { authedRequest } from "../../services/authed";
@@ -12,17 +14,9 @@ type Results = {
 };
 
 function ResultsList({ query, group, close }: { query: string; group: string; close: () => void }) {
-  const [results, setResults] = useState<Results>();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void authedRequest<Results>("/api/search?" + new URLSearchParams({ q: query }), { signal: controller.signal })
-        .then(setResults)
-        .catch(() => { if (!controller.signal.aborted) setFailed(true); });
-    }, 300);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [query]);
+  const search = useServerQuery(["search", query], signal => authedRequest<Results>("/api/search?" + new URLSearchParams({ q: query }), { signal }), { enabled: Boolean(query), staleTime: 30_000, gcTime: 60_000 });
+  const results = search.data;
+  const failed = search.isError;
 
   if (failed) return <p role="alert">Could not search. Please try again.</p>;
   if (!results) return <p role="status">Searching...</p>;
@@ -68,6 +62,7 @@ export function GlobalSearch() {
   const [value, setValue] = useState("");
   const [group, setGroup] = useState("");
   const query = value.trim();
+  const debounced = useDebouncedValue(query, 300);
   function close() { setOpen(false); setValue(""); setGroup(""); }
   useEffect(() => {
     if (open) document.querySelector<HTMLInputElement>(".global-search input")?.focus();
@@ -86,7 +81,7 @@ export function GlobalSearch() {
           { value: "notes", label: "Notes" },
         ]} />
       </div>
-      {query && <ResultsList key={query} group={group} query={query} close={close} />}
+      {query && (debounced !== query ? <p role="status">Searching...</p> : <ResultsList group={group} query={debounced} close={close} />)}
     </Dialog>
   </>;
 }

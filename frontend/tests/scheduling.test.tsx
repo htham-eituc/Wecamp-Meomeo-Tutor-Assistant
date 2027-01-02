@@ -4,7 +4,7 @@ import { fetchCalendar } from "../src/services/scheduling-service";
 import { addDays, formatDMY, mondayOf, parseISO, toISO } from "../src/lib/date";
 import { DatePicker } from "../src/components/ui/date-picker";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "./test-utils";
 import userEvent from "@testing-library/user-event";
 import { LessonDetails } from "../src/features/scheduling/lesson-details";
 import { ScheduleEditor } from "../src/features/scheduling/schedule-editor";

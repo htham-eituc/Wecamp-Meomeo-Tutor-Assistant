@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { chatServiceId } from "./queries";
+import { useServerQuery } from "../../hooks/use-server-query";
+import { useState } from "react";
 
 import { Banner, Button, Dialog } from "../../components/ui";
 import { AttachmentImage } from "./attachment-image";
 import type { MessagingService } from "./messaging-service";
 import type { MediaItem } from "./types";
-import { cachedMedia, loadMedia } from './media-cache';
 
 type Props = {
   service: MessagingService;
@@ -14,26 +15,10 @@ type Props = {
 };
 
 export function MediaGrid({ service, conversationId, version }: Props) {
-  const [items, setItems] = useState<MediaItem[]>(() => cachedMedia(service, conversationId, version) ?? []);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">(() => cachedMedia(service, conversationId, version) ? 'ready' : 'loading');
-  const [attempt, setAttempt] = useState(0);
+  const query = useServerQuery(["chat", "media", chatServiceId(service), conversationId, version], () => service.listMediaForConversation(conversationId));
+  const items = query.data ?? [];
+  const status = query.data ? "ready" : query.isError ? "error" : "loading";
   const [open, setOpen] = useState<MediaItem | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    loadMedia(service, conversationId, version, attempt > 0)
-      .then((data) => {
-        if (cancelled) return;
-        setItems(data);
-        setStatus("ready");
-      })
-      .catch(() => {
-        if (!cancelled) setStatus("error");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [service, conversationId, version, attempt]);
 
   return (
     <section className="msg-info__section" aria-labelledby={`media-${conversationId}`}>
@@ -50,8 +35,7 @@ export function MediaGrid({ service, conversationId, version }: Props) {
               variant="secondary"
               size="sm"
               onClick={() => {
-                setStatus("loading");
-                setAttempt((value) => value + 1);
+                void query.refetch();
               }}
             >
               Retry

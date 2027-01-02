@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useServerQuery } from "../../hooks/use-server-query";
 import { toISO } from "../../lib/date";
 import { authedRequest } from "../../services/authed";
 import type { ClassType, TuitionPolicy } from "../../services/class-service";
@@ -118,16 +118,9 @@ export function billingError(error: unknown) {
   return error instanceof Error ? error.message : "Unable to complete the request. Try again.";
 }
 
-export function useBillingQuery<T>(key: string | null, load: (key: string) => Promise<T>, refresh = 0) {
-  const [result, setResult] = useState<{ key: string; refresh: number; data?: T; error?: string }>();
-  useEffect(() => {
-    if (key === null) return;
-    let active = true;
-    load(key).then(
-      (data) => { if (active) setResult({ key, refresh, data }); },
-      (error: unknown) => { if (active) setResult({ key, refresh, error: billingError(error) }); },
-    );
-    return () => { active = false; };
-  }, [key, refresh, load]);
-  return result?.key === key && result.refresh === refresh ? result : undefined;
+export function useBillingQuery<T>(resource: string, key: string | null, load: (key: string) => Promise<T>) {
+  const query = useServerQuery(["billing", resource, key], () => load(key!), {
+    enabled: key !== null, staleTime: resource === "options" ? 300_000 : 30_000,
+  });
+  return { ...query, error: query.error ? billingError(query.error) : undefined };
 }

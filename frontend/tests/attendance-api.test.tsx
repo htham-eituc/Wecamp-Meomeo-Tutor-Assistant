@@ -1,6 +1,6 @@
 import { lessonNotes } from "../src/services/lesson-note-service";
 import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "./test-utils";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { Attendance } from "../src/pages/tutor/attendance";

@@ -133,10 +133,10 @@ async function authHeaders(): Promise<HeadersInit> {
   };
 }
 
-export async function fetchClasses(status?: ClassStatus): Promise<ClassItem[]> {
+export async function fetchClasses(status?: ClassStatus, signal?: AbortSignal): Promise<ClassItem[]> {
   const query = status ? `?status=${status}` : "";
   const headers = await authHeaders();
-  const result = await apiRequest<{ items: ClassItem[] }>(`/api/classes${query}`, { headers });
+  const result = await apiRequest<{ items: ClassItem[] }>(`/api/classes${query}`, { headers, signal });
   return result.items;
 }
 

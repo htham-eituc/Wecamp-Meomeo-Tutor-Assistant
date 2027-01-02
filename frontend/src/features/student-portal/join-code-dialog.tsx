@@ -1,3 +1,4 @@
+import { useServerRead } from "../../hooks/use-server-query";
 import { useState, type FormEvent } from "react";
 
 import { Banner, Button, Dialog, TextField } from "../../components/ui";
@@ -9,6 +10,7 @@ type JoinCodeDialogProps = {
 };
 
 export function JoinCodeDialog({ onFound, onClose }: JoinCodeDialogProps) {
+  const read = useServerRead();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string>();
   const [notFound, setNotFound] = useState(false);
@@ -26,7 +28,7 @@ export function JoinCodeDialog({ onFound, onClose }: JoinCodeDialogProps) {
     setError(undefined);
     setNotFound(false);
     try {
-      const match = await findClassByPublicCode(trimmed);
+      const match = await read(["student-class-code", trimmed], () => findClassByPublicCode(trimmed));
       if (!match) {
         setNotFound(true);
         return;

@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { EmptyState } from "../../components/common/empty-state";
 import { Badge, Banner, Button, Card, Pagination, Select, StatCard, Table } from "../../components/ui";
 import { formatDMY, parseISO } from "../../lib/date";
@@ -52,14 +52,11 @@ export function PrepaidSessions({ classes }: { classes: BillingClass[] | undefin
   const [sort, setSort] = useState<{ key: SortColumn; direction: "asc" | "desc" }>({ key: "student", direction: "asc" });
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string>();
-  const [retry, setRetry] = useState(0);
-  const [updatedBalances, setUpdatedBalances] = useState<Record<string, Balance>>({});
 
-  const result = useBillingQuery(eligible?.length ? JSON.stringify(eligible.map(({ id }) => id)) : null, loadOverview, retry);
+  const result = useBillingQuery("prepaid-overview", eligible?.length ? JSON.stringify(eligible.map(({ id }) => id).sort()) : null, loadOverview);
   const rows = (result?.data ?? []).map((row) => ({
     ...row,
     ...row.balance,
-    ...updatedBalances[row.id],
     studentName: row.student.fullName,
     className: classNames.get(row.classId) ?? "",
   }));
@@ -81,7 +78,7 @@ export function PrepaidSessions({ classes }: { classes: BillingClass[] | undefin
   const ready = !!result?.data || eligible?.length === 0;
 
   function updateBalance(id: string, { credited, used, remaining }: Balance) {
-    setUpdatedBalances((current) => ({ ...current, [id]: { credited, used, remaining } }));
+    result.setData(current => current?.map(row => row.id === id ? { ...row, balance: { credited, used, remaining } } : row));
   }
 
   return (
@@ -95,8 +92,7 @@ export function PrepaidSessions({ classes }: { classes: BillingClass[] | undefin
       <Card as="section" className="tuition-stack">
         {result?.error ? <Banner tone="danger" title="Could not load prepaid balances">
           {result.error} <Button variant="secondary" size="sm" onClick={() => {
-            setUpdatedBalances({});
-            setRetry((value) => value + 1);
+            void result.refetch();
           }}>Retry</Button>
         </Banner> : !ready ? <p role="status">Loading prepaid enrollments...</p>
           : !rows.length ? <EmptyState title="No prepaid package enrollments" body="Enroll a student in a class that uses the Prepaid package policy." />

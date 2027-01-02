@@ -1,6 +1,7 @@
+import { useServerAction } from "../../hooks/use-server-query";
 import { fuzzySearch } from "@wecamp/search";
-import { ClassListContext, createClassList } from "../../features/classes/class-list";
-import { useContext, useSyncExternalStore, useEffect, useMemo, useState, type SyntheticEvent } from "react";
+import { useClasses } from "../../features/classes/class-list";
+import { useMemo, useState, type SyntheticEvent } from "react";
 import { Link } from "react-router-dom";
 
 import defaultCover from "../../assets/class-cover-default.webp";
@@ -52,12 +53,11 @@ const EMPTY_CLASSES: ClassItem[] = [];
 
 export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}) {
   const [focusedId, setFocusedId] = useState(initialClassId);
-  const sharedList = useContext(ClassListContext);
-  const [localList] = useState(createClassList);
-  const list = sharedList ?? localList;
-  const snapshot = useSyncExternalStore(list.subscribe, list.getSnapshot);
-  const classes = snapshot.items ?? EMPTY_CLASSES;
-  const loading = !snapshot.items && !snapshot.error;
+  const list = useClasses();
+  const classes = list.data ?? EMPTY_CLASSES;
+  const loading = list.isPending;
+  const snapshot = { error: list.error?.message };
+  const mutate = useServerAction([["class-detail"], ["class-members"], ["enrollment-options"], ["upcoming-lessons"], ["calendar"], ["attendance"], ["dashboard"], ["billing", "options"], ["search"], ["chat", "conversations"]]);
   const [error, setError] = useState("");
 
   const [search, setSearch] = useState("");
@@ -67,7 +67,6 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
   const [formTarget, setFormTarget] = useState<ClassItem | "new" | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<ClassItem | null>(null);
 
-  useEffect(() => { void list.refresh(); }, [list]);
 
   const filtered = useMemo(() => {
     if (focusedId) return classes.filter(c => c.id === focusedId);
@@ -80,7 +79,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
   async function handlePublish(cls: ClassItem) {
     setError("");
     try {
-      list.save(await updateClass(cls.id, { status: "PUBLISHED" }));
+      list.save(await mutate(() => updateClass(cls.id, { status: "PUBLISHED" })));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Publish failed.");
     }
@@ -89,7 +88,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
   async function handleUnpublish(cls: ClassItem) {
     setError("");
     try {
-      list.save(await updateClass(cls.id, { status: "DRAFT" }));
+      list.save(await mutate(() => updateClass(cls.id, { status: "DRAFT" })));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unpublish failed.");
     }
@@ -98,7 +97,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
   async function handleRestore(cls: ClassItem) {
     setError("");
     try {
-      list.save(await updateClass(cls.id, { status: "DRAFT" }));
+      list.save(await mutate(() => updateClass(cls.id, { status: "DRAFT" })));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Restore failed.");
     }
@@ -108,7 +107,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
     setError("");
     if (!archiveTarget) return;
     try {
-      list.save(await archiveClass(archiveTarget.id));
+      list.save(await mutate(() => archiveClass(archiveTarget.id)));
       setArchiveTarget(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Archive failed.");
@@ -151,7 +150,7 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
       {(error || snapshot.error) && (
         <Card tone="sunken" padding="sm" className="mb-4">
           <p style={{ color: "var(--danger)" }}>{error || snapshot.error}</p>
-          {snapshot.error && <Button variant="ghost" onClick={() => { setError(""); void list.refresh(); }}>Retry</Button>}
+          {snapshot.error && <Button variant="ghost" onClick={() => { setError(""); void list.refetch(); }}>Retry</Button>}
         </Card>
       )}
 

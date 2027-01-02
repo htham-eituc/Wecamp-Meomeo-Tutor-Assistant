@@ -32,7 +32,7 @@ import { formatDMY } from "../../lib/date";
 import { formatVND } from "../../lib/format";
 
 function Metrics() {
-  const { state, retry } = useSection(getDashboardStats);
+  const { state, retry } = useSection("stats", getDashboardStats);
   return (
     <div className="dash-metrics-wrap">
       <SectionBody<DashboardStats>
@@ -105,7 +105,7 @@ function PhaseBadge({ lesson, now }: { lesson: DashboardLesson; now: Date }) {
 }
 
 function Lessons() {
-  const { state, retry } = useSection(getDashboardLessons);
+  const { state, retry } = useSection("lessons", getDashboardLessons);
   const now = useNow();
 
   return (
@@ -201,7 +201,7 @@ function Lessons() {
 }
 
 function UnpaidBills() {
-  const { state, retry } = useSection(getUnpaidBills);
+  const { state, retry } = useSection("unpaid-bills", getUnpaidBills);
   const now = new Date();
 
   return (

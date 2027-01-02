@@ -1,3 +1,4 @@
+import { useServerAction } from "../../hooks/use-server-query";
 import { useState } from "react";
 
 import { Banner, Button, Dialog } from "../../components/ui";
@@ -11,6 +12,7 @@ type ClassCodeDialogProps = {
 
 /** The tutor's side of "Join by code": create, copy or replace the code of one class. */
 export function ClassCodeDialog({ cls, onChange, onClose }: ClassCodeDialogProps) {
+  const mutate = useServerAction([["class-detail", cls.id], ["classes"]]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
@@ -23,7 +25,7 @@ export function ClassCodeDialog({ cls, onChange, onClose }: ClassCodeDialogProps
     setSaving(true);
     setError("");
     try {
-      onChange(await action());
+      onChange(await mutate(action));
       setReplacing(false);
       setCopy("idle");
     } catch (cause) {

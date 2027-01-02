@@ -1,50 +1,32 @@
-import { createContext } from "react";
+import { useAccountId, useServerQuery } from "../../hooks/use-server-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { cacheEpoch, cacheTimes, queryKeys } from "../../lib/query-client";
 import { fetchClasses, type ClassItem } from "../../services/class-service";
 
-type Snapshot = { items?: ClassItem[]; error?: string };
-
-// Owned by the tutor layout. Navigation keeps the list, signing out discards it.
-export function createClassList() {
-  let snapshot: Snapshot = {};
-  let pending: Promise<void> | undefined;
-  const listeners = new Set<() => void>();
-
-  function publish(next: Snapshot) {
-    snapshot = next;
-    listeners.forEach(listener => listener());
-  }
-
-  function refresh() {
-    if (pending) return pending;
-    const before = snapshot;
-    pending = fetchClasses().then(items => {
-      // A save may have finished while this request was in flight.
-      if (snapshot === before) publish({ items });
-    }).catch(error => {
-      if (snapshot === before) publish({ ...snapshot, error: error instanceof Error ? error.message : "Failed to load classes." });
-    }).finally(() => { pending = undefined; });
-    return pending;
-  }
-
-  return {
-    refresh,
-    preload() {
-      if (!snapshot.items) void refresh();
-    },
-    getSnapshot: () => snapshot,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
-    save(item: ClassItem) {
-      const current = snapshot.items ?? [];
-      const previous = current.find(cls => cls.id === item.id);
-      // Single-class responses omit the enrollment count.
-      const saved = previous ? { ...item, enrollmentCount: previous.enrollmentCount } : item;
-      publish({ items: [saved, ...current.filter(cls => cls.id !== item.id)] });
-      if (pending) void pending.then(refresh);
-    },
-  };
+export function useClasses() {
+  const query = useServerQuery(["classes", "list"], signal => fetchClasses(undefined, signal), { staleTime: cacheTimes.reference });
+  const save = useSaveClass();
+  return { ...query, save };
 }
 
-export const ClassListContext = createContext<ReturnType<typeof createClassList> | null>(null);
+/** A single-class response cannot seed a complete list or replace its seat counts. */
+export function useSaveClass() {
+  const client = useQueryClient();
+  const userId = useAccountId();
+  const epoch = cacheEpoch(client);
+  return (item: ClassItem) => {
+    if (epoch !== cacheEpoch(client)) return;
+    const queryKey = queryKeys.resource(userId, "classes", "list");
+    void client.cancelQueries({ queryKey, exact: true });
+    if (!client.getQueryData(queryKey)) {
+      void client.invalidateQueries({ queryKey });
+      return;
+    }
+    client.setQueryData<ClassItem[]>(queryKey, current => {
+      if (!current) return undefined; // A detail response cannot seed a complete list.
+      const previous = current.find(cls => cls.id === item.id);
+      const saved = previous ? { ...item, enrollmentCount: previous.enrollmentCount } : item;
+      return [saved, ...current.filter(cls => cls.id !== item.id)];
+    });
+  };
+}

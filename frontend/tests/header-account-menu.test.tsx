@@ -1,5 +1,6 @@
+import { appearanceStore } from "../src/stores/appearance-store";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "./test-utils";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
@@ -35,6 +36,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   signOut.mockResolvedValue(undefined);
   localStorage.removeItem("meodesk-theme-choice");
+  void appearanceStore.persist.rehydrate();
   document.documentElement.dataset.theme = "light";
 });
 afterEach(cleanup);

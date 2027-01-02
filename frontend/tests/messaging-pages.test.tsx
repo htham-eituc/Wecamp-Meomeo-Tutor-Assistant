@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "./test-utils";
 import { MemoryRouter } from "react-router-dom";
 
 import { useAuth } from "../src/auth/auth-context";
@@ -7,7 +7,7 @@ import { studentNavItems, tutorNavItems } from "../src/components/layout/nav-ite
 import { StudentMessagesPage } from "../src/pages/student/messages";
 import { MessagesPage } from "../src/pages/tutor/messages";
 
-vi.mock("../src/auth/auth-context", () => ({ useAuth: vi.fn() }));
+vi.mock("../src/auth/auth-context", async importOriginal => ({ ...await importOriginal<typeof import("../src/auth/auth-context")>(), useAuth: vi.fn() }));
 
 afterEach(cleanup);
 

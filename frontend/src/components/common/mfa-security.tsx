@@ -1,3 +1,4 @@
+import { useServerQuery, useServerAction } from "../../hooks/use-server-query";
 import { useEffect, useState } from 'react';
 import { authClient } from '../../lib/supabase';
 import { verifiedFactors, verifyTotp, disableTotp } from '../../auth/mfa';
@@ -8,27 +9,28 @@ import { Banner } from '../ui/banner';
 import { Select } from '../ui/select';
 
 export function MfaSecurity({ login = false, onSuccess }: { login?: boolean; onSuccess?: () => void }) {
-  const [factors, setFactors] = useState<{ id: string }[]>([]);
+  const query = useServerQuery(["mfa-factors"], () => verifiedFactors(), { staleTime: 0, gcTime: 0 });
+  const factors = query.data ?? [];
+  const { refetch } = query;
+  const mutate = useServerAction([]);
   const [setup, setSetup] = useState<{ id: string; secret: string; qr: string } | null>(null);
   const [code, setCode] = useState('');
   const [selected, setSelected] = useState('');
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState('');
+  const [saving, setBusy] = useState(false);
+  const busy = saving || query.isFetching;
+  const [actionError, setError] = useState('');
+  const error = actionError || (query.isError ? 'Unable to load MFA settings. Retry.' : '');
   const [message, setMessage] = useState('');
-  async function load() { setBusy(true); setError(''); try { setFactors(await verifiedFactors()); } catch { setError('Unable to load MFA settings. Retry.'); } finally { setBusy(false); } }
+  async function load() { setError(''); await refetch(); }
   useEffect(() => {
-    let active = true;
-    void verifiedFactors().then(items => { if (active) setFactors(items); })
-      .catch(() => { if (active) setError('Unable to load MFA settings. Retry.'); })
-      .finally(() => { if (active) setBusy(false); });
-    const changed = () => { void load(); };
+    const changed = () => { void refetch(); };
     window.addEventListener('meodesk:mfa-changed', changed);
-    return () => { active = false; window.removeEventListener('meodesk:mfa-changed', changed); };
-  }, []);
+    return () => window.removeEventListener('meodesk:mfa-changed', changed);
+  }, [refetch]);
   async function action(operation: () => Promise<void>) {
     if (busy) return;
     setBusy(true); setError(''); setMessage('');
-    try { await operation(); setCode(''); }
+    try { await mutate(operation); setCode(''); }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to complete MFA verification.'); }
     finally { setBusy(false); }
   }
@@ -52,8 +54,8 @@ export function MfaSecurity({ login = false, onSuccess }: { login?: boolean; onS
     </div>}
     {factors.length > 0 || setup ? <form aria-busy={busy} onSubmit={e => { e.preventDefault(); void action(async () => {
       const id = setup?.id ?? factors.find(f => f.id === selected)?.id ?? factors[0].id;
-      if (login || setup) { await verifyTotp(id, code); setSetup(null); setFactors(await verifiedFactors()); setMessage(login ? 'Identity verified.' : 'MFA enabled.'); onSuccess?.(); }
-      else { await disableTotp(id, code); setFactors(await verifiedFactors()); setMessage('Authenticator removed.'); }
+      if (login || setup) { await verifyTotp(id, code); setSetup(null); await refetch({ throwOnError: true }); setMessage(login ? 'Identity verified.' : 'MFA enabled.'); onSuccess?.(); }
+      else { await disableTotp(id, code); await refetch({ throwOnError: true }); setMessage('Authenticator removed.'); }
     }); }} style={{ display: 'grid', gap: 'var(--space-3)' }}>
       {factors.length > 1 && !setup && <Select label="Authenticator" disabled={busy} value={factors.find(f => f.id === selected)?.id ?? factors[0].id} onChange={e => setSelected(e.target.value)} options={factors.map((f, i) => ({ value: f.id, label: `Authenticator ${i + 1}` }))} />}
       <OtpCodeInput value={code} onChange={setCode} disabled={busy} />

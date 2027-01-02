@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useServerQuery, useServerAction } from "../../hooks/use-server-query";
+import { useState } from "react";
 
 import { Badge, Banner, Button, Card, DatePicker, Dialog, Select, StatusBadge, type StatusName } from "../../components/ui";
 import { formatDMY, parseISO } from "../../lib/date";
@@ -7,7 +8,6 @@ import {
   listClassOptions,
   listEnrollments,
   updateEnrollment,
-  type ClassOption,
   type Enrollment,
   type EnrollmentInput,
 } from "./enrollment-service";
@@ -47,9 +47,13 @@ function initialValues(view: View, today: string, classId = ""): EnrollmentInput
 
 export function EnrollmentsDialog({ student, onClose, initialAction, onSaved }: EnrollmentsDialogProps) {
   const [today] = useState(() => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10));
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [classes, setClasses] = useState<ClassOption[]>([]);
-  const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const options = useServerQuery(["enrollment-options"], listClassOptions, { enabled: !initialAction, staleTime: 300_000 });
+  const query = useServerQuery(["enrollments", student.id], () => listEnrollments(student.id));
+  const classes = options.data ?? [];
+  const enrollments = query.data ?? [];
+  const setEnrollments = query.setData;
+  const status = query.isError || (!initialAction && options.isError) ? "error" : query.isPending || (!initialAction && options.isPending) ? "loading" : "ready";
+  const mutate = useServerAction([["students"], ["classes"], ["class-members"], ["calendar"], ["attendance"], ["billing"], ["dashboard"], ["search"], ["chat", "conversations"], ["chat", "students"]]);
   const [view, setView] = useState<View>(() => initialAction?.kind === "edit" ? { kind: "edit", enrollment: initialAction.enrollment }
     : initialAction?.kind === "end" ? { kind: "end", enrollment: initialAction.enrollment }
     : { kind: initialAction ? "add" : "list" });
@@ -58,16 +62,6 @@ export function EnrollmentsDialog({ student, onClose, initialAction, onSaved }: 
   const [errors, setErrors] = useState<EnrollmentErrors>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-
-  useEffect(() => {
-    Promise.all([initialAction ? Promise.resolve([]) : listClassOptions(), listEnrollments(student.id)])
-      .then(([classList, enrollmentList]) => {
-        setClasses(classList);
-        setEnrollments(enrollmentList);
-        setStatus("ready");
-      })
-      .catch(() => setStatus("error"));
-  }, [student.id, initialAction]);
 
   function open(next: View) {
     setView(next);
@@ -95,11 +89,11 @@ export function EnrollmentsDialog({ student, onClose, initialAction, onSaved }: 
     setSaveError("");
     try {
       if (editingId) {
-        const updated = await updateEnrollment(editingId, values);
-        setEnrollments((current) => current.map((e) => (e.id === updated.id ? updated : e)));
+        const updated = await mutate(() => updateEnrollment(editingId, values));
+        setEnrollments((current = []) => current.map((e) => (e.id === updated.id ? updated : e)));
       } else {
-        const created = await createEnrollment(student.id, values);
-        setEnrollments((current) => [...current, created]);
+        const created = await mutate(() => createEnrollment(student.id, values));
+        setEnrollments((current = []) => [...current, created]);
       }
       onSaved?.();
       if (initialAction) onClose();

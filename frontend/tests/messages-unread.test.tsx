@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, act } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, act } from './test-utils';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../src/components/layout/sidebar';
 import { tutorNavItems, studentNavItems } from '../src/components/layout/nav-items';

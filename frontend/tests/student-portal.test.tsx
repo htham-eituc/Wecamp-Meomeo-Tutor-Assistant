@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "./test-utils";
 import { act } from "react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -26,7 +26,7 @@ import { StudentClassDetailPage } from "../src/pages/student/class-detail";
 import { StudentClassesPage } from "../src/pages/student/classes";
 import { StudentSchedulePage } from "../src/pages/student/schedule";
 
-vi.mock("../src/auth/auth-context", () => ({
+vi.mock("../src/auth/auth-context", async importOriginal => ({ ...await importOriginal<typeof import("../src/auth/auth-context")>(),
   useAuth: vi.fn(),
 }));
 
@@ -449,6 +449,7 @@ describe("StudentSchedulePage", () => {
     );
 
     const grid = await screen.findByRole("group", { name: "Week schedule" });
+    await waitFor(() => expect(grid.querySelector(".pw-week__hour")?.textContent).toBe("06:00"));
     const hours = Array.from(grid.querySelectorAll(".pw-week__hour"), label => label.textContent);
     expect(hours[0]).toBe("06:00");
     expect(hours.at(-1)).toBe("22:00");
@@ -608,7 +609,7 @@ describe("StudentBalancePage", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "Payment history" })).toBeTruthy();
-    expect(screen.getByText("4 left")).toBeTruthy();
+    expect(await screen.findByText("4 left")).toBeTruthy();
     expect(screen.getByText("Unpaid")).toBeTruthy();
     expect(screen.getByText("1 unpaid bill · Pay your tutor directly").closest(".pw-card--accent")).toBeTruthy();
     // Only the unpaid bill explains how to pay.
@@ -639,7 +640,7 @@ describe("StudentBalancePage", () => {
 
     const user = userEvent.setup();
     await user.selectOptions(await screen.findByLabelText("Filter by class"), "Advanced CS 1-on-1");
-    expect(screen.getByText("4 left")).toBeTruthy();
+    expect(await screen.findByText("4 left")).toBeTruthy();
     expect(screen.getByText(/^No tuition bills yet\./)).toBeTruthy();
     expect(screen.queryByText("All settled")).toBeNull();
     expect(screen.queryByText("Course fee")).toBeNull();

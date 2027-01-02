@@ -1,7 +1,8 @@
+import { useServerQuery, useServerAction, useInvalidate, useServerRead } from "../../hooks/use-server-query";
 import { ApiError, type BlockingLesson } from "../../services/api";
 import { ArchiveBlockedDialog } from "../../features/students/archive-blocked-dialog";
 import { fuzzySearch } from "@wecamp/search";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { EmptyState } from "../../components/common/empty-state";
 import { PageHeader } from "../../components/common/page-header";
@@ -55,8 +56,16 @@ function ProfileStatus({ student }: { student: Student }) {
 
 export function StudentsPage({ initialStudentId }: { initialStudentId?: string } = {}) {
   const narrow = useNarrowScreen();
-  const [students, setStudents] = useState<Student[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const studentsQuery = useServerQuery(["students", "list"], listStudents);
+  const students = studentsQuery.data ?? [];
+  const setStudents = (update: (current: Student[]) => Student[]) => {
+    if (!studentsQuery.data) { void invalidate(["students"]); return; }
+    studentsQuery.setData(current => current && update(current));
+  };
+  const status = studentsQuery.data ? "ready" : studentsQuery.isError ? "error" : "loading";
+  const invalidate = useInvalidate();
+  const read = useServerRead();
+  const mutate = useServerAction([["classes"], ["class-members"], ["enrollments"], ["invite-status"], ["calendar"], ["attendance"], ["dashboard"], ["search"], ["billing", "options"]]);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [sortSearch, setSortSearch] = useState(false);
@@ -81,25 +90,18 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
   const [deleteError, setDeleteError] = useState("");
   const [actionError, setActionError] = useState("");
 
-  useEffect(() => {
-    listStudents()
-      .then((data) => {
-        setStudents(data);
-        if (initialStudentId) {
-          const student = data.find(s => s.id === initialStudentId);
-          if (!student) setActionError("This student record is no longer available.");
-          else if (new URLSearchParams(window.location.search).has("classId")) setEnrolling(student);
-          else setProfile(student);
-        }
-        setStatus("ready");
-      })
-      .catch(() => setStatus("error"));
-  }, [initialStudentId]);
+  const [openedInitial, setOpenedInitial] = useState<string>();
+  if (initialStudentId && studentsQuery.data && openedInitial !== initialStudentId) {
+    setOpenedInitial(initialStudentId);
+    const student = studentsQuery.data.find(s => s.id === initialStudentId);
+    if (!student) setActionError("This student record is no longer available.");
+    else if (new URLSearchParams(window.location.search).has("classId")) setEnrolling(student);
+    else setProfile(student);
+  }
 
   // Enrollment changes can affect whether this student can be invited.
   function closeEnrollments() {
     setEnrolling(null);
-    listStudents().then(setStudents).catch(() => undefined);
   }
 
   async function openInvite(student: Student) {
@@ -107,9 +109,9 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
     setLoadingInvite(student.id);
     setInviteError("");
     try {
-      const classNames = invitationClassNames(await listEnrollments(student.id));
+      const classNames = invitationClassNames(await read(["enrollments", student.id], () => listEnrollments(student.id)));
       if (!classNames.length) {
-        listStudents().then(setStudents).catch(() => undefined);
+        void invalidate(["students"]);
         setInviteError("Enroll the student in a class before inviting them.");
         return;
       }
@@ -123,11 +125,11 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
 
   async function handleSave(input: StudentInput) {
     if (editing === "new") {
-      const created = await createStudent(input);
-      setStudents((current) => [...current, created]);
+      const created = await mutate(() => createStudent(input));
+      setStudents((current = []) => [...current, created]);
     } else if (editing) {
-      const updated = await updateStudent(editing.id, input);
-      setStudents((current) => current.map((s) => (s.id === updated.id ? updated : s)));
+      const updated = await mutate(() => updateStudent((editing as Student).id, input));
+      setStudents((current = []) => current.map((s) => (s.id === updated.id ? updated : s)));
       if (reviewing) setInvite({ student: updated, classNames: reviewing });
     }
     setToasts((current) => [
@@ -154,8 +156,8 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
     setProtectedLesson(undefined);
     setActionError("");
     try {
-      const updated = await setStudentStatus(student.id, student.status === "ACTIVE" ? "ARCHIVED" : "ACTIVE");
-      setStudents((current) => current.map((s) => (s.id === updated.id ? updated : s)));
+      const updated = await mutate(() => setStudentStatus(student.id, student.status === "ACTIVE" ? "ARCHIVED" : "ACTIVE"));
+      setStudents((current = []) => current.map((s) => (s.id === updated.id ? updated : s)));
       setToasts((current) => [
         ...current,
         { id: Date.now(), tone: "success", title: updated.status === "ARCHIVED" ? "Student archived" : "Student restored" },
@@ -175,8 +177,8 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
     if (!deleting) return;
     setDeleteError("");
     try {
-      await deleteStudent(deleting.id);
-      setStudents((current) => current.filter((s) => s.id !== deleting.id));
+      await mutate(() => deleteStudent(deleting!.id));
+      setStudents((current = []) => current.filter((s) => s.id !== deleting.id));
       setDeleting(null);
       setToasts((current) => [...current, { id: Date.now(), tone: "success", title: "Student deleted" }]);
     } catch (error) {
@@ -368,7 +370,7 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
 
       {invite && <InviteDialog student={invite.student} classNames={invite.classNames} copyOnly
         onEdit={() => { setReviewing(invite.classNames); setEditing(invite.student); setInvite(null); }}
-        onClose={() => { setInvite(null); listStudents().then(setStudents).catch(() => undefined); }} />}
+        onClose={() => setInvite(null)} />}
 
       {editing && (
         <StudentFormDialog

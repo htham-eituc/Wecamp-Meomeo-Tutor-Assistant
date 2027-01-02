@@ -1,7 +1,8 @@
+import { useServerQuery, useServerAction } from "../../hooks/use-server-query";
 import { useEffect, useLayoutEffect, useId, useImperativeHandle, useRef, useState, type Ref, type ReactNode } from "react";
 import { Button, Card, ConfirmDialog, ToastRegion } from "../../components/ui";
 import { ApiError } from "../../services/api";
-import { feedbackTime, isSavedLesson, lessonNotes, type NoteRoster, type NoteStudent } from "../../services/lesson-note-service";
+import { feedbackTime, isSavedLesson, lessonNotes, type NoteStudent } from "../../services/lesson-note-service";
 import "./lesson-notes.css";
 
 const LIMIT = 2000;
@@ -34,13 +35,17 @@ export function LessonNotes(props: Props) {
 
 function Panel({ lessonId, guard, children, calendarParticipants, onSaved }: Props) {
   const id = useId();
-  const [roster, setRoster] = useState<NoteRoster>();
+  const query = useServerQuery(["lesson-notes", lessonId], () => lessonNotes.list(lessonId));
+  const roster = query.data;
+  const setRoster = query.setData;
+  const mutate = useServerAction([["student-feedback", lessonId], ["search"]]);
   const [pending, setPending] = useState<() => void>();
   const confirmation = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<NoteStudent>();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [actionError, setError] = useState("");
+  const error = actionError || (query.error ? message(query.error) : "");
   const [success, setSuccess] = useState<NoteStudent>();
   const [touched, setTouched] = useState(false);
   const [accessError, setAccessError] = useState("");
@@ -66,16 +71,6 @@ function Panel({ lessonId, guard, children, calendarParticipants, onSaved }: Pro
     else next();
   }
   useImperativeHandle(guard, () => ({ request, canLeave: () => !dirty && !busy }));
-
-  useEffect(() => {
-    // One request for the whole lesson. Ignore responses for a previous mount.
-    let active = true;
-    lessonNotes.list(lessonId).then(
-      data => { if (active) setRoster(data); },
-      cause => { if (active) setError(message(cause)); },
-    );
-    return () => { active = false; };
-  }, [lessonId]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -139,7 +134,7 @@ function Panel({ lessonId, guard, children, calendarParticipants, onSaved }: Pro
     if (locked.current) return;
     start();
     try {
-      const current = await lessonNotes.list(lessonId);
+      const current = (await query.refetch({ throwOnError: true })).data!;
       if (editing) {
         const latest = current.students.find(s => s.studentId === editing.studentId && s.enrollmentId === editing.enrollmentId);
         if (!latest) throw new ApiError(404, "Enrollment changed.");
@@ -163,7 +158,7 @@ function Panel({ lessonId, guard, children, calendarParticipants, onSaved }: Pro
     }
     start();
     try {
-      const saved = await lessonNotes.save(lessonId, editing, text);
+      const saved = await mutate(() => lessonNotes.save(lessonId, editing!, text));
       onSaved?.(saved);
       setRoster({ ...roster, students: roster.students.map(s => s.studentId === saved.studentId ? saved : s) });
       close();

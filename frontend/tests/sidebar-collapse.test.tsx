@@ -1,12 +1,13 @@
+import { appearanceStore } from "../src/stores/appearance-store";
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from './test-utils';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../src/components/layout/sidebar';
 import { tutorNavItems, studentNavItems } from '../src/components/layout/nav-items';
 import { useSidebarCollapse } from '../src/hooks/use-sidebar-collapse';
 
-beforeEach(() => localStorage.removeItem('meodesk.sidebar.collapsed'));
+beforeEach(() => { localStorage.removeItem('meodesk.sidebar.collapsed'); void appearanceStore.persist.rehydrate(); });
 afterEach(() => { cleanup(); localStorage.removeItem('meodesk.sidebar.collapsed'); });
 function Shell({student=false}:{student?:boolean}) {
   const {collapsed,toggle} = useSidebarCollapse();

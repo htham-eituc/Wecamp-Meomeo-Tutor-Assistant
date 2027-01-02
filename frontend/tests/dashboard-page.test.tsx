@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "./test-utils";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
@@ -14,8 +14,7 @@ vi.mock("../src/features/dashboard/dashboard-service", async (importOriginal) =>
   return {
     ...actual,
     getDashboardLessons: vi.fn(actual.getDashboardLessons),
-    getRevenueTrend: vi.fn(actual.getRevenueTrend),
-    getPaymentStatus: vi.fn(actual.getPaymentStatus),
+    getTrends: vi.fn(actual.getTrends),
   };
 });
 
@@ -38,8 +37,7 @@ const real = await vi.importActual<typeof import("../src/features/dashboard/dash
 
 beforeEach(() => {
   vi.mocked(service.getDashboardLessons).mockImplementation(real.getDashboardLessons);
-  vi.mocked(service.getRevenueTrend).mockImplementation(real.getRevenueTrend);
-  vi.mocked(service.getPaymentStatus).mockImplementation(real.getPaymentStatus);
+  vi.mocked(service.getTrends).mockReset().mockImplementation(real.getTrends);
 });
 afterEach(() => {
   cleanup();
@@ -80,20 +78,20 @@ it("gives the lessons and bills boxes their shortcuts", async () => {
   expect(tuitionLinks.map((link) => link.getAttribute("href"))).toEqual(["/tutor/tuition", "/tutor/tuition"]);
 });
 
-it("one failing chart shows its own error with Retry and the others keep working", async () => {
-  vi.mocked(service.getRevenueTrend).mockRejectedValueOnce(new Error("boom"));
+it("a failed shared trends request shows chart errors while other dashboard sections keep working", async () => {
+  vi.mocked(service.getTrends).mockRejectedValueOnce(new Error("boom"));
   renderPage();
   expect(await screen.findByText("Could not load billed revenue")).toBeTruthy();
-  expect(await screen.findByRole("img", { name: /Payment status this month/ })).toBeTruthy();
+  expect(await screen.findByText("Could not load payment status")).toBeTruthy();
   expect(await screen.findByRole("heading", { name: "Unpaid bills" })).toBeTruthy();
 
-  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await userEvent.click(screen.getAllByRole("button", { name: "Retry" })[0]);
   expect(await screen.findByRole("img", { name: /Billed revenue rose from/ })).toBeTruthy();
   expect(screen.queryByText("Could not load billed revenue")).toBeNull();
 });
 
 it("shows the loading status per chart, then 'Not enough data yet' for an empty chart", async () => {
-  vi.mocked(service.getPaymentStatus).mockResolvedValueOnce({ paid: 0, unpaid: 0, overdue: 0 });
+  vi.mocked(service.getTrends).mockResolvedValueOnce({ ...(await real.getTrends()), paymentStatusThisMonth: { paid: 0, unpaid: 0, overdue: 0 } });
   renderPage();
   expect(screen.getAllByRole("status").some((node) => node.textContent?.includes("Loading billed revenue"))).toBe(true);
   expect(screen.getAllByRole("status").some((node) => node.textContent?.includes("Loading payment status"))).toBe(true);

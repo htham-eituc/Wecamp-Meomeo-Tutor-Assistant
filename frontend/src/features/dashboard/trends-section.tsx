@@ -4,7 +4,7 @@ import { BarChart } from "./charts/bar-chart";
 import { ChartCard } from "./charts/chart-card";
 import { describeTrend, isAllZero } from "./charts/chart-math";
 import { StackedBar } from "./charts/stacked-bar";
-import { DASHBOARD_LINKS, getPaymentStatus, getRevenueTrend } from "./dashboard-service";
+import { DASHBOARD_LINKS, getTrends } from "./dashboard-service";
 import { SectionBody } from "./section-body";
 import type { MonthlyRevenue, PaymentStatusSplit } from "./types";
 import { useSection } from "./use-section";
@@ -12,7 +12,7 @@ import { useSection } from "./use-section";
 const NOT_ENOUGH_DATA = <EmptyState title="Not enough data yet" body="This chart fills in as you bill and teach." art={null} />;
 
 function RevenueChart() {
-  const { state, retry } = useSection(getRevenueTrend);
+  const { state, retry } = useSection("trends", getTrends);
   return (
     <ChartCard
       title="Billed revenue"
@@ -22,7 +22,7 @@ function RevenueChart() {
     >
       <SectionBody<MonthlyRevenue[]>
         name="billed revenue"
-        state={state}
+        state={state.status === "ready" ? { status: "ready", data: state.data.revenueByMonth } : state}
         onRetry={retry}
         isEmpty={(data) => data.length === 0 || isAllZero(data.map((point) => point.amount))}
         empty={NOT_ENOUGH_DATA}
@@ -51,7 +51,7 @@ function RevenueChart() {
 }
 
 function PaymentStatusChart() {
-  const { state, retry } = useSection(getPaymentStatus);
+  const { state, retry } = useSection("trends", getTrends);
   return (
     <ChartCard
       title="Payment status this month"
@@ -61,7 +61,7 @@ function PaymentStatusChart() {
     >
       <SectionBody<PaymentStatusSplit>
         name="payment status"
-        state={state}
+        state={state.status === "ready" ? { status: "ready", data: state.data.paymentStatusThisMonth } : state}
         onRetry={retry}
         isEmpty={(data) => isAllZero([data.paid, data.unpaid, data.overdue])}
         empty={NOT_ENOUGH_DATA}

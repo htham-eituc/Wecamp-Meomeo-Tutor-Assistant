@@ -1,4 +1,5 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useServerAction } from "../../hooks/use-server-query";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useComposerDraft, nextDraftToken } from './composer-drafts';
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -34,8 +35,9 @@ function previewFor(file: File): string {
 }
 
 export function Composer({ service, onSend, conversationId, aiMessageId, onCloseAi }: Props) {
+  const mutate = useServerAction([]);
   const savedDraft = useComposerDraft(service, conversationId);
-  const [text, setText] = useState(() => savedDraft.doc ? documentText(savedDraft.doc) : '');
+  const text = savedDraft.doc ? documentText(savedDraft.doc) : '';
   const draft = savedDraft.photo;
   const setDraft = savedDraft.setPhoto;
   const [notice, setNotice] = useState("");
@@ -58,7 +60,7 @@ export function Composer({ service, onSend, conversationId, aiMessageId, onClose
       })],
     onUpdate: ({ editor }) => {
       const doc = editor.getJSON() as DocumentNode;
-      setText(documentText(doc)); savedDraft.setDoc(doc);
+      savedDraft.setDoc(doc);
     },
     editorProps: {
       attributes: { role: "textbox", "aria-label": "Message", "aria-multiline": "true", "data-placeholder": "Write a message" },
@@ -79,8 +81,17 @@ export function Composer({ service, onSend, conversationId, aiMessageId, onClose
     },
   });
 
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    if (savedDraft.doc) {
+      if (JSON.stringify(editor.getJSON()) !== JSON.stringify(savedDraft.doc)) {
+        editor.commands.setContent(savedDraft.doc, { emitUpdate: false });
+      }
+    } else if (!editor.isEmpty) editor.commands.clearContent(false);
+  }, [editor, savedDraft.doc]);
+
   function upload(file: File, token: number) {
-    (service.uploadImageForConversation && conversationId ? service.uploadImageForConversation(conversationId, file) : service.uploadImage(file))
+    mutate(() => service.uploadImageForConversation && conversationId ? service.uploadImageForConversation(conversationId, file) : service.uploadImage(file))
       .then((attachment) => {
         setDraft((current) =>
           current?.token === token ? { ...current, status: "READY", attachment: { id: attachment.id, fileName: attachment.fileName, mimeType: attachment.mimeType } } : current,
@@ -126,7 +137,6 @@ export function Composer({ service, onSend, conversationId, aiMessageId, onClose
     try { onSend(encodeMessage(editor?.getHTML() ?? "", text, editor?.getJSON() as DocumentNode), draft?.attachment ?? null); }
     catch (e) { setNotice(e instanceof Error ? e.message : 'Check the message formulas.'); return; }
     editor?.commands.clearContent();
-    setText("");
     setDraft(null);
     setNotice("");
   }
@@ -134,7 +144,6 @@ export function Composer({ service, onSend, conversationId, aiMessageId, onClose
   function insertReply(doc: DocumentNode) {
     editor?.commands.setContent(doc);
     savedDraft.setDoc(doc);
-    setText(documentText(doc));
     setReplacement(null);
     onCloseAi?.();
     editor?.commands.focus('end');

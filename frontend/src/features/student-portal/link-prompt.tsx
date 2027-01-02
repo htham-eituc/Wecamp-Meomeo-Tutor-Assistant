@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useServerQuery } from "../../hooks/use-server-query";
 
 import { Banner } from "../../components/ui";
 import { getLinkStatus } from "./student-portal-service";
@@ -9,23 +8,8 @@ import { getLinkStatus } from "./student-portal-service";
  * every page change, so it disappears once they join a class by code or accept an invitation.
  */
 export function LinkPrompt() {
-  const { pathname } = useLocation();
-  const [linked, setLinked] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    getLinkStatus()
-      .then((status) => {
-        if (!cancelled) setLinked(status.linked);
-      })
-      // A failed check is not proof of being unlinked; the page shows its own load errors.
-      .catch(() => {
-        if (!cancelled) setLinked(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [pathname]);
+  const query = useServerQuery(["student-link"], () => getLinkStatus());
+  const linked = query.isError ? null : query.data?.linked;
 
   if (linked !== false) return null;
   return (

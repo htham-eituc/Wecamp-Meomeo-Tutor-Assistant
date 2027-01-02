@@ -1,3 +1,4 @@
+import { useServerAction } from "../../hooks/use-server-query";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { EmptyState } from "../../components/common/empty-state";
@@ -141,6 +142,8 @@ function BillBreakdown({ bill }: { bill: Bill }) {
 function GenerateDialog({ classes, onClose, onIssue, onViewBill }: {
   classes: BillingClass[]; onClose: () => void; onIssue: (count: number) => void; onViewBill: (id: string) => void;
 }) {
+  const mutate = useServerAction([["billing"], ["dashboard"]]);
+  const preview = useServerAction([]);
   const [classId, setClassId] = useState(classes[0].id);
   const [student, setStudent] = useState<string | undefined>("");
   const [packageSessions, setPackageSessions] = useState("");
@@ -153,7 +156,6 @@ function GenerateDialog({ classes, onClose, onIssue, onViewBill }: {
   const [adjustments, setAdjustments] = useState<Record<string, { amount: string; description: string }>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
   const cls = classes.find((entry) => entry.id === classId)!;
   const prepaid = cls.tuitionPolicy === "PREPAID_PACKAGE";
   const monthly = cls.tuitionPolicy === "FIXED_MONTHLY";
@@ -161,7 +163,7 @@ function GenerateDialog({ classes, onClose, onIssue, onViewBill }: {
   const sessions = !monthly && !enrollmentFee;
   const period = monthly || sessions;
   const enrollmentKey = period ? `${classId}/enrollments?${new URLSearchParams(monthly ? { month } : { startsOn, endsOn })}` : classId;
-  const enrollmentResult = useBillingQuery(enrollmentKey, prepaid ? packageEnrollments : period ? periodEnrollments : classEnrollments, retry);
+  const enrollmentResult = useBillingQuery(prepaid ? "package-enrollments" : period ? "period-enrollments" : "class-enrollments", enrollmentKey, prepaid ? packageEnrollments : period ? periodEnrollments : classEnrollments);
   const enrollments = enrollmentResult?.data?.items ?? [];
   const inPeriod = enrollments.filter((entry) => !entry.outsidePeriod);
   const students = enrollmentFee
@@ -225,7 +227,7 @@ function GenerateDialog({ classes, onClose, onIssue, onViewBill }: {
     setDrafts(null);
     setOpenRows([]);
     setAdjustments({});
-    try { setDrafts(await previewBills(selection)); }
+    try { setDrafts(await preview(() => previewBills(selection))); }
     catch (error) { setError(billingError(error)); }
     finally { setBusy(false); }
   }
@@ -237,13 +239,13 @@ function GenerateDialog({ classes, onClose, onIssue, onViewBill }: {
     try {
       const changes = reviewed.filter((bill) => bill.amount !== 0n)
         .map((bill) => ({ enrollmentId: bill.id, amountDelta: bill.amount.toString(), description: bill.description }));
-      const result = await issueBills(drafts.selection, drafts.revision, changes);
+      const result = await mutate(() => issueBills(drafts!.selection, drafts!.revision, changes));
       onIssue(result.bills.length);
     } catch (error) {
       if (error instanceof ApiError && error.code === "ATTENDANCE_PENDING") {
         setDrafts({ ...drafts, attendancePending: true });
         try {
-          const updated = await previewBills(drafts.selection);
+          const updated = await preview(() => previewBills(drafts!.selection));
           setDrafts({ ...updated, attendancePending: true });
         } catch {
           setError("Attendance changed. Preview charges again to see the latest lessons.");
@@ -299,7 +301,7 @@ function GenerateDialog({ classes, onClose, onIssue, onViewBill }: {
         </fieldset>
         <div className="tuition-preview-action"><Button type="submit" disabled={!canPreview}>Preview charges</Button></div>
       </form>
-      {!enrollmentResult?.data && <RequestState error={enrollmentResult?.error} loading="Loading enrollments…" onRetry={() => setRetry(retry + 1)} />}
+      {!enrollmentResult?.data && <RequestState error={enrollmentResult?.error} loading="Loading enrollments…" onRetry={() => void enrollmentResult.refetch()} />}
       {error && <Banner tone="danger" title={error} />}
       {busy && <p role="status">{drafts ? "Issuing bills…" : "Calculating tuition…"}</p>}
       {drafts && <div className="tuition-review">
@@ -389,6 +391,7 @@ function GenerateDialog({ classes, onClose, onIssue, onViewBill }: {
 }
 
 function BillDialog({ bill, onClose, onSave }: { bill: Bill; onClose: () => void; onSave: (message: string) => void }) {
+  const mutate = useServerAction([["billing"], ["dashboard"]]);
   const [action, setAction] = useState<"detail" | "payment" | "void">("detail");
   const [method, setMethod] = useState<PaymentMethod>("CASH");
   const [paidOn, setPaidOn] = useState(() => vietnamDay());
@@ -404,10 +407,10 @@ function BillDialog({ bill, onClose, onSave }: { bill: Bill; onClose: () => void
     setError("");
     try {
       if (action === "payment" && paidOn && paidOn <= vietnamDay()) {
-        await recordPayment(bill.id, { method, paidAt: paidOn, amount: bill.total.toString(), note: note.trim() || undefined });
+        await mutate(() => recordPayment(bill.id, { method, paidAt: paidOn, amount: bill.total.toString(), note: note.trim() || undefined }));
         onSave("Payment recorded.");
       } else if (action === "void" && reason.trim()) {
-        await voidBill(bill.id, reason.trim());
+        await mutate(() => voidBill(bill.id, reason.trim()));
         onSave("Bill voided.");
       }
     } catch (error) { setError(billingError(error)); }
@@ -461,11 +464,10 @@ function BillDialog({ bill, onClose, onSave }: { bill: Bill; onClose: () => void
 }
 
 function BillDetails({ id, onClose, onSave }: { id: string; onClose: () => void; onSave: (message: string) => void }) {
-  const [retry, setRetry] = useState(0);
-  const detail = useBillingQuery(id, billDetail, retry);
+  const detail = useBillingQuery("bill", id, billDetail);
   return detail?.data ? <BillDialog bill={detail.data} onClose={onClose} onSave={onSave} />
     : <Dialog open title="Bill details" onClose={onClose}>
-      <RequestState error={detail?.error} loading="Loading bill…" onRetry={() => setRetry(retry + 1)} />
+      <RequestState error={detail?.error} loading="Loading bill…" onRetry={() => void detail.refetch()} />
     </Dialog>;
 }
 
@@ -483,9 +485,7 @@ export function TuitionPage() {
   const [generating, setGenerating] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [notice, setNotice] = useState("");
-  const [refresh, setRefresh] = useState(0);
-  const [optionsRetry, setOptionsRetry] = useState(0);
-  const options = useBillingQuery("", billingOptions, optionsRetry);
+  const options = useBillingQuery("options", "", billingOptions);
   const classes = options?.data?.classes ?? [];
   const students = options?.data?.students ?? [];
   const query = new URLSearchParams({ view: tab === "payments" ? "payments" : "bills",
@@ -499,8 +499,8 @@ export function TuitionPage() {
   }
   if (status && tab === "bills") query.set("status", status.toUpperCase());
   const isHistory = tab === "payments";
-  const bills = useBillingQuery(tab === "bills" ? query.toString() : "view=bills&pageSize=10", listBills, refresh);
-  const receipts = useBillingQuery(isHistory ? query.toString() : null, listPaymentHistory, refresh);
+  const bills = useBillingQuery("bills", tab === "bills" ? query.toString() : "view=bills&pageSize=10", listBills);
+  const receipts = useBillingQuery("payments", isHistory ? query.toString() : null, listPaymentHistory);
   const result = isHistory ? receipts : bills;
   const visible = result?.data?.items ?? [];
   const total = result?.data?.total ?? 0;
@@ -512,13 +512,11 @@ export function TuitionPage() {
     setGenerating(false);
     setPage(1);
     setTab("bills");
-    setRefresh((value) => value + 1);
     setNotice(`${count} ${count === 1 ? "bill" : "bills"} issued.`);
   }
 
   function save(message: string) {
     setSelected(undefined);
-    setRefresh((value) => value + 1);
     setNotice(message);
   }
 
@@ -531,7 +529,7 @@ export function TuitionPage() {
     <div className="tuition-stack">
       <PageHeader title="Tuition & Payments"
         actions={<Button icon="plus" disabled={!classes.length} onClick={() => setGenerating(true)}>Generate bills</Button>} />
-      {!options?.data && <RequestState error={options?.error} loading="Loading classes and students…" onRetry={() => setOptionsRetry(optionsRetry + 1)} />}
+      {!options?.data && <RequestState error={options?.error} loading="Loading classes and students…" onRetry={() => void options.refetch()} />}
       {options?.data && !classes.length && <p className="tuition-muted">Create a class before generating bills.</p>}
       {notice && <Banner tone="success" title={notice} onDismiss={() => setNotice("")} />}
       <div className="tuition-stats">
@@ -571,7 +569,7 @@ export function TuitionPage() {
             <button type="button" className="class-detail__action" onClick={() => setEditingPeriod(true)}>Edit dates</button>
           </div>}
         </div>}
-        {!result?.data ? <RequestState error={result?.error} loading="Loading billing records…" onRetry={() => setRefresh(refresh + 1)} /> : <>
+        {!result?.data ? <RequestState error={result?.error} loading="Loading billing records…" onRetry={() => void result.refetch()} /> : <>
         {isHistory ? <Table<PaymentReceipt> rowKey="id" rows={receipts?.data?.items ?? []} caption="Payment history"
           sortKey={sort.key} sortDir={sort.direction} onSort={sortBy}
           empty={<EmptyState title="No matching payments" body="Try changing the filters." />}

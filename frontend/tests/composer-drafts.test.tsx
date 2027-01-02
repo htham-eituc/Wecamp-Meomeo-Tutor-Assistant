@@ -1,5 +1,6 @@
+import { resetComposerDrafts } from "../src/features/messaging/composer-drafts";
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from './test-utils';
 import userEvent from '@testing-library/user-event';
 import { Composer } from '../src/features/messaging/composer';
 import type { MessagingService } from '../src/features/messaging/messaging-service';
@@ -10,7 +11,7 @@ beforeAll(() => {
   document.elementFromPoint = () => document.body;
   window.HTMLElement.prototype.scrollIntoView = () => undefined;
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); resetComposerDrafts(); });
 it('restores separate rich-text drafts per conversation and clears only the sent draft', async () => {
   const service = {} as MessagingService;
   const send = vi.fn();

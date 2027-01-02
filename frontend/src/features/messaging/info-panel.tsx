@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { chatServiceId } from "./queries";
+import { useServerQuery, useServerAction } from "../../hooks/use-server-query";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Avatar, Banner, Button, ConfirmDialog, Dialog, TextField } from "../../components/ui";
@@ -7,7 +9,7 @@ import { kindLabel } from "./messages";
 import type { MessagingService } from "./messaging-service";
 import { StudentPicker } from "./student-picker";
 import { studentProfilePath } from "./student-profile-path";
-import type { Conversation, CurrentUser, SelectableStudent } from "./types";
+import type { Conversation, CurrentUser } from "./types";
 import { TutorProfileButton } from '../profile/tutor-profile-button';
 
 type Props = {
@@ -23,35 +25,21 @@ type Props = {
 };
 
 function AddMembersDialog({ service, conversation, onClose, onDone }: { service: MessagingService; conversation: Conversation; onClose: () => void; onDone: () => void }) {
-  const [students, setStudents] = useState<SelectableStudent[]>([]);
+  const query = useServerQuery(["chat", "students", chatServiceId(service)], () => service.listSelectableStudents());
+  const inGroup = new Set(conversation.members.map(member => member.id));
+  const students = (query.data ?? []).filter(student => !inGroup.has(student.id));
+  const loaded = query.isSuccess;
+  const mutate = useServerAction([["chat", "conversations"]]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [error, setError] = useState("");
+  const [actionError, setError] = useState("");
+  const error = actionError || (query.isError ? "Could not load students." : "");
   const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    service
-      .listSelectableStudents()
-      .then((data) => {
-        if (cancelled) return;
-        const inGroup = new Set(conversation.members.map((member) => member.id));
-        setStudents(data.filter((student) => !inGroup.has(student.id)));
-        setLoaded(true);
-      })
-      .catch(() => {
-        if (!cancelled) setError("Could not load students.");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [service, conversation.members]);
 
   async function add() {
     setBusy(true);
     setError("");
     try {
-      await service.addMembers(conversation.id, selectedIds);
+      await mutate(() => service.addMembers(conversation.id, selectedIds));
       onDone();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not add members.");
@@ -97,6 +85,7 @@ function AddMembersDialog({ service, conversation, onClose, onDone }: { service:
 }
 
 export function InfoPanel({ service, conversation, currentUser, onBack, onClose, onChanged, onLeft }: Props) {
+  const mutate = useServerAction([["chat", "conversations"], ["chat", "unread", chatServiceId(service)], ["chat", "search", chatServiceId(service)]]);
   const isTutor = currentUser.role === "TUTOR";
   const isGroup = conversation.kind === "GROUP";
   const [name, setName] = useState(conversation.name);
@@ -109,7 +98,7 @@ export function InfoPanel({ service, conversation, currentUser, onBack, onClose,
     setSaving(true);
     setError("");
     try {
-      await service.renameConversation(conversation.id, name);
+      await mutate(() => service.renameConversation(conversation.id, name));
       onChanged();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not rename the group.");
@@ -119,7 +108,7 @@ export function InfoPanel({ service, conversation, currentUser, onBack, onClose,
 
   async function leave() {
     try {
-      await service.leaveConversation(conversation.id);
+      await mutate(() => service.leaveConversation(conversation.id));
       setLeaving(false);
       onLeft();
     } catch (failure) {

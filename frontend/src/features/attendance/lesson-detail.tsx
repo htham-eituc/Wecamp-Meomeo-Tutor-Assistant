@@ -1,3 +1,4 @@
+import { useServerAction } from "../../hooks/use-server-query";
 import { reconcileFeedback, remapDraft } from "../lesson-notes/attendance-feedback";
 import type { NoteStudent } from "../../services/lesson-note-service";
 import { LessonNotes, type NoteGuard } from "../lesson-notes/lesson-notes";
@@ -64,6 +65,7 @@ type Props = {
   studentId?: string;
 };
 export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, studentId }: Props) {
+  const mutate = useServerAction([["attendance", "list"], ["calendar"], ["billing"], ["dashboard"], ["search"]]);
   const feedback = useRef(new Map<string, NoteStudent>());
   const noteGuard = useRef<NoteGuard>(null);
   const reason = readOnly(l, now);
@@ -109,6 +111,10 @@ export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, s
       noteGuard.current.request(() => finishLeaving(where));
     } else finishLeaving(where);
   }
+  function discardAndReload() {
+    drafts.delete(l);
+    reload();
+  }
   function finishLeaving(where: "back" | "cancel") {
     drafts.delete(l);
     ask(undefined);
@@ -125,7 +131,7 @@ export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, s
     notify("");
     try {
       const current = await reconcileFeedback(service, l, feedback.current);
-      const saved = await service.save(current, remapDraft(l, current, draft));
+      const saved = await mutate(() => service.save(current, remapDraft(l, current, draft)));
       feedback.current.clear();
       drafts.delete(l);
       onSaved(saved);
@@ -291,7 +297,7 @@ export function LessonDetail({ lesson: l, now, service, back, onSaved, reload, s
         </>
       )}
       {error && <Banner tone="danger">{error}</Banner>}
-      {stale && <Button onClick={() => noteGuard.current ? noteGuard.current.request(reload) : reload()}>Discard draft and reload latest</Button>}
+      {stale && <Button onClick={() => noteGuard.current ? noteGuard.current.request(discardAndReload) : discardAndReload()}>Discard draft and reload latest</Button>}
       {!reason && !stale && (
         <div className="att-actions">
           {editable ? (

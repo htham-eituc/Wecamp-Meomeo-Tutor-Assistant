@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "./test-utils";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { Attendance } from "../src/pages/tutor/attendance";
@@ -133,6 +133,7 @@ const row = { ...lesson("early"), date: "2020-01-01" };
 it("isolates same-named classes, includes empty classes and switches periods", async () => {
   const user = mount([row, { ...row, id: "second", classId: "other", time: "18:00" }]);
   const select = await screen.findByLabelText("Class");
+  await waitFor(() => expect(within(select).getAllByRole("option").some(option => (option as HTMLOptionElement).value === "other")).toBe(true));
   await user.selectOptions(select, "other");
   expect(screen.queryByText(row.time)).toBeNull();
   await screen.findByText("18:00");

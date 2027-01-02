@@ -1,3 +1,4 @@
+import { useServerAction } from "../../hooks/use-server-query";
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth, homeFor } from "../../auth/auth-context";
@@ -11,6 +12,7 @@ import { Button } from "../../components/ui/button";
 import { LogoLoader } from "../../components/common/logo-loader";
 import { apiRequest } from "../../services/api";
 export function OnboardingPage() {
+  const mutate = useServerAction([["me"]]);
   const { session, profile, loading, recovering, retry, signOut, needsOnboarding, error: profileError } = useAuth();
   const [role, setRole] = useState("");
   const [busyAction, setBusyAction] = useState<"save" | "signout" | null>(null);
@@ -33,8 +35,7 @@ export function OnboardingPage() {
       if (error) throw error;
       const { data, error: sessionError } = await authClient().auth.getSession();
       if (sessionError || !data.session) throw new Error("Your session expired. Please register again.");
-      await apiRequest("/api/me/profile", { method: "POST", headers: { Authorization: `Bearer ${data.session.access_token}` } });
-      retry();
+      await mutate(() => apiRequest("/api/me/profile", { method: "POST", headers: { Authorization: `Bearer ${data.session!.access_token}` } }));
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to complete your profile."); }
     finally { setBusyAction(null); }
   }

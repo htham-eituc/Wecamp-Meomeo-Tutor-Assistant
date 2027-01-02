@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { chatServiceId, useConversations } from "./queries";
+import { useServerQuery } from "../../hooks/use-server-query";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { EmptyState } from "../../components/common/empty-state";
 import { Banner, Button, Tabs, TextField, ToastRegion, type ToastItem } from "../../components/ui";
 import { useNarrowScreen } from "../../hooks/use-narrow-screen";
-import { POLL_INTERVAL_MS, SEARCH_DEBOUNCE_MS } from "./constants";
+import { SEARCH_DEBOUNCE_MS } from "./constants";
 import { ConversationList } from "./conversation-list";
 import { InfoPanel } from "./info-panel";
 import { getMessagingService } from "./messaging-service";
@@ -12,16 +14,14 @@ import { NewChatDialog } from "./new-chat-dialog";
 import { countUnreadConversations, filterConversations } from "./search";
 import { SearchResults } from "./search-results";
 import { Thread } from "./thread";
-import type { Conversation, ConversationFilter, CurrentUser, SearchHit } from "./types";
+import type { ConversationFilter, CurrentUser } from "./types";
 import { useDebouncedValue } from "./use-debounced-value";
-import { usePolling } from "./use-polling";
 import "./messaging.css";
 
 type Props = {
   currentUser: CurrentUser;
 };
 
-type SearchState = { key: string; hits: SearchHit[]; failed: boolean };
 
 const FILTER_TABS: { id: ConversationFilter; label: string }[] = [
   { id: "ALL", label: "All" },
@@ -34,14 +34,15 @@ export function MessagesScreen({ currentUser }: Props) {
   const service = getMessagingService(currentUser);
   const [searchParams, setSearchParams] = useSearchParams();
   const classParam = useRef(searchParams.get("class"));
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const conversationsQuery = useConversations(service);
+  const conversations = conversationsQuery.data ?? [];
+  const setConversations = conversationsQuery.setData;
+  const status = conversationsQuery.data ? "ready" : conversationsQuery.isError ? "error" : "loading";
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [filter, setFilter] = useState<ConversationFilter>("ALL");
   const [query, setQuery] = useState("");
-  const [search, setSearch] = useState<SearchState | null>(null);
   const [notice, setNotice] = useState("");
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -49,59 +50,22 @@ export function MessagesScreen({ currentUser }: Props) {
 
   const debounced = useDebouncedValue(query.trim(), SEARCH_DEBOUNCE_MS);
   const searching = query.trim() !== "" && debounced !== "";
-  const searchKey = `${debounced}|${filter}`;
 
-  const refresh = useCallback(() => {
-    service
-      .listConversations()
-      .then(setConversations)
-      .catch(() => undefined);
-  }, [service]);
-
-  const load = useCallback(() => {
-    service
-      .listConversations()
-      .then((data) => {
-        setConversations(data);
-        setStatus("ready");
-        const wanted = classParam.current;
-        if (wanted) {
-          classParam.current = null;
-          const chat = data.find((conversation) => conversation.classId === wanted);
-          if (chat) setSelectedId(chat.id);
-          else setNotice("This conversation is not available");
-          setSearchParams({}, { replace: true });
-        }
-      })
-      .catch(() => setStatus("error"));
-  }, [service, setSearchParams]);
-
+  const refresh = () => { void conversationsQuery.refetch(); };
   useEffect(() => {
-    load();
-  }, [load]);
-
-  // Keep unread counts and previews fresh for threads that are not open.
-  usePolling(refresh, service.subscribe ? 30000 : POLL_INTERVAL_MS, status === "ready");
-  useEffect(() => service.subscribe?.('*', refresh), [service, refresh]);
-
-  useEffect(() => {
-    if (!searching) return;
-    let cancelled = false;
-    service
-      .searchMessages(debounced, filter)
-      .then((hits) => {
-        if (!cancelled) setSearch({ key: searchKey, hits, failed: false });
-      })
-      .catch(() => {
-        if (!cancelled) setSearch({ key: searchKey, hits: [], failed: true });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [service, searching, debounced, filter, searchKey]);
-
-  const searchReady = searching && search?.key === searchKey;
-  const hits = searchReady ? search.hits : [];
+    const data = conversationsQuery.data;
+    const wanted = classParam.current;
+    if (!data || !wanted) return;
+    classParam.current = null;
+    const chat = data.find(conversation => conversation.classId === wanted);
+    if (chat) setSelectedId(chat.id);
+    else setNotice("This conversation is not available");
+    setSearchParams({}, { replace: true });
+  }, [conversationsQuery.data, setSearchParams]);
+  const searchQuery = useServerQuery(["chat", "search", chatServiceId(service), debounced, filter], () => service.searchMessages(debounced, filter), { enabled: searching, staleTime: 30_000, gcTime: 60_000 });
+  const searchReady = searching && !searchQuery.isPending;
+  const search = { failed: searchQuery.isError };
+  const hits = searchQuery.data ?? [];
 
   function open(id: string, messageId: string | null = null) {
     setSelectedId(id);
@@ -109,10 +73,7 @@ export function MessagesScreen({ currentUser }: Props) {
     setInfoOpen(false);
   }
 
-  function reload() {
-    setStatus("loading");
-    load();
-  }
+  function reload() { void conversationsQuery.refetch(); }
 
   const selected = conversations.find((c) => c.id === selectedId) ?? null;
   const showInfo = infoOpen && selected !== null;
@@ -276,8 +237,7 @@ export function MessagesScreen({ currentUser }: Props) {
             setNewChatOpen(false);
             setFilter("ALL");
             setQuery("");
-            refresh();
-            setConversations((current) => (current.some((c) => c.id === conversation.id) ? current : [conversation, ...current]));
+            setConversations((current = []) => (current.some((c) => c.id === conversation.id) ? current : [conversation, ...current]));
             open(conversation.id);
           }}
         />

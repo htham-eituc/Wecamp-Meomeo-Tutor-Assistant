@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "./test-utils";
 import userEvent from "@testing-library/user-event";
 import { CalendarPage } from "../src/pages/tutor/calendar";
 import { fetchCalendar, saveCalendarLesson, schedulePayload, toCalendarLesson, type SavedLesson } from "../src/services/scheduling-service";

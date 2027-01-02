@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useServerQuery } from "../../hooks/use-server-query";
+import { useState } from "react";
 import { Button, RadioGroup, Select, Switch } from "../../components/ui";
 import { addDays, formatDMY, parseISO, toISO } from "../../lib/date";
 import { fetchUpcomingLessons, type ClassSchedule, type ClassType, type UpcomingLesson } from "../../services/class-service";
@@ -28,26 +29,14 @@ function lessonLabel(item: UpcomingLesson) {
 export function ClassScheduleFields({ classId, classType, totalSessions, onChange }: Props) {
   const flexible = classType === "FLEXIBLE_PRIVATE";
   const today = localParts(new Date().toISOString()).date;
-  const [draft, setDraft] = useState(() => initialDraft(toISO(addDays(parseISO(today), 1))));
-  const [items, setItems] = useState<UpcomingLesson[]>();
-  const [original, setOriginal] = useState<UpcomingLesson>();
+  const [draftOverride, setDraft] = useState<Draft>();
+  const query = useServerQuery(["upcoming-lessons", classId], () => fetchUpcomingLessons(classId!), { enabled: Boolean(classId) && !flexible, staleTime: 30_000 });
+  const items = query.data;
+  const [originalOverride, setOriginal] = useState<UpcomingLesson>();
+  const original = originalOverride ?? items?.[0];
+  const draft = draftOverride ?? (original ? lessonDraft(original) : initialDraft(toISO(addDays(parseISO(today), 1))));
   const [enabled, setEnabled] = useState(false);
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (!classId || flexible) return;
-    let cancelled = false;
-    fetchUpcomingLessons(classId).then(rows => {
-      if (cancelled) return;
-      setItems(rows);
-      if (rows.length) {
-        setOriginal(rows[0]);
-        setDraft(lessonDraft(rows[0]));
-      }
-    }).catch(() => { if (!cancelled) setError("Could not load upcoming lessons."); });
-    return () => { cancelled = true; };
-  }, [classId, flexible, retry]);
-
+  const error = query.isError ? "Could not load upcoming lessons." : "";
   function publish(next: Draft) {
     setDraft(next);
     if (!original) {
@@ -69,7 +58,7 @@ export function ClassScheduleFields({ classId, classType, totalSessions, onChang
   }
 
   if (error) return <div role="alert">{error} <Button variant="ghost" onClick={() => {
-    setError(""); setRetry(n => n + 1);
+    void query.refetch();
   }}>Retry</Button></div>;
   if (classId && !flexible && !items) return <p role="status">Loading schedule...</p>;
 
