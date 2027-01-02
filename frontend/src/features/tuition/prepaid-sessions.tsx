@@ -1,8 +1,8 @@
 ﻿import { useState } from "react";
 import { EmptyState } from "../../components/common/empty-state";
-import { Badge, Banner, Button, Card, Pagination, Select, StatCard, Table, TextField } from "../../components/ui";
+import { Badge, Banner, Button, Card, Pagination, Select, StatCard, Table } from "../../components/ui";
 import { formatDMY, parseISO } from "../../lib/date";
-import { normalizeText } from "../students/validate-student";
+import { BillingPicker } from "./billing-picker";
 import { PrepaidDetails } from "./prepaid-details";
 import { classEnrollments, prepaidHistory, useBillingQuery, type BillingClass, type Enrollment, type Ledger } from "./tuition-api";
 
@@ -44,12 +44,10 @@ async function loadOverview(key: string) {
 }
 
 export function PrepaidSessions({ classes }: { classes: BillingClass[] | undefined }) {
-  const eligible = classes?.filter((cls) => cls.tuitionPolicy === "PREPAID_PACKAGE" ||
-    (["FIXED_PRIVATE", "FLEXIBLE_PRIVATE"].includes(cls.classType) &&
-      ["PER_SCHEDULED_SESSION", "PER_SESSION", "PER_BOOKED_SESSION", "HOURLY"].includes(cls.tuitionPolicy)));
+  const eligible = classes?.filter((cls) => cls.tuitionPolicy === "PREPAID_PACKAGE");
   const classNames = new Map(eligible?.map(({ id, name }) => [id, name]));
   const [classId, setClassId] = useState("");
-  const [search, setSearch] = useState("");
+  const [studentId, setStudentId] = useState("");
   const [status, setStatus] = useState("");
   const [sort, setSort] = useState<{ key: SortColumn; direction: "asc" | "desc" }>({ key: "student", direction: "asc" });
   const [page, setPage] = useState(1);
@@ -66,9 +64,10 @@ export function PrepaidSessions({ classes }: { classes: BillingClass[] | undefin
     className: classNames.get(row.classId) ?? "",
   }));
   const selected = rows.find((row) => row.id === selectedId);
-  const needle = normalizeText(search.trim());
+  const students = Array.from(new Map(rows.map(({ student }) => [student.id, student])).values())
+    .sort((left, right) => left.fullName.localeCompare(right.fullName, "vi"));
   const filtered = rows.filter((row) => (!classId || classId === row.classId)
-    && (!status || status === balanceStatus(row.remaining)) && normalizeText(row.studentName).includes(needle));
+    && (!status || status === balanceStatus(row.remaining)) && (!studentId || studentId === row.student.id));
   filtered.sort((left, right) => {
     const by = sort.key === "student" ? left.studentName.localeCompare(right.studentName, "vi")
       : sort.key === "class" ? left.className.localeCompare(right.className, "vi") : left[sort.key] - right[sort.key];
@@ -100,14 +99,15 @@ export function PrepaidSessions({ classes }: { classes: BillingClass[] | undefin
             setRetry((value) => value + 1);
           }}>Retry</Button>
         </Banner> : !ready ? <p role="status">Loading prepaid enrollments...</p>
-          : !rows.length ? <EmptyState title="No eligible enrollments" body="Prepaid sessions are available for eligible private-class enrollments." />
+          : !rows.length ? <EmptyState title="No prepaid package enrollments" body="Enroll a student in a class that uses the Prepaid package policy." />
           : <>
             <div className="tuition-fields tuition-filters">
-              <TextField label="Student name" type="search" icon="search" placeholder="Search students" value={search}
-                onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
-              <Select label="Class" value={classId} options={[{ value: "", label: "All classes" },
+              <BillingPicker label="Student" value={studentId} options={[{ value: "", label: "All students" },
+                ...students.map(({ id, fullName, phone }) => ({ value: id, label: fullName, phone, detail: phone ?? undefined }))]}
+                onSelect={(value) => { setStudentId(value); setPage(1); }} />
+              <BillingPicker label="Class" value={classId} options={[{ value: "", label: "All classes" },
                 ...Array.from(classNames, ([value, label]) => ({ value, label }))]}
-                onChange={(event) => { setClassId(event.target.value); setPage(1); }} />
+                onSelect={(value) => { setClassId(value); setPage(1); }} />
               <Select label="Balance status" value={status} options={[{ value: "", label: "All balances" },
                 ...Object.entries(statuses).map(([value, { label }]) => ({ value, label }))]}
                 onChange={(event) => { setStatus(event.target.value); setPage(1); }} />

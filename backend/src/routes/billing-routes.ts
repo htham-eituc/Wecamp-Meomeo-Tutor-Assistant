@@ -40,7 +40,8 @@ export function createBillingRouter(
     };
 
   router.get("/api/billing/options", handle((id) => service.options(id)));
-  router.get("/api/billing/classes/:id/enrollments", handle((id, request) => service.enrollments(id, request.params.id as string)));
+  router.get("/api/billing/classes/:id/enrollments", handle((id, request) =>
+    service.enrollments(id, request.params.id as string, request.query.purpose === "package", request.query)));
   router.post("/api/billing/preview", handle((id, request) => service.preview(id, request.body)));
   router.post("/api/billing/bills", handle((id, request) => service.issue(id, request.body), 201));
   router.get("/api/billing/bills", handle((id, request) => service.list(id, request.query)));

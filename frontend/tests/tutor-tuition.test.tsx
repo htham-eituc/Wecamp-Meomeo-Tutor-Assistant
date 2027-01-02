@@ -109,7 +109,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 function renderTuition() {
   render(<MemoryRouter><TuitionPage /></MemoryRouter>);
@@ -119,8 +119,16 @@ async function openGenerate() {
   await screen.findByRole("button", { name: /View BILL-01234567/ });
   fireEvent.click(screen.getByRole("button", { name: "Generate bills" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Generate bills" }));
-  await dialog.findByRole("option", { name: "Minh An" });
+  await waitFor(() => expect((dialog.getByRole("combobox", { name: "Student" }) as HTMLInputElement).disabled).toBe(false));
   return dialog;
+}
+
+async function pick(scope: ReturnType<typeof within>, label: string, option: string | RegExp) {
+  const input = scope.getByRole<HTMLInputElement>("combobox", { name: label });
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.click(input);
+  const list = within(await screen.findByRole("listbox", { name: `${label} options` }));
+  fireEvent.click(await list.findByRole("option", { name: option }));
 }
 
 async function openBill() {
@@ -138,12 +146,13 @@ it("sends a preview revision and signed adjustment and reloads issued bills", as
   renderTuition();
   const dialog = await openGenerate();
   fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
+  fireEvent.click(await dialog.findByRole("button", { name: /Minh An.*Review details/ }));
   await dialog.findByText("Monthly tuition");
   expect(dialog.getByText("Use a negative amount for a discount or a positive amount for an additional fee.")).toBeTruthy();
   fireEvent.change(dialog.getByLabelText(/Adjustment for/), { target: { value: "-50000" } });
   expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Issue 1 bill" }).disabled).toBe(true);
   fireEvent.change(dialog.getByLabelText("Adjustment description"), { target: { value: "Discount" } });
-  expect(dialog.getByText(formatMoney(750000n))).toBeTruthy();
+  expect(dialog.getAllByText(formatMoney(750000n))).toHaveLength(2);
   fireEvent.click(dialog.getByRole("button", { name: "Issue 1 bill" }));
   await screen.findByText("1 bill issued.");
   expect(issued).toBe(true);
@@ -172,6 +181,8 @@ it("counts reviewed students separately and updates the bill count when an adjus
   expect(dialog.getByText("Bills to issue").nextElementSibling?.textContent).toBe("2");
 
   const binh = within(dialog.getByRole("region", { name: "Charges for Binh" }));
+  expect(binh.queryByLabelText("Adjustment for Binh (VND)")).toBeNull();
+  fireEvent.click(binh.getByRole("button", { name: /Binh.*Review details/ }));
   fireEvent.change(binh.getByLabelText("Adjustment for Binh (VND)"), { target: { value: "-800000" } });
   fireEvent.change(binh.getByLabelText("Adjustment description"), { target: { value: "Full discount" } });
   expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Issue 1 bill" }).disabled).toBe(false);
@@ -207,12 +218,13 @@ it("issues a private package bill with a custom price and without attendance or 
   showPackageClass = true;
   renderTuition();
   const dialog = await openGenerate();
-  fireEvent.change(dialog.getByLabelText("Class"), { target: { value: "package" } });
-  await dialog.findByRole("option", { name: /Minh An/ });
-  fireEvent.change(dialog.getByLabelText("Enrollment"), { target: { value: enrollment.id } });
+  await pick(dialog, "Class", "Private English");
+  await pick(dialog, "Enrollment", /Minh An/);
+  expect(api).toHaveBeenCalledWith("/api/billing/classes/package/enrollments?purpose=package", {});
   fireEvent.change(dialog.getByLabelText("Package sessions"), { target: { value: "12" } });
   fireEvent.change(dialog.getByLabelText("Package price (VND)"), { target: { value: "2500000" } });
   fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
+  fireEvent.click(await dialog.findByRole("button", { name: /Minh An.*Review details/ }));
   await dialog.findByText("Prepaid package (12 sessions)");
   expect(dialog.queryByLabelText("Billing month")).toBeNull();
   expect(dialog.queryByText("Complete attendance before issuing bills")).toBeNull();
@@ -236,23 +248,153 @@ it("requires a void reason and shows the saved reason", async () => {
   expect((await openBill()).getByText("Wrong period")).toBeTruthy();
 });
 
+it("uses one search field for exact student filters and reference searches on both tabs", async () => {
+  const defaultRequest = api.getMockImplementation()!;
+  api.mockImplementation(async (path, init) => path === "/api/billing/options"
+    ? { classes, students: [{ ...student, phone: "0901234567" }, { ...student, id: "another", phone: "0902345678" }] }
+    : defaultRequest(path, init));
+  renderTuition();
+  await screen.findByRole("button", { name: /View BILL-01234567/ });
+  const input = screen.getByRole<HTMLInputElement>("combobox", { name: "Search" });
+  expect(input.value).toBe("");
+  expect(screen.queryByLabelText("Student", { selector: "select" })).toBeNull();
+  const classPicker = screen.getByRole<HTMLInputElement>("combobox", { name: "Class" });
+  fireEvent.change(classPicker, { target: { value: "math" } });
+  expect(screen.getByRole("option", { name: "Math" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "English" })).toBeNull();
+  fireEvent.keyDown(classPicker, { key: "Enter" });
+  expect(classPicker.value).toBe("Math");
+
+  const requested = (resource: string, key: string, value: string) => api.mock.calls.some(([path]) => {
+    if (!path.startsWith(`/api/billing/${resource}?`)) return false;
+    const params = new URLSearchParams(path.split("?")[1]);
+    const otherFilter = key === "studentId" ? "search" : "studentId";
+    return params.get("classId") === "monthly" && params.get(key) === value && !params.has(otherFilter);
+  });
+
+  fireEvent.change(input, { target: { value: "minh" } });
+  const allStudents = screen.getByRole("option", { name: "All students" });
+  expect(allStudents.getAttribute("aria-selected")).toBe("true");
+  expect(allStudents.getAttribute("data-highlighted")).toBe("false");
+  expect(screen.getByRole("option", { name: /Minh An.*0901234567/ }).getAttribute("data-highlighted")).toBe("true");
+  expect(screen.getByRole("option", { name: /Minh An.*0902345678/ })).toBeTruthy();
+  expect(requested("bills", "search", "minh")).toBe(false);
+  fireEvent.click(screen.getByRole("option", { name: /Minh An.*0901234567/ }));
+  await waitFor(() => expect(requested("bills", "studentId", student.id)).toBe(true));
+  expect(input.value).toBe("Minh An");
+
+  fireEvent.change(input, { target: { value: "BILL-0123" } });
+  expect(screen.getByRole("option", { name: "Search for BILL-0123" })).toBeTruthy();
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(requested("bills", "search", "BILL-0123")).toBe(true));
+  expect(input.value).toBe("BILL-0123");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Payment history" }));
+  await waitFor(() => expect(requested("payments", "search", "BILL-0123")).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "Clear search filter" }));
+  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Search" }).value).toBe("");
+  await waitFor(() => {
+    const last = api.mock.calls.filter(([path]) => path.startsWith("/api/billing/payments?")).at(-1)?.[0];
+    expect(last).toContain("classId=monthly");
+    expect(last).not.toContain("search=");
+  });
+  await pick(screen, "Class", "English");
+  await waitFor(() => {
+    const last = api.mock.calls.filter(([path]) => path.startsWith("/api/billing/payments?")).at(-1)?.[0];
+    expect(last).toContain("classId=private");
+  });
+});
+
 it("blocks issuing a preview with pending attendance and links to Attendance", async () => {
   renderTuition();
   const dialog = await openGenerate();
-  fireEvent.change(dialog.getByLabelText("Class"), { target: { value: "private" } });
-  await dialog.findByRole("option", { name: "Minh An" });
+  await pick(dialog, "Class", "English");
+  await waitFor(() => expect((dialog.getByRole("combobox", { name: "Student" }) as HTMLInputElement).disabled).toBe(false));
   previewFails = true;
   fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
   await dialog.findByText("Unable to calculate tuition.");
   previewFails = false;
   fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
-  expect(await dialog.findByText("Attendance has not been recorded")).toBeTruthy();
+  const lesson = await dialog.findByRole("link", { name: /Minh An.*11\/02\/2024 at 01:00/ });
+  expect(lesson.getAttribute("href")).toContain("lessonId=lesson");
+  expect(dialog.queryByText("Attendance has not been recorded")).toBeNull();
   expect(dialog.getByText("Complete attendance before issuing bills")).toBeTruthy();
-  expect(dialog.getByRole("link", { name: "Open Attendance" }).getAttribute("href")).toBe("/tutor/attendance");
-  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Issue 1 bill" }).disabled).toBe(true);
+  expect(dialog.getByRole("link", { name: "Open Attendance" }).getAttribute("href")).toBe("/tutor/attendance?classId=private");
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Issuance blocked" }).disabled).toBe(true);
+  const row = within(dialog.getByRole("region", { name: "Charges for Minh An" }));
+  expect(row.getByText("Attendance pending")).toBeTruthy();
+  expect(row.queryByText(formatMoney(0n))).toBeNull();
+});
+
+it("lists students by period, explains excluded matches and requires a new selection after changing the month", async () => {
+  const defaultRequest = api.getMockImplementation()!;
+  const binh = { ...enrollment, id: "binh-enrollment", student: { id: "binh", fullName: "Binh" } };
+  api.mockImplementation(async (path, init) => {
+    if (path.startsWith("/api/billing/classes/monthly/enrollments?month=")) {
+      return { items: [binh, path.endsWith("2024-02")
+        ? { ...enrollment, startsOn: "2024-03-05", outsidePeriod: "BEFORE_ENROLLMENT" }
+        : enrollment] };
+    }
+    return defaultRequest(path, init);
+  });
+  renderTuition();
+  const dialog = await openGenerate();
+  const studentPicker = dialog.getByRole<HTMLInputElement>("combobox", { name: "Student" });
+  fireEvent.change(studentPicker, { target: { value: "minh" } });
+  expect(dialog.getByRole("option", { name: "All students in this period (2)" })).toBeTruthy();
+  fireEvent.keyDown(studentPicker, { key: "Enter" });
+  expect(studentPicker.value).toBe("Minh An");
+  fireEvent.click(dialog.getByLabelText("Billing month"));
+  const months = within(screen.getByRole("dialog", { name: "Choose month" }));
+  fireEvent.change(months.getByLabelText("Year"), { target: { value: "2024" } });
+  fireEvent.click(months.getByRole("button", { name: "February 2024" }));
+  await dialog.findByText("Choose a student in this period.");
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Preview charges" }).disabled).toBe(true);
+  const nextPicker = dialog.getByRole("combobox", { name: "Student" });
+  fireEvent.click(nextPicker);
+  fireEvent.click(dialog.getByRole("option", { name: "View 1 student outside this period" }));
+  expect(dialog.getByRole("option", { name: /Minh An.*Enrollment starts on 5 Mar 2024/ }).getAttribute("aria-disabled")).toBe("true");
+  fireEvent.change(nextPicker, { target: { value: "minh" } });
+  fireEvent.keyDown(nextPicker, { key: "Enter" });
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Preview charges" }).disabled).toBe(true);
+  await pick(dialog, "Student", "All students in this period (1)");
+  fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
+  await dialog.findByRole("button", { name: "Issue 1 bill" });
+  expect(api).toHaveBeenCalledWith("/api/billing/preview", { method: "POST", body: { classId: "monthly", month: "2024-02" } });
+});
+
+it("distinguishes an existing monthly bill from a period with no lessons or no billable lessons", async () => {
+  const defaultRequest = api.getMockImplementation()!;
+  let canceledLesson = false;
+  api.mockImplementation(async (path, init) => {
+    if (path !== "/api/billing/preview") return defaultRequest(path, init);
+    const monthly = (init?.body as { classId: string }).classId === "monthly";
+    return { revision: "empty", attendancePending: false, rows: [{
+      enrollmentId: enrollment.id, student, ...period, subtotal: "0", items: [],
+      lessons: !monthly && canceledLesson ? [{ id: "lesson", participantId: "part", startsAt: "2024-02-02T10:00:00Z",
+        attendance: "PENDING", rate: "200000", amount: "0", minutes: 60, exclusion: "CANCELLED", pending: false }] : [],
+      existingMonthlyBillId: monthly ? billId : undefined,
+    }] };
+  });
+  renderTuition();
+  const dialog = await openGenerate();
+  fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
+  await dialog.findByText("Already billed for February 2024.");
+  expect(dialog.getByRole("button", { name: "View bill" })).toBeTruthy();
+  await pick(dialog, "Class", "English");
+  expect(dialog.queryByText("Already billed for February 2024.")).toBeNull();
+  await waitFor(() => expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Preview charges" }).disabled).toBe(false));
+  fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
+  await dialog.findByText("No lessons in this period");
+  expect(dialog.queryByRole("button", { name: /Review details/ })).toBeNull();
+  canceledLesson = true;
+  fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
+  fireEvent.click(await dialog.findByRole("button", { name: /No billable lessons.*Review details/ }));
+  expect(dialog.getByText("Lesson cancelled")).toBeTruthy();
 });
 
 it("records the opening prepaid balance for the selected enrollment", async () => {
+  showPackageClass = true;
   renderTuition();
   const dialog = await openPrepaid();
   fireEvent.click(await dialog.findByRole("button", { name: "Record opening balance" }));
@@ -265,20 +407,61 @@ it("records the opening prepaid balance for the selected enrollment", async () =
   } });
 });
 
-it("filters the server bill list by month and clears the filter", async () => {
+it("filters bills by preset ranges in Vietnam time and restores all time", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-31T18:00:00Z"));
   renderTuition();
   await screen.findByRole("button", { name: /View BILL-01234567/ });
-  fireEvent.click(screen.getByLabelText("Billing month"));
-  const picker = within(screen.getByRole("dialog", { name: "Choose month" }));
-  fireEvent.click(picker.getByRole("button", { name: "Next year" }));
-  const months = picker.getByRole("group", { name: /^Months in / });
-  fireEvent.click(within(months).getAllByRole("button")[0]);
-  expect(screen.queryByRole("dialog", { name: "Choose month" })).toBeNull();
+  const filter = screen.getByRole<HTMLSelectElement>("combobox", { name: "Billing period" });
+  expect(filter.value).toBe("all");
+  for (const [value, startsOn, endsOn] of [
+    ["this-month", "2027-01-01", "2027-01-31"],
+    ["last-month", "2026-12-01", "2026-12-31"],
+    ["last-three-months", "2026-11-01", "2027-01-31"],
+    ["this-year", "2027-01-01", "2027-12-31"],
+  ]) {
+    fireEvent.change(filter, { target: { value } });
+    await screen.findByRole("button", { name: /View BILL-01234567/ });
+    expect(api.mock.calls.at(-1)?.[0]).toContain(`startsOn=${startsOn}&endsOn=${endsOn}`);
+  }
+  fireEvent.change(filter, { target: { value: "all" } });
   await screen.findByRole("button", { name: /View BILL-01234567/ });
-  expect(api.mock.calls.some(([path]) => path.startsWith("/api/billing/bills?") && path.includes("month="))).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Clear month filter" }));
+  expect(api.mock.calls.at(-1)?.[0]).not.toContain("startsOn=");
+  expect(api.mock.calls.at(-1)?.[0]).not.toContain("endsOn=");
+});
+
+it("applies a custom range from a dialog and keeps draft dates out of the filters", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2027-01-15T02:00:00Z"));
+  renderTuition();
   await screen.findByRole("button", { name: /View BILL-01234567/ });
-  expect(api.mock.calls.at(-1)?.[0]).not.toContain("month=");
+  const period = screen.getByRole<HTMLSelectElement>("combobox", { name: "Billing period" });
+  fireEvent.change(period, { target: { value: "custom" } });
+  const dialog = within(screen.getByRole("dialog", { name: "Custom range" }));
+  expect(period.value).toBe("all");
+  expect(screen.getByRole("tabpanel", { name: "Bills" }).querySelector(".tuition-custom-period")).toBeNull();
+  const apply = dialog.getByRole<HTMLButtonElement>("button", { name: "Apply" });
+  expect(apply.disabled).toBe(true);
+  fireEvent.click(dialog.getByLabelText("Start date"));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Choose date" })).getByRole("button", { name: "01/01/2027" }));
+  expect(apply.disabled).toBe(true);
+  expect(api.mock.calls.some(([path]) => path.includes("startsOn="))).toBe(false);
+  fireEvent.click(dialog.getByLabelText("End date"));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Choose date" })).getByRole("button", { name: "10/01/2027" }));
+  expect(api.mock.calls.some(([path]) => path.includes("startsOn="))).toBe(false);
+  fireEvent.click(apply);
+  await screen.findByRole("button", { name: /View BILL-01234567/ });
+  expect(period.value).toBe("custom");
+  expect(api.mock.calls.at(-1)?.[0]).toContain("startsOn=2027-01-01&endsOn=2027-01-10");
+  fireEvent.click(screen.getByRole("button", { name: "Edit dates" }));
+  const editor = within(screen.getByRole("dialog", { name: "Custom range" }));
+  expect(editor.getByLabelText("Start date").textContent).toBe("01/01/2027");
+  fireEvent.click(editor.getByRole("button", { name: "Cancel" }));
+  expect(period.value).toBe("custom");
+  fireEvent.click(screen.getByRole("tab", { name: "Payment history" }));
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Payment date" }).value).toBe("custom");
+  await waitFor(() => expect(api.mock.calls.some(([path]) => path.startsWith("/api/billing/payments?")
+    && path.includes("startsOn=2027-01-01&endsOn=2027-01-10"))).toBe(true));
 });
 
 it("selects February by keyboard and shows the leap-year period from the preview", async () => {
@@ -295,12 +478,14 @@ it("selects February by keyboard and shows the leap-year period from the preview
   const february = months.getByRole("button", { name: "February 2024" });
   expect(document.activeElement).toBe(february);
   fireEvent.keyDown(february, { key: "Enter" });
+  await waitFor(() => expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Preview charges" }).disabled).toBe(false));
   fireEvent.click(dialog.getByRole("button", { name: "Preview charges" }));
   await dialog.findByText("01/02/2024 \u2013 29/02/2024");
   expect(api).toHaveBeenCalledWith("/api/billing/preview", { method: "POST", body: { classId: "monthly", month: "2024-02" } });
 });
 
 it("blocks a prepaid adjustment that would make the balance negative", async () => {
+  showPackageClass = true;
   renderTuition();
   const dialog = await openPrepaid();
   fireEvent.click(await dialog.findByRole("button", { name: "Adjust balance" }));
@@ -310,6 +495,7 @@ it("blocks a prepaid adjustment that would make the balance negative", async () 
 });
 
 it("offers separate prepaid forms for positive credits and corrections with a reason", async () => {
+  showPackageClass = true;
   renderTuition();
   const credits = await openPrepaid();
   fireEvent.click(await credits.findByRole("button", { name: "Add credits" }));
@@ -344,9 +530,9 @@ it("offers separate prepaid forms for positive credits and corrections with a re
 
 it("paginates enrollments independently, filters balances, and preserves the page on drawer dismissal", async () => {
   const defaultRequest = api.getMockImplementation()!;
-  const extraClass = { ...classes[1], id: "other-class", name: "IELTS" };
+  const extraClass = { ...packageClass, id: "other-class", name: "IELTS" };
   api.mockImplementation(async (path, init) => {
-    if (path === "/api/billing/options") return { classes: [...classes, extraClass], students: [student] };
+    if (path === "/api/billing/options") return { classes: [...classes, packageClass, extraClass], students: [student] };
     if (path === "/api/billing/classes/other-class/enrollments") {
       return { items: Array.from({ length: 11 }, (_, index) => ({
         ...enrollment, id: "other-" + index, student: index === 0 ? student : { id: "student-" + index, fullName: "Student " + index },
@@ -361,14 +547,22 @@ it("paginates enrollments independently, filters balances, and preserves the pag
   const panel = within(await screen.findByRole("tabpanel", { name: "Prepaid sessions" }));
   await panel.findByRole("table", { name: "Prepaid enrollments" });
   expect(panel.getByText("12", { selector: ".pw-stat__value" })).toBeTruthy();
-  fireEvent.change(panel.getByLabelText("Student name"), { target: { value: "Minh An" } });
+  const studentPicker = panel.getByRole<HTMLInputElement>("combobox", { name: "Student" });
+  fireEvent.change(studentPicker, { target: { value: "minh" } });
+  expect(screen.getAllByRole("option", { name: "Minh An" })).toHaveLength(1);
+  fireEvent.keyDown(studentPicker, { key: "Enter" });
   expect(panel.getAllByRole("button", { name: /View prepaid details for Minh An/ })).toHaveLength(2);
   fireEvent.change(panel.getByLabelText("Balance status"), { target: { value: "empty" } });
-  expect(panel.getByRole("button", { name: /Minh An in English/ })).toBeTruthy();
+  expect(panel.getByRole("button", { name: /Minh An in Private English/ })).toBeTruthy();
+  expect(api.mock.calls.some(([path]) => path === "/api/billing/classes/private/enrollments")).toBe(false);
   expect(panel.queryByRole("button", { name: /Minh An in IELTS/ })).toBeNull();
-  fireEvent.change(panel.getByLabelText("Student name"), { target: { value: "" } });
+  await pick(panel, "Student", "All students");
   fireEvent.change(panel.getByLabelText("Balance status"), { target: { value: "" } });
-  fireEvent.change(panel.getByLabelText("Class"), { target: { value: "other-class" } });
+  const classPicker = panel.getByRole<HTMLInputElement>("combobox", { name: "Class" });
+  fireEvent.change(classPicker, { target: { value: "iel" } });
+  expect(screen.getByRole("option", { name: "IELTS" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "Math" })).toBeNull();
+  fireEvent.keyDown(classPicker, { key: "Enter" });
   const pager = within(panel.getByRole("navigation", { name: "Prepaid enrollment pages" }));
   fireEvent.click(pager.getByRole("button", { name: "Next page" }));
   const view = panel.getByRole("button", { name: /View prepaid details/ });
@@ -378,5 +572,5 @@ it("paginates enrollments independently, filters balances, and preserves the pag
   fireEvent.keyDown(drawer, { key: "Escape" });
   expect(screen.queryByRole("dialog", { name: "Prepaid details" })).toBeNull();
   expect(pager.getByRole("button", { name: "Page 2" }).getAttribute("aria-current")).toBe("page");
-  expect(panel.getByLabelText<HTMLSelectElement>("Class").value).toBe("other-class");
+  expect(classPicker.value).toBe("IELTS");
 });

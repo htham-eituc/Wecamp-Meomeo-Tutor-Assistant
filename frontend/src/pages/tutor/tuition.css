@@ -48,17 +48,19 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
 }
 
-.tuition-section-heading {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-3);
+.tuition-custom-period {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
 }
 
-.tuition-section-heading h2 {
-  margin: 0 0 var(--space-1);
+.tuition-results-meta, .tuition-custom-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
+
+.tuition-results-meta { justify-content: space-between; }
+.tuition-custom-selection { margin-inline-start: auto; color: var(--ink-muted); font: var(--text-body-sm); }
 
 .tuition-prepaid-actions {
   display: flex;
@@ -179,20 +181,11 @@ html:has(.tuition-prepaid) {
 }
 
 .tuition-summary dl > div,
-.tuition-pagination,
-.tuition-period-filter {
+.tuition-pagination {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   justify-content: space-between;
-}
-
-.tuition-period-filter {
-  align-items: end;
-}
-
-.tuition-period-filter > .pw-field {
-  flex: 1;
 }
 
 .tuition-summary-total {
@@ -211,6 +204,105 @@ html:has(.tuition-prepaid) {
 .tuition-preview-action {
   display: flex;
   justify-content: flex-end;
+}
+
+.billing-picker {
+  min-width: 0;
+}
+
+.billing-picker--clearable {
+  position: relative;
+}
+
+.billing-picker--clearable .pw-input {
+  padding-inline-end: calc(var(--control-sm) + var(--space-2));
+}
+
+.billing-picker__clear {
+  position: absolute;
+  inset-inline-end: var(--space-1);
+  inset-block-end: calc((var(--control-md) - var(--control-sm)) / 2);
+}
+
+.billing-picker__panel {
+  position: fixed;
+  z-index: 50;
+  box-sizing: border-box;
+  max-height: min(14rem, var(--billing-picker-space, 14rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.billing-picker__panel [role="listbox"] {
+  border: 0;
+}
+
+.billing-picker__panel .class-student-picker__result > span {
+  flex-shrink: 1;
+}
+
+.billing-picker__panel [data-highlighted="true"] {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  background: var(--accent-soft);
+}
+
+.billing-picker__panel [aria-disabled="true"] {
+  color: var(--ink-muted);
+  cursor: default;
+}
+
+.billing-picker__panel p {
+  padding: var(--space-2) var(--space-3);
+}
+
+.tuition-pending-lessons {
+  max-height: 12rem;
+  overflow-y: auto;
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+}
+
+.tuition-review-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+button.tuition-review-toggle:hover {
+  background: var(--accent-soft);
+}
+
+.tuition-review-toggle:not(button) {
+  cursor: default;
+}
+
+.tuition-review-toggle .pw-badge {
+  margin-top: var(--space-1);
+}
+
+.tuition-review-toggle small {
+  display: block;
+  color: var(--ink-muted);
+}
+
+.tuition-review-toggle > :last-child {
+  text-align: right;
 }
 
 .tuition-summary > .pw-btn {

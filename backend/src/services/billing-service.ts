@@ -2,7 +2,7 @@ import { eligibleParticipant, validMakeUps, participationSelect, writeConflict }
 import { createHash } from "node:crypto";
 import { prisma } from "../config/prisma.js";
 import { Prisma, type BillItemType } from "../generated/prisma/client.js";
-import { billingId, billingInputError, billingMoney, billingMonth, billingPaymentInput, billingScope, billingText, sessionCharge, vietnamMidnight } from "./billing-rules.js";
+import { billingId, billingInputError, billingListPeriod, billingMoney, billingPaymentInput, billingScope, billingText, sessionCharge, vietnamMidnight } from "./billing-rules.js";
 import { activePriceOn, pricingDay, requirePrice, resolvePrice } from "./pricing-service.js";
 import { ServiceError } from "./service-error.js";
 
@@ -16,6 +16,29 @@ type ChargeSource = {
 
 const notFound = () => new ServiceError(404, "NOT_FOUND", "Billing record not found.");
 const conflict = (message: string) => new ServiceError(409, "BILLING_CONFLICT", message);
+const packageEnrollment = (day: Date, tutorId: string) => ({
+  cancelledAt: null, participationEndsAt: null,
+  OR: [{ endsOn: null }, { endsOn: { gte: day } }],
+  class: { status: "PUBLISHED", tutorId }, student: { status: { not: "ARCHIVED" } },
+} satisfies Prisma.EnrollmentWhereInput);
+const unpaidPackage = {
+  itemType: "PREPAID_PACKAGE", voidedAt: null, bill: { status: "ISSUED", payment: { is: null } },
+} satisfies Prisma.BillItemWhereInput;
+type BillingPeriod = NonNullable<ReturnType<typeof billingScope>>;
+
+function lessonsInPeriod(period: BillingPeriod) {
+  return { startsAt: { gte: vietnamMidnight(period.start), lt: vietnamMidnight(period.next) } };
+}
+
+function makeUpEnrollments(rows: { id: string; enrollmentId: string; lessonSession: { status: string } }[], valid: Set<string>) {
+  return new Set(rows.filter(row => valid.has(row.id) && row.lessonSession.status !== "CANCELLED").map(row => row.enrollmentId));
+}
+
+function outsideBillingPeriod(enrollment: { id: string; startsOn: Date; endsOn: Date | null }, period: BillingPeriod, makeUps: Set<string>) {
+  if (enrollment.startsOn > period.end) return "BEFORE_ENROLLMENT";
+  if (enrollment.endsOn && enrollment.endsOn < period.start && !makeUps.has(enrollment.id)) return "AFTER_ENROLLMENT";
+  return null;
+}
 
 const billListInclude = {
   enrollment: { select: { studentId: true, classId: true, student: { select: { fullName: true } }, class: { select: { name: true } } } },
@@ -57,14 +80,12 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
     }
     const day = pricingDay(now);
     const enrollment = await tx.enrollment.findFirst({
-      where: { id: enrollmentId, classId, cancelledAt: null, participationEndsAt: null,
-        OR: [{ endsOn: null }, { endsOn: { gte: day } }],
-        class: { status: "PUBLISHED" }, student: { status: { not: "ARCHIVED" } } },
+      where: { id: enrollmentId, classId, ...packageEnrollment(day, tutorId) },
       select: { id: true, student: { select: { id: true, fullName: true } } },
     });
     if (!enrollment) throw notFound();
     const unpaid = await tx.billItem.findFirst({
-      where: { enrollmentId, itemType: "PREPAID_PACKAGE", voidedAt: null, bill: { status: "ISSUED", payment: { is: null } } },
+      where: { enrollmentId, ...unpaidPackage },
       select: { id: true },
     });
     if (unpaid) throw conflict("This enrollment already has an unpaid package bill. Record payment or void it first.");
@@ -83,7 +104,8 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
       description: `Prepaid package (${packageSessions} sessions)`, quantity: 1, packageSessions, unitAmount: amount, amount }];
     const result = { classId, policy, attendancePending: false, rows: [{
       enrollmentId: enrollment.id, student: enrollment.student, periodStartsOn: day, periodEndsOn: day,
-      lessons: [], items, attendancePending: false, subtotal: amount,
+      lessons: [], items, attendancePending: false, pendingLessons: [], existingMonthlyBillId: undefined,
+      existingFixedFeeBillId: undefined, subtotal: amount,
     }] };
     return { ...result, revision: createHash("sha256").update(billingJson({ result, latest })).digest("hex") };
   }
@@ -99,7 +121,7 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
         { endsOn: null }, { endsOn: { gte: scope.start } },
         ...(sessions ? [{ participants: { some: { makeUpForParticipantId: { not: null },
           lessonSession: { tutorId, classId, status: { not: "CANCELLED" as const },
-            startsAt: { gte: vietnamMidnight(sessions.start), lt: vietnamMidnight(sessions.next) } } } } }] : []),
+            ...lessonsInPeriod(sessions) } } } }] : []),
       ] } : {}),
     },
     orderBy: { id: "asc" },
@@ -113,7 +135,7 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
   const participants = sessions && ids.length ? await tx.lessonParticipant.findMany({
     where: {
       enrollmentId: { in: ids },
-      lessonSession: { startsAt: { gte: vietnamMidnight(sessions.start), lt: vietnamMidnight(sessions.next) } },
+      lessonSession: lessonsInPeriod(sessions),
     },
     orderBy: [{ lessonSession: { startsAt: "asc" } }, { id: "asc" }],
     include: { lessonSession: { select: { id: true, status: true, startsAt: true, endsAt: true, availabilitySlotId: true, topic: true } } },
@@ -126,14 +148,14 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
         : monthly ? { itemType: "MONTHLY", billingMonth: scope?.start }
         : { itemType: policy === "FIXED_COURSE_FEE" ? "COURSE" : "WORKSHOP" }),
     },
-    select: { enrollmentId: true, lessonParticipantId: true },
+    select: { enrollmentId: true, lessonParticipantId: true, billId: true },
   });
   const covered = participantIds.length ? await tx.prepaidSessionLedger.findMany({
     where: { lessonParticipantId: { in: participantIds }, reason: "LESSON_CONSUMPTION", reversals: { none: {} } },
     select: { lessonParticipantId: true },
   }) : [];
   const claimedParticipants = new Set(claimed.map(({ lessonParticipantId }) => lessonParticipantId));
-  const claimedEnrollments = new Set(claimed.map((item) => item.enrollmentId));
+  const claimedEnrollments = new Map(claimed.map((item) => [item.enrollmentId, item.billId]));
   const coveredParticipants = new Set(covered.map(({ lessonParticipantId }) => lessonParticipantId));
   const byEnrollment = new Map<string, typeof participants>();
   for (const participant of participants) {
@@ -149,20 +171,24 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
       enrollmentId: { in: ids }, attendanceStatus: "PENDING",
       lessonSession: {
         status: { in: ["SCHEDULED", "COMPLETED"] }, endsAt: { lte: now },
-        ...(scope ? { startsAt: { gte: vietnamMidnight(scope.start), lt: vietnamMidnight(scope.next) } } : {}),
+        ...(scope ? lessonsInPeriod(scope) : {}),
       },
     },
-    select: { id: true, makeUpForParticipantId: true, enrollmentId: true, lessonSession: { select: { startsAt: true } } },
+    select: { id: true, makeUpForParticipantId: true, enrollmentId: true, lessonSession: { select: { id: true, startsAt: true } } },
   }) : [];
   const valid = await validMakeUps(tx, sessions ? participants : pendingFees, now);
   const enrollmentMap = new Map(enrollments.map((row) => [row.id, row]));
-  const pendingEnrollmentIds = new Set(pendingFees.flatMap((row) => {
+  const pendingByEnrollment = new Map<string, { id: string; startsAt: Date }[]>();
+  for (const row of pendingFees) {
     const enrollment = enrollmentMap.get(row.enrollmentId);
-    return enrollment && eligibleParticipant(enrollment, row.lessonSession.startsAt, row, valid) ? [row.enrollmentId] : [];
-  }));
-  const rows = enrollments.filter(e => !sessions || !e.endsOn || e.endsOn >= sessions.start ||
-    byEnrollment.get(e.id)?.some(p => valid.has(p.id) && p.lessonSession.status !== "CANCELLED")
-  ).map((enrollment) => {
+    if (enrollment && eligibleParticipant(enrollment, row.lessonSession.startsAt, row, valid)) {
+      const pending = pendingByEnrollment.get(row.enrollmentId) ?? [];
+      pending.push(row.lessonSession);
+      pendingByEnrollment.set(row.enrollmentId, pending);
+    }
+  }
+  const makeUps = makeUpEnrollments(participants, valid);
+  const rows = enrollments.filter(e => !scope || !outsideBillingPeriod(e, scope, makeUps)).map((enrollment) => {
     const items: ChargeSource[] = [];
     const periodStartsOn = scope?.start ?? enrollment.startsOn;
     const periodEndsOn = scope?.end ?? enrollment.endsOn ?? enrollment.startsOn;
@@ -197,9 +223,15 @@ async function preview(tx: Tx, tutorId: string, input: Input, now: Date) {
       });
       return { ...lesson, attendance: participant.attendanceStatus, participantId: participant.id, rate: participant.unitRateSnapshot, ...result };
     });
+    const pendingLessons = sessions
+      ? lessons.filter((lesson) => lesson.pending).map(({ id, startsAt }) => ({ id, startsAt }))
+      : pendingByEnrollment.get(enrollment.id) ?? [];
     return {
       enrollmentId: enrollment.id, student: enrollment.student, periodStartsOn, periodEndsOn, lessons, items,
-      attendancePending: pendingEnrollmentIds.has(enrollment.id) || lessons.some((lesson) => lesson.pending),
+      existingMonthlyBillId: monthly ? claimedEnrollments.get(enrollment.id) : undefined,
+      existingFixedFeeBillId: fixedFee ? claimedEnrollments.get(enrollment.id) : undefined,
+      pendingLessons,
+      attendancePending: pendingLessons.length > 0,
       subtotal: items.reduce((sum, item) => sum + item.amount, 0n),
     };
   });
@@ -284,17 +316,39 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
       const classes = await db.class.findMany({ where: { tutorId }, orderBy: [{ name: "asc" }, { id: "asc" }],
         select: { id: true, name: true, classType: true, tuitionPolicy: true } });
       const students = await db.student.findMany({ where: { tutorId }, orderBy: [{ fullName: "asc" }, { id: "asc" }],
-        select: { id: true, fullName: true } });
+        select: { id: true, fullName: true, phone: true } });
       return { classes, students };
     },
-    async enrollments(tutorId: string, rawId: string) {
+    async enrollments(tutorId: string, rawId: string, packageOnly = false, input: Input = {}) {
       const classId = billingId(rawId);
-      if (!await db.class.findFirst({ where: { id: classId, tutorId }, select: { id: true } })) throw notFound();
-      const items = await db.enrollment.findMany({
-        where: { classId, cancelledAt: null, class: { tutorId } }, orderBy: [{ student: { fullName: "asc" } }, { startsOn: "desc" }, { id: "asc" }],
-        select: { id: true, startsOn: true, endsOn: true, student: { select: { id: true, fullName: true } } },
+      const cls = await db.class.findFirst({
+        where: { id: classId, tutorId, ...(packageOnly ? { tuitionPolicy: "PREPAID_PACKAGE" } : {}) },
+        select: { tuitionPolicy: true },
       });
-      return { items };
+      if (!cls) throw notFound();
+      const hasPeriod = input.month !== undefined || input.startsOn !== undefined || input.endsOn !== undefined;
+      const scope = hasPeriod && cls.tuitionPolicy !== "PREPAID_PACKAGE" ? billingScope(cls.tuitionPolicy, input) : null;
+      const items = await db.enrollment.findMany({
+        where: packageOnly ? {
+          classId, ...packageEnrollment(pricingDay(clock()), tutorId),
+          billItems: { none: unpaidPackage },
+        } : { classId, cancelledAt: null, class: { tutorId } },
+        orderBy: [{ student: { fullName: "asc" } }, { startsOn: "desc" }, { id: "asc" }],
+        select: { id: true, startsOn: true, endsOn: true, student: { select: { id: true, fullName: true, phone: true } } },
+      });
+      if (!scope) return { items };
+      const ended = cls.tuitionPolicy === "FIXED_MONTHLY" ? [] : items
+        .filter(item => item.startsOn <= scope.end && item.endsOn && item.endsOn < scope.start)
+        .map(item => item.id);
+      const candidates = ended.length ? await db.lessonParticipant.findMany({
+        where: {
+          enrollmentId: { in: ended }, makeUpForParticipantId: { not: null },
+          lessonSession: { tutorId, classId, status: { not: "CANCELLED" }, ...lessonsInPeriod(scope) },
+        },
+        select: { id: true, enrollmentId: true, makeUpForParticipantId: true, lessonSession: { select: { status: true } } },
+      }) : [];
+      const makeUps = makeUpEnrollments(candidates, await validMakeUps(db, candidates, clock()));
+      return { items: items.map(item => ({ ...item, outsidePeriod: outsideBillingPeriod(item, scope, makeUps) })) };
     },
     preview(tutorId: string, input: Input) {
       return preview(db, tutorId, input, clock());
@@ -338,7 +392,7 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
     async list(tutorId: string, input: Input) {
       const classId = input.classId === undefined ? undefined : billingId(input.classId);
       const studentId = input.studentId === undefined ? undefined : billingId(input.studentId);
-      const month = input.month === undefined ? null : billingMonth(input.month);
+      const period = billingListPeriod(input);
       const status = input.status;
       if (status !== undefined && status !== "UNPAID" && status !== "PAID" && status !== "VOID") billingInputError("Choose a valid bill status.");
       const view = input.view ?? "bills";
@@ -357,22 +411,28 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
         : payment ? { payment: { paidAt: direction } } : { issuedAt: direction };
       const search = input.search === undefined ? "" : billingText(input.search, "Search", false) ?? "";
       const prefix = search.replace(/^BILL-/i, "");
-      const references = /^[a-f0-9-]{1,36}$/i.test(prefix) ? await db.$queryRaw<{ id: string }[]>`
+      const matchesEveryReference = Boolean(search) && "bill-".includes(search.toLowerCase());
+      const idPrefix = /^[a-f0-9-]{1,36}$/i.test(prefix) ? prefix.toLowerCase() : null;
+      const referenceText = /^[a-f0-9bil-]{1,13}$/i.test(search) ? search : null;
+      const references = !matchesEveryReference && (idPrefix || referenceText) ? await db.$queryRaw<{ id: string }[]>`
         SELECT b.id FROM public.bills b
         JOIN public.enrollments e ON e.id = b.enrollment_id JOIN public.classes c ON c.id = e.class_id
-        WHERE c.tutor_id = ${tutorId}::uuid AND b.id::text LIKE ${prefix.toLowerCase() + '%'}
+        WHERE c.tutor_id = ${tutorId}::uuid AND (
+          ('BILL-' || upper(left(b.id::text, 8))) ILIKE ${referenceText && `%${referenceText}%`}
+          OR b.id::text LIKE ${idPrefix && `${idPrefix}%`}
+        )
       ` : [];
       const where: Prisma.BillWhereInput = {
         enrollment: { studentId, classId, class: { tutorId } },
-        ...(search ? { OR: [
+        ...(search && !matchesEveryReference ? { OR: [
           { enrollment: { student: { fullName: { contains: search.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" } } } },
           { id: { in: references.map(({ id }) => id) } },
         ] } : {}),
         ...(status === "VOID" ? { status: "VOID" } : status ? { status: "ISSUED" } : {}),
         ...(status === "UNPAID" ? { payment: { is: null } } : payment || status === "PAID" ? {
-          payment: { is: payment && month ? { paidAt: { gte: vietnamMidnight(month.start), lt: vietnamMidnight(month.next) } } : {} },
+          payment: { is: payment && period ? { paidAt: { gte: vietnamMidnight(period.start), lt: vietnamMidnight(period.next) } } : {} },
         } : {}),
-        ...(!payment && month ? { periodStartsOn: { lte: month.end }, periodEndsOn: { gte: month.start } } : {}),
+        ...(!payment && period ? { periodStartsOn: { lte: period.end }, periodEndsOn: { gte: period.start } } : {}),
         ...(payment && status === "UNPAID" ? { id: { in: [] } } : {}),
       };
       const [bills, total, billed, unpaid] = await db.$transaction([

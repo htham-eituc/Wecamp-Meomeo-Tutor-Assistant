@@ -3,13 +3,14 @@ import { Link } from "react-router-dom";
 import { EmptyState } from "../../components/common/empty-state";
 import { PageHeader } from "../../components/common/page-header";
 import { Badge, Banner, Button, Card, DatePicker, Dialog, Pagination, Select, StatCard, StatusBadge, Table, Tabs, TextField } from "../../components/ui";
-import { formatDMY, parseISO } from "../../lib/date";
+import { formatDMY, parseISO, toISO } from "../../lib/date";
 import { ApiError } from "../../services/api";
 import { TUITION_POLICY_LABELS } from "../../services/class-service";
 import { PrepaidSessions } from "../../features/tuition/prepaid-sessions";
+import { BillingPicker } from "../../features/tuition/billing-picker";
 import {
   billingError, billingOptions, billDetail, classEnrollments, formatMoney, isEnrollmentFee, issueBills,
-  listBills, listPaymentHistory, monthPeriod, PAYMENT_LABELS, previewBills, recordPayment, useBillingQuery, vietnamDay, voidBill,
+  listBills, listPaymentHistory, monthPeriod, packageEnrollments, PAYMENT_LABELS, periodEnrollments, previewBills, recordPayment, useBillingQuery, vietnamDay, voidBill,
   type Bill, type BillingClass, type BillPreview, type PaymentMethod, type PaymentReceipt, type ReviewLine, type Selection,
 } from "../../features/tuition/tuition-api";
 import "./tuition.css";
@@ -17,7 +18,51 @@ import "./tuition.css";
 const tabs = [{ id: "bills", label: "Bills" }, { id: "payments", label: "Payment history" }, { id: "prepaid", label: "Prepaid sessions" }];
 const classOptions = (classes: BillingClass[]) => classes.map(({ id, name }) => ({ value: id, label: name }));
 const dateLabel = (day: string) => formatDMY(parseISO(day));
+const monthLabel = (month: string) => new Intl.DateTimeFormat("en", { month: "long", year: "numeric" }).format(parseISO(month + "-01"));
+const enrollmentDateLabel = (day: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(parseISO(day));
 const periodLabel = (bill: { startsOn: string; endsOn: string }) => `${dateLabel(bill.startsOn)} – ${dateLabel(bill.endsOn)}`;
+
+const timeFilters = [
+  { value: "all", label: "All time" },
+  { value: "this-month", label: "This month" },
+  { value: "last-month", label: "Last month" },
+  { value: "last-three-months", label: "Last 3 months" },
+  { value: "this-year", label: "This year" },
+  { value: "custom", label: "Custom range" },
+];
+type TimeFilter = "all" | "this-month" | "last-month" | "last-three-months" | "this-year" | "custom";
+type DateRange = { startsOn: string; endsOn: string };
+
+function presetPeriod(filter: Exclude<TimeFilter, "custom">) {
+  if (filter === "all") return null;
+  const today = parseISO(vietnamDay());
+  const year = today.getFullYear();
+  const month = today.getMonth();
+  if (filter === "this-year") return { startsOn: `${year}-01-01`, endsOn: `${year}-12-31` };
+  const firstMonth = month - (filter === "last-three-months" ? 2 : filter === "last-month" ? 1 : 0);
+  const lastMonth = filter === "last-month" ? firstMonth : month;
+  return { startsOn: toISO(new Date(year, firstMonth, 1)), endsOn: toISO(new Date(year, lastMonth + 1, 0)) };
+}
+
+function CustomPeriodDialog({ value, onClose, onApply }: {
+  value: DateRange | null; onClose: () => void; onApply: (range: DateRange) => void;
+}) {
+  const [startsOn, setStartsOn] = useState(value?.startsOn ?? "");
+  const [endsOn, setEndsOn] = useState(value?.endsOn ?? "");
+  const today = vietnamDay();
+  return (
+    <Dialog open title="Custom range" size="sm" onClose={onClose}
+      footer={<>
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button disabled={!startsOn || !endsOn || endsOn < startsOn} onClick={() => onApply({ startsOn, endsOn })}>Apply</Button>
+      </>}>
+      <div className="tuition-fields tuition-custom-period">
+        <DatePicker label="Start date" today={today} value={startsOn} max={endsOn || undefined} onChange={setStartsOn} />
+        <DatePicker label="End date" today={today} value={endsOn} min={startsOn || undefined} onChange={setEndsOn} />
+      </div>
+    </Dialog>
+  );
+}
 
 function RequestState({ error, loading, onRetry }: { error?: string; loading: string; onRetry: () => void }) {
   return error ? <Banner tone="danger" title={error}><Button size="sm" variant="secondary" onClick={onRetry}>Retry</Button></Banner>
@@ -34,7 +79,8 @@ function ReviewTable({ bill, sessions }: { bill: BillPreview; sessions: boolean 
       { key: "duration", header: "Duration", render: (line: ReviewLine) => `${line.duration} min` },
     ] : []),
     { key: "unitAmount", header: "Unit price", align: "right", render: (line) => formatMoney(line.unitAmount) },
-    { key: "amount", header: "Charge", align: "right", render: (line) => formatMoney(line.amount) },
+    { key: "amount", header: "Charge", align: "right", render: (line) => line.exclusion === "ATTENDANCE_PENDING"
+      ? "Pending" : formatMoney(line.amount) },
     { key: "reason", header: "Billing decision", width: sessions ? "25%" : undefined, render: (line) => (
       <><span className="tuition-decision">{line.eligible ? "Charged" : "Excluded"}</span><small className="tuition-cell-note">{line.reason}</small></>
     ) },
@@ -92,15 +138,18 @@ function BillBreakdown({ bill }: { bill: Bill }) {
   );
 }
 
-function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]; onClose: () => void; onIssue: (count: number) => void }) {
+function GenerateDialog({ classes, onClose, onIssue, onViewBill }: {
+  classes: BillingClass[]; onClose: () => void; onIssue: (count: number) => void; onViewBill: (id: string) => void;
+}) {
   const [classId, setClassId] = useState(classes[0].id);
-  const [student, setStudent] = useState("");
+  const [student, setStudent] = useState<string | undefined>("");
   const [packageSessions, setPackageSessions] = useState("");
   const [packageAmount, setPackageAmount] = useState("");
   const [month, setMonth] = useState(() => vietnamDay().slice(0, 7));
   const [startsOn, setStartsOn] = useState(() => monthPeriod(month)[0]);
   const [endsOn, setEndsOn] = useState(() => monthPeriod(month)[1]);
   const [drafts, setDrafts] = useState<Awaited<ReturnType<typeof previewBills>> | null>(null);
+  const [openRows, setOpenRows] = useState<string[]>([]);
   const [adjustments, setAdjustments] = useState<Record<string, { amount: string; description: string }>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -110,11 +159,39 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
   const monthly = cls.tuitionPolicy === "FIXED_MONTHLY";
   const enrollmentFee = isEnrollmentFee(cls.tuitionPolicy);
   const sessions = !monthly && !enrollmentFee;
-  const enrollmentResult = useBillingQuery(classId, classEnrollments, retry);
+  const period = monthly || sessions;
+  const enrollmentKey = period ? `${classId}/enrollments?${new URLSearchParams(monthly ? { month } : { startsOn, endsOn })}` : classId;
+  const enrollmentResult = useBillingQuery(enrollmentKey, prepaid ? packageEnrollments : period ? periodEnrollments : classEnrollments, retry);
   const enrollments = enrollmentResult?.data?.items ?? [];
+  const inPeriod = enrollments.filter((entry) => !entry.outsidePeriod);
   const students = enrollmentFee
-    ? enrollments.map((entry) => ({ value: entry.id, label: `${entry.student.fullName} · ${dateLabel(entry.startsOn)}` }))
-    : [...new Map(enrollments.map((entry) => [entry.student.id, { value: entry.student.id, label: entry.student.fullName }])).values()];
+    ? enrollments.map((entry) => ({ value: entry.id, label: `${entry.student.fullName} · ${dateLabel(entry.startsOn)}`,
+      phone: entry.student.phone, detail: entry.student.phone ?? undefined }))
+    : [...new Map(inPeriod.map(({ student }) => [student.id, {
+      value: student.id, label: student.fullName, phone: student.phone, detail: student.phone ?? undefined,
+    }])).values()];
+  const inPeriodIds = new Set(students.map(({ value }) => value));
+  const outsideStudents = new Map<string, typeof enrollments[number]>();
+  for (const entry of enrollments) {
+    if (!entry.outsidePeriod || inPeriodIds.has(entry.student.id)) continue;
+    const previous = outsideStudents.get(entry.student.id);
+    if (!previous || (entry.outsidePeriod === "BEFORE_ENROLLMENT" &&
+      (previous.outsidePeriod !== "BEFORE_ENROLLMENT" || entry.startsOn < previous.startsOn))) {
+      outsideStudents.set(entry.student.id, entry);
+    }
+  }
+  const outsideOptions = [...outsideStudents.values()].map((entry) => ({
+    value: entry.student.id, label: entry.student.fullName, phone: entry.student.phone,
+    detail: entry.outsidePeriod === "BEFORE_ENROLLMENT" ? `Enrollment starts on ${enrollmentDateLabel(entry.startsOn)}.`
+      : entry.endsOn ? `Enrollment ended on ${enrollmentDateLabel(entry.endsOn)}.` : "Outside this billing period.",
+  }));
+  const allowAll = !prepaid && (!period || students.length > 0);
+  const studentOptions = allowAll ? [
+    { value: "", label: period ? `All students in this period (${students.length})` : "All enrolled students" }, ...students,
+  ] : students;
+  const canPreview = !busy && Boolean(enrollmentResult?.data)
+    && (student === "" ? allowAll : student !== undefined && inPeriodIds.has(student));
+  const invalidSelection = Boolean(enrollmentResult?.data) && (student === undefined || Boolean(student && !inPeriodIds.has(student)));
   const reviewed = (drafts?.rows ?? []).map((bill) => {
     const value = adjustments[bill.id];
     const invalidAmount = Boolean(value?.amount && !/^[+-]?\d+$/.test(value.amount));
@@ -129,16 +206,24 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
   const subtotal = reviewed.reduce((sum, bill) => sum + bill.subtotal, 0n);
   const units = reviewed.reduce((sum, bill) => sum + bill.items.reduce((quantity, line) => quantity + line.quantity, 0), 0);
   const adjustmentTotal = reviewed.reduce((sum, bill) => sum + bill.amount, 0n);
+  const pendingLessons = reviewed.flatMap((bill) => bill.pendingLessons.map((lesson) => ({ ...lesson, student: bill.student, studentId: bill.studentId })))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.student.localeCompare(b.student));
+  const selectedStudent = !enrollmentFee && students.find((option) => option.value === student);
+  const emptyText = selectedStudent
+    ? `${selectedStudent.label} has no eligible enrollment in the selected period.`
+    : "Try another student, class or period.";
+  const amountPending = sessions && drafts?.attendancePending;
 
   async function handlePreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !enrollmentResult?.data || (prepaid && !student)) return;
+    if (!canPreview) return;
     const selection: Selection = { classId, ...(student && (enrollmentFee ? { enrollmentId: student } : { studentId: student })),
       ...(monthly ? { month } : sessions ? { startsOn, endsOn } : {}),
       ...(prepaid ? { packageSessions: Number(packageSessions), packageAmount: packageAmount.trim() || undefined } : {}) };
     setBusy(true);
     setError("");
     setDrafts(null);
+    setOpenRows([]);
     setAdjustments({});
     try { setDrafts(await previewBills(selection)); }
     catch (error) { setError(billingError(error)); }
@@ -157,6 +242,12 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
     } catch (error) {
       if (error instanceof ApiError && error.code === "ATTENDANCE_PENDING") {
         setDrafts({ ...drafts, attendancePending: true });
+        try {
+          const updated = await previewBills(drafts.selection);
+          setDrafts({ ...updated, attendancePending: true });
+        } catch {
+          setError("Attendance changed. Preview charges again to see the latest lessons.");
+        }
       } else {
         setError(billingError(error));
       }
@@ -168,13 +259,36 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
     <Dialog open size="lg" className="tuition-generate-dialog" title="Generate bills" onClose={() => { if (!busy) onClose(); }}>
       <form id="tuition-preview-form" className="tuition-preview-form" onSubmit={handlePreview} onChange={() => setDrafts(null)}>
         <fieldset disabled={busy} className="tuition-fields tuition-input-group">
-          <Select label="Class" hint={TUITION_POLICY_LABELS[cls.tuitionPolicy]} options={classOptions(classes)} value={classId} onChange={(event) => {
-            setClassId(event.target.value);
-            setStudent("");
+          <BillingPicker label="Class" hint={TUITION_POLICY_LABELS[cls.tuitionPolicy]} options={classOptions(classes)} value={classId}
+            disabled={busy} onSelect={(value) => {
+            if (value === classId) return;
+            setClassId(value);
+            setStudent((previous) => previous ? undefined : "");
             setPackageSessions("");
             setPackageAmount("");
+            setDrafts(null);
+            setError("");
           }} />
-          <Select label={enrollmentFee ? "Enrollment" : "Student"} disabled={!enrollmentResult?.data} options={[{ value: "", label: prepaid ? "Select an enrollment" : "All enrolled students" }, ...students]} value={student} onChange={(event) => setStudent(event.target.value)} />
+          {monthly && <DatePicker label="Billing month" precision="month-grid" value={`${month}-01`}
+            onChange={(day) => { setMonth(day.slice(0, 7)); setDrafts(null); setError(""); }} />}
+          {sessions && <>
+            <DatePicker label="Start date" value={startsOn} max={endsOn}
+              onChange={(day) => { setStartsOn(day); setDrafts(null); setError(""); }} />
+            <DatePicker label="End date" value={endsOn} min={startsOn}
+              onChange={(day) => { setEndsOn(day); setDrafts(null); setError(""); }} />
+          </>}
+          <BillingPicker key={enrollmentKey} label={enrollmentFee ? "Enrollment" : "Student"}
+            error={invalidSelection ? period ? "Choose a student in this period." : "Choose an enrollment for this class." : undefined}
+            hint={enrollmentResult?.data && !students.length ? prepaid ? "No enrollments eligible for a new package."
+              : period ? "No students are enrolled in this period." : undefined : undefined}
+            disabled={busy || !enrollmentResult?.data || (!studentOptions.length && !outsideOptions.length)}
+            options={studentOptions} outside={outsideOptions} value={student ?? "unselected"}
+            onSelect={(value) => {
+              if (value === student) return;
+              setStudent(value);
+              setDrafts(null);
+              setError("");
+            }} />
           {prepaid && <>
             <TextField label="Package sessions" type="number" min={1} max={2147483647} step={1} required
               value={packageSessions} onChange={(event) => setPackageSessions(event.target.value)} />
@@ -182,15 +296,8 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
               hint="Leave blank to use the applicable tuition price."
               value={packageAmount} onChange={(event) => setPackageAmount(event.target.value)} />
           </>}
-          {monthly && <DatePicker label="Billing month" precision="month-grid" value={`${month}-01`} onChange={(day) => { setMonth(day.slice(0, 7)); setDrafts(null); }} />}
-          {!monthly && !enrollmentFee && (
-            <>
-              <DatePicker label="Start date" value={startsOn} max={endsOn} onChange={(day) => { setStartsOn(day); setDrafts(null); }} />
-              <DatePicker label="End date" value={endsOn} min={startsOn} onChange={(day) => { setEndsOn(day); setDrafts(null); }} />
-            </>
-          )}
         </fieldset>
-        <div className="tuition-preview-action"><Button type="submit" disabled={busy || !enrollmentResult?.data || (prepaid && !student)}>Preview charges</Button></div>
+        <div className="tuition-preview-action"><Button type="submit" disabled={!canPreview}>Preview charges</Button></div>
       </form>
       {!enrollmentResult?.data && <RequestState error={enrollmentResult?.error} loading="Loading enrollments…" onRetry={() => setRetry(retry + 1)} />}
       {error && <Banner tone="danger" title={error} />}
@@ -199,18 +306,54 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
         <div className="tuition-stack">
           {drafts.attendancePending && (
             <Banner tone="danger" title="Complete attendance before issuing bills">
-              Record pending attendance for the selected students, then preview charges again. <Link to="/tutor/attendance">Open Attendance</Link>
+              Record pending attendance for the selected students, then preview charges again.{" "}
+              <Link to={`/tutor/attendance?classId=${classId}`}>Open Attendance</Link>
+              {pendingLessons.length > 0 && <ul className="tuition-pending-lessons">
+                {pendingLessons.map((lesson) => <li key={`${lesson.id}-${lesson.studentId}`}>
+                  <Link to={`/tutor/attendance?${new URLSearchParams({
+                    classId, lessonId: lesson.id, date: lesson.date, studentId: lesson.studentId,
+                  })}`}>{lesson.student} · {dateLabel(lesson.date)} at {lesson.time}</Link>
+                </li>)}
+              </ul>}
             </Banner>
           )}
-          {reviewed.length === 0 && <EmptyState title="No eligible charges" body="Try another student, class or period." />}
+          {reviewed.length === 0 && <EmptyState title="No eligible charges" body={emptyText} />}
           {reviewed.map((bill) => {
             const value = adjustments[bill.id] ?? { amount: "", description: "" };
             const change = (field: "amount" | "description", input: string) =>
               setAdjustments((current) => ({ ...current, [bill.id]: { ...value, [field]: input } }));
+            const expanded = openRows.includes(bill.id);
+            const hasDetails = bill.lines.length > 0 || bill.items.length > 0;
+            const hasPending = bill.pendingLessons.length > 0;
+            const existingBillId = bill.existingMonthlyBillId ?? bill.existingFixedFeeBillId;
+            const alreadyBilled = existingBillId || (bill.lines.length > 0 && bill.lines.every(line => line.exclusion === "ALREADY_BILLED"));
+            const status = hasPending ? sessions ? "Attendance pending" : "Issuance blocked"
+              : alreadyBilled ? "Already billed"
+              : bill.total > 0n ? "Charges calculated"
+              : sessions && !hasDetails ? "No lessons in this period"
+              : sessions && !bill.items.length ? "No billable lessons in this period" : "No charges";
+            const Summary = hasDetails ? "button" : "div";
             return (
               <section key={bill.id} className="tuition-stack tuition-student-review" aria-label={`Charges for ${bill.student}`}>
-                <div className="tuition-section-heading"><h2>{bill.student}</h2><span className="tuition-muted">{periodLabel(bill)}</span></div>
-                {bill.lines.length ? <ReviewTable bill={bill} sessions={sessions} /> : <p className="tuition-muted">No eligible charges for this period.</p>}
+                <Summary className="tuition-review-toggle" {...(hasDetails ? {
+                  type: "button", "aria-expanded": expanded, "aria-controls": `tuition-review-${bill.id}`,
+                  onClick: () => setOpenRows((current) => expanded ? current.filter((id) => id !== bill.id) : [...current, bill.id]),
+                } as const : {})}>
+                  <span><strong>{bill.student}</strong><small>{periodLabel(bill)}</small>
+                    <Badge tone={hasPending ? "warning" : bill.total > 0n ? "success" : "neutral"}>{status}</Badge>
+                  </span>
+                  <span>{!(hasPending && sessions) && !alreadyBilled && <strong>{formatMoney(bill.total)}</strong>}
+                    {hasDetails && <small>{expanded ? "Hide details" : "Review details"}</small>}
+                  </span>
+                </Summary>
+                {existingBillId && <p className="tuition-muted">
+                  {bill.existingMonthlyBillId ? `Already billed for ${monthLabel(bill.startsOn.slice(0, 7))}.`
+                    : "This enrollment fee has already been billed."}{" "}
+                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => onViewBill(existingBillId)}>View bill</Button>
+                </p>}
+                {hasDetails && <div id={`tuition-review-${bill.id}`} className={expanded ? "tuition-stack" : undefined} hidden={!expanded}>
+                {expanded && <>
+                {bill.lines.length > 0 && <ReviewTable bill={bill} sessions={sessions} />}
                 {bill.items.length > 0 && <div className="tuition-fields">
                   <TextField label={`Adjustment for ${bill.student} (VND)`} inputMode="numeric" disabled={busy} value={value.amount}
                     hint="Use a negative amount for a discount or a positive amount for an additional fee."
@@ -219,8 +362,9 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
                   <TextField label="Adjustment description" disabled={busy} maxLength={500} value={value.description} error={bill.amount !== 0n && !bill.description ? "Enter a reason for this adjustment." : undefined} onChange={(event) => change("description", event.target.value)} />
                 </div>}
                 {bill.total < 0n && <Banner tone="danger" title="The total cannot be negative." />}
-                {bill.total === 0n && <p className="tuition-muted">No bill will be issued for this student.</p>}
-                <strong>Student total · {formatMoney(bill.total)}</strong>
+                {bill.total === 0n && bill.items.length > 0 && <p className="tuition-muted">No bill will be issued for this student.</p>}
+                </>}
+                </div>}
               </section>
             );
           })}
@@ -229,14 +373,14 @@ function GenerateDialog({ classes, onClose, onIssue }: { classes: BillingClass[]
           <h2>Bill summary</h2>
           <dl>
             <div><dt>Students reviewed</dt><dd>{studentsReviewed}</dd></div>
-            <div><dt>Bills to issue</dt><dd>{eligible.length}</dd></div>
-            <div><dt>Tuition subtotal</dt><dd>{formatMoney(subtotal)}</dd></div>
+            <div><dt>{drafts.attendancePending ? "Issuance" : "Bills to issue"}</dt><dd>{drafts.attendancePending ? "Blocked" : eligible.length}</dd></div>
+            <div><dt>{amountPending ? "Calculated subtotal" : "Tuition subtotal"}</dt><dd>{amountPending && subtotal === 0n ? "—" : formatMoney(subtotal)}</dd></div>
             <div><dt>{cls.tuitionPolicy === "HOURLY" ? "Billable hours" : sessions ? "Chargeable sessions" : "Fee items"}</dt><dd>{units}</dd></div>
             <div><dt>Adjustments</dt><dd>{formatMoney(adjustmentTotal)}</dd></div>
-            <div className="tuition-summary-total"><dt>Amount due</dt><dd>{formatMoney(subtotal + adjustmentTotal)}</dd></div>
+            <div className="tuition-summary-total"><dt>Amount due</dt><dd>{amountPending ? "Attendance pending" : formatMoney(subtotal + adjustmentTotal)}</dd></div>
           </dl>
           <Button disabled={busy || drafts.attendancePending || invalid || eligible.length === 0} onClick={() => void issue()}>
-            {eligible.length ? `Issue ${eligible.length} ${eligible.length === 1 ? "bill" : "bills"}` : "Issue bills"}
+            {drafts.attendancePending ? "Issuance blocked" : eligible.length ? `Issue ${eligible.length} ${eligible.length === 1 ? "bill" : "bills"}` : "Issue bills"}
           </Button>
         </Card>
       </div>}
@@ -328,10 +472,11 @@ function BillDetails({ id, onClose, onSave }: { id: string; onClose: () => void;
 export function TuitionPage() {
   const [tab, setTab] = useState("bills");
   const [classId, setClassId] = useState("");
-  const [student, setStudent] = useState("");
-  const [month, setMonth] = useState("");
+  const [recipient, setRecipient] = useState<{ kind: "student" | "search"; value: string }>({ kind: "student", value: "" });
+  const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
+  const [customPeriod, setCustomPeriod] = useState<DateRange | null>(null);
+  const [editingPeriod, setEditingPeriod] = useState(false);
   const [status, setStatus] = useState("");
-  const [search, setSearch] = useState("");
   const [sort, setSort] = useState<{ key: string; direction: "asc" | "desc" }>({ key: "issued", direction: "desc" });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -346,9 +491,12 @@ export function TuitionPage() {
   const query = new URLSearchParams({ view: tab === "payments" ? "payments" : "bills",
     sort: sort.key, direction: sort.direction, page: String(page), pageSize: String(pageSize) });
   if (classId) query.set("classId", classId);
-  if (student) query.set("studentId", student);
-  if (month) query.set("month", month);
-  if (search.trim()) query.set("search", search.trim());
+  if (recipient.value) query.set(recipient.kind === "student" ? "studentId" : "search", recipient.value);
+  const period = timeFilter === "custom" ? customPeriod : presetPeriod(timeFilter);
+  if (period) {
+    query.set("startsOn", period.startsOn);
+    query.set("endsOn", period.endsOn);
+  }
   if (status && tab === "bills") query.set("status", status.toUpperCase());
   const isHistory = tab === "payments";
   const bills = useBillingQuery(tab === "bills" ? query.toString() : "view=bills&pageSize=10", listBills, refresh);
@@ -395,22 +543,35 @@ export function TuitionPage() {
         idPrefix="tutor-tuition" className="tuition-tabs" aria-label="Tuition records" />
       {tab === "prepaid" && !options?.error && <PrepaidSessions classes={options?.data?.classes} />}
       {tab !== "prepaid" && <Card as="section" className="tuition-stack" role="tabpanel" id={`tutor-tuition-panel-${tab}`} aria-labelledby={`tutor-tuition-tab-${tab}`}>
-        <div className="tuition-fields tuition-filters" onChange={() => setPage(1)}>
-          <TextField label="Search" type="search" icon="search" placeholder={isHistory ? "Student or payment reference" : "Student or bill reference"} value={search} onChange={(event) => setSearch(event.target.value)} />
-          <Select label="Class" options={[{ value: "", label: "All classes" }, ...classOptions(classes)]} value={classId} onChange={(event) => setClassId(event.target.value)} />
-          <Select label="Student" options={[{ value: "", label: "All students" }, ...students.map(({ id, fullName }) => ({ value: id, label: fullName }))]} value={student} onChange={(event) => setStudent(event.target.value)} />
-          <div className="tuition-period-filter">
-            <DatePicker label={isHistory ? "Payment month" : "Billing month"} precision="month-grid"
-              placeholder="All months" value={month ? `${month}-01` : ""}
-              onChange={(day) => { setMonth(day.slice(0, 7)); setPage(1); }} />
-            {month && <Button size="sm" variant="ghost" icon="x" iconOnly aria-label="Clear month filter" onClick={() => { setMonth(""); setPage(1); }} />}
-          </div>
+        <div className="tuition-fields tuition-filters">
+          <BillingPicker label="Search" placeholder="Search by student or reference…"
+            options={[{ value: "", label: "All students" }, ...students.map(({ id, fullName, phone }) => ({
+              value: id, label: fullName, phone, detail: phone ?? undefined,
+            }))]}
+            value={recipient.kind === "student" ? recipient.value : ""}
+            searchValue={recipient.kind === "search" ? recipient.value : undefined}
+            onSelect={(value) => { setRecipient({ kind: "student", value }); setPage(1); }}
+            onSearch={(value) => { setRecipient({ kind: "search", value }); setPage(1); }} />
+          <BillingPicker label="Class" options={[{ value: "", label: "All classes" }, ...classOptions(classes)]} value={classId}
+            onSelect={(value) => { setClassId(value); setPage(1); }} />
+          <Select label={isHistory ? "Payment date" : "Billing period"} options={timeFilters} value={timeFilter}
+            onChange={(event) => {
+              const value = event.target.value as TimeFilter;
+              if (value === "custom") setEditingPeriod(true);
+              else { setTimeFilter(value); setPage(1); }
+            }} />
           {!isHistory && <Select label="Status" value={status} options={[
             { value: "", label: "All statuses" }, { value: "unpaid", label: "Unpaid" }, { value: "paid", label: "Paid" }, { value: "void", label: "Void" },
-          ]} onChange={(event) => setStatus(event.target.value)} />}
+          ]} onChange={(event) => { setStatus(event.target.value); setPage(1); }} />}
         </div>
+        {(result?.data || timeFilter === "custom") && <div className="tuition-results-meta">
+          {result?.data && <p className="page-header__desc" role="status">{visible.length ? `${first + 1}–${first + visible.length} of ${total}` : `${total} results`}</p>}
+          {timeFilter === "custom" && customPeriod && <div className="tuition-custom-selection">
+            <span>{periodLabel(customPeriod)}</span>
+            <button type="button" className="class-detail__action" onClick={() => setEditingPeriod(true)}>Edit dates</button>
+          </div>}
+        </div>}
         {!result?.data ? <RequestState error={result?.error} loading="Loading billing records…" onRetry={() => setRefresh(refresh + 1)} /> : <>
-        <p className="page-header__desc" role="status">{visible.length ? `${first + 1}–${first + visible.length} of ${total}` : `${total} results`}</p>
         {isHistory ? <Table<PaymentReceipt> rowKey="id" rows={receipts?.data?.items ?? []} caption="Payment history"
           sortKey={sort.key} sortDir={sort.direction} onSort={sortBy}
           empty={<EmptyState title="No matching payments" body="Try changing the filters." />}
@@ -450,7 +611,14 @@ export function TuitionPage() {
           </div>
         </>}
       </Card>}
-      {generating && classes.length > 0 && <GenerateDialog classes={classes} onClose={() => setGenerating(false)} onIssue={issue} />}
+      {editingPeriod && <CustomPeriodDialog value={customPeriod} onClose={() => setEditingPeriod(false)} onApply={(range) => {
+        setCustomPeriod(range);
+        setTimeFilter("custom");
+        setEditingPeriod(false);
+        setPage(1);
+      }} />}
+      {generating && classes.length > 0 && <GenerateDialog classes={classes} onClose={() => setGenerating(false)} onIssue={issue}
+        onViewBill={(id) => { setGenerating(false); setSelected(id); }} />}
       {selected && <BillDetails key={selected} id={selected} onClose={() => setSelected(undefined)} onSave={save} />}
     </div>
   );

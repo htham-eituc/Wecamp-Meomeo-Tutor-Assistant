@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import express from "express";
-import { billingMonth, sessionCharge } from "../services/billing-rules.js";
-import type { AttendanceStatus, TuitionPolicy } from "../generated/prisma/client.js";
+import { billingListPeriod, billingMonth, sessionCharge } from "../services/billing-rules.js";
+import type { AttendanceStatus, Prisma, TuitionPolicy } from "../generated/prisma/client.js";
 
 process.env.DATABASE_URL = "postgresql://test:test@127.0.0.1:1/test";
 process.env.SUPABASE_URL = "http://127.0.0.1:1";
@@ -11,6 +11,7 @@ process.env.CLIENT_ORIGIN = "http://localhost:5173";
 process.env.PORT = "4000";
 const { createBillingService } = await import("../services/billing-service.js");
 const { createBillingRouter } = await import("../routes/billing-routes.js");
+const { listPaymentHistory } = await import("../services/payment-history.js");
 
 const now = new Date("2026-12-25T08:00:00Z");
 const lesson = {
@@ -23,6 +24,48 @@ const classId = "22222222-2222-4222-8222-222222222222";
 const enrollmentId = "33333333-3333-4333-8333-333333333333";
 const studentId = "44444444-4444-4444-8444-444444444444";
 const billId = "55555555-5555-4555-8555-555555555555";
+
+test("bill search matches the displayed reference and keeps the other filters", async () => {
+  const whereClauses: Prisma.BillWhereInput[] = [];
+  const referenceQueries: { sql: string; values: unknown[] }[] = [];
+  const bill = { id: billId, status: "ISSUED", totalAmount: 200000n, payment: null };
+  const db = {
+    bill: {
+      findMany: async ({ where }: { where: Prisma.BillWhereInput }) => { whereClauses.push(where); return [bill]; },
+      count: async () => 1,
+      aggregate: async () => ({ _sum: { totalAmount: 200000n } }),
+    },
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      referenceQueries.push({ sql: strings.join("?"), values });
+      return [{ id: billId }];
+    },
+    $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+  };
+  const service = createBillingService(db as unknown as Parameters<typeof createBillingService>[0]);
+  await service.list(tutorId, { search: "bill", classId, status: "UNPAID", startsOn: "2026-11-01", endsOn: "2027-01-31" });
+  assert.equal(referenceQueries.length, 0);
+  assert.deepEqual(whereClauses[0].enrollment, { studentId: undefined, classId, class: { tutorId } });
+  assert.deepEqual(whereClauses[0].payment, { is: null });
+  assert.deepEqual(whereClauses[0].periodStartsOn, { lte: new Date("2027-01-31Z") });
+  assert.deepEqual(whereClauses[0].periodEndsOn, { gte: new Date("2026-11-01Z") });
+  assert.equal(whereClauses[0].OR, undefined);
+
+  await service.list(tutorId, { search: "LL-555", classId });
+  assert.match(referenceQueries[0].sql, /'BILL-' \|\| upper\(left\(b\.id::text, 8\)\)/);
+  assert.deepEqual(referenceQueries[0].values, [tutorId, "%LL-555%", null]);
+  assert.deepEqual(whereClauses[1].OR?.[1], { id: { in: [billId] } });
+});
+
+test("payment history filters through the end of the last Vietnam day", async () => {
+  let sqlParts: unknown[] = [];
+  const db = { $queryRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => { sqlParts = values; return []; } };
+  await listPaymentHistory(tutorId, { startsOn: "2026-12-31", endsOn: "2027-01-01" },
+    db as unknown as Parameters<typeof listPaymentHistory>[2]);
+  const dateFilter = sqlParts.find((part): part is Prisma.Sql =>
+    typeof part === "object" && part !== null && "sql" in part && String(part.sql).includes('"paidAt"'));
+  assert.match(dateFilter?.sql ?? "", /"paidAt" >= .* AND "paidAt" < /);
+  assert.deepEqual(dateFilter?.values, [new Date("2026-12-30T17:00:00Z"), new Date("2027-01-01T17:00:00Z")]);
+});
 
 test("five session policies apply the attendance matrix and exclude Pending from the preview", () => {
   const matrix: [TuitionPolicy, bigint[]][] = [
@@ -52,6 +95,13 @@ test("monthly boundaries include leap day", () => {
   assert.equal(end.toISOString().slice(0, 10), "2024-02-29");
 });
 
+test("billing list ranges require both dates and still accept month-only filters", () => {
+  assert.throws(() => billingListPeriod({ startsOn: "2027-01-01" }), /valid date/);
+  assert.throws(() => billingListPeriod({ startsOn: "2027-02-01", endsOn: "2027-01-31" }), /before the start/);
+  assert.throws(() => billingListPeriod({ month: "2027-01", startsOn: "2027-01-01", endsOn: "2027-01-31" }), /month or a date range/);
+  assert.deepEqual(billingListPeriod({ month: "2024-02" }), billingMonth("2024-02"));
+});
+
 const otherEnrollmentId = "66666666-6666-4666-8666-666666666666";
 const otherStudentId = "77777777-7777-4777-8777-777777777777";
 
@@ -77,7 +127,7 @@ function billingFixture(policy: TuitionPolicy, { includeClassmate = false } = {}
       (!where.studentId || row.student.id === where.studentId) && (!where.id || row.id === where.id)) },
     lessonParticipant: { findMany: async ({ where }: { where: { enrollmentId: { in: string[] } } }) =>
       where.enrollmentId.in.filter((id) => pendingEnrollments.has(id)).map((id) => ({
-        enrollmentId: id, lessonSession: { startsAt: new Date("2026-12-22T08:00:00Z") },
+        enrollmentId: id, lessonSession: { id: "pending-lesson", startsAt: new Date("2026-12-22T08:00:00Z") },
       })) },
     pricingTerm: { findMany: async () => [
       { enrollmentId: null, amount: 800000n, effectiveFrom: new Date("2026-12-01Z"), effectiveTo: null },
@@ -98,7 +148,7 @@ function billingFixture(policy: TuitionPolicy, { includeClassmate = false } = {}
     },
     billItem: {
       findFirst: async ({ where }: { where: { bill?: object } }) => where.bill && bill.payment ? null : packageClaim,
-      findMany: async () => enrolled.billItems.map((item) => ({ ...item, enrollmentId })),
+      findMany: async () => enrolled.billItems.map((item) => ({ ...item, enrollmentId, billId })),
       updateMany: async () => { enrolled.billItems.length = 0; },
     },
     payment: { create: async ({ data }: { data: Record<string, unknown> }) => {
@@ -123,8 +173,55 @@ test("monthly anchor, enrollment override, adjustment and stale retry", async ()
   assert.equal(draft.rows[0].periodStartsOn.toISOString().slice(0, 10), "2026-12-01");
   const input = { ...selection, revision: draft.revision, adjustments: [{ enrollmentId, amountDelta: -100000, description: "Discount" }] };
   assert.equal((await service.issue(tutorId, input)).bills[0].totalAmount, 750000n);
+  const alreadyBilled = await service.preview(tutorId, selection);
+  assert.equal(alreadyBilled.rows[0].existingMonthlyBillId, billId);
+  assert.equal(alreadyBilled.rows[0].items.length, 0);
   await assert.rejects(service.issue(tutorId, input), /Preview them again/);
   assert.equal(writes(), 1);
+});
+
+test("enrollment options report dates outside the billing period without changing the historical list", async () => {
+  const { service } = billingFixture("FIXED_MONTHLY", { includeClassmate: true });
+  const november = await service.enrollments(tutorId, classId, false, { month: "2026-11" });
+  const december = await service.enrollments(tutorId, classId, false, { month: "2026-12" });
+  const history = await service.enrollments(tutorId, classId);
+  assert.deepEqual(november.items.map(row => "outsidePeriod" in row && row.outsidePeriod), ["BEFORE_ENROLLMENT", "BEFORE_ENROLLMENT"]);
+  assert.deepEqual(december.items.map(row => "outsidePeriod" in row && row.outsidePeriod), [null, null]);
+  assert.equal(history.items.length, 2);
+  await assert.rejects(service.enrollments(studentId, classId, false, { month: "2026-12" }), /not found/);
+});
+
+test("session options and preview both keep an ended enrollment with a valid make-up", async () => {
+  const student = { id: studentId, fullName: "An", tutorId, status: "ACTIVE" };
+  const enrolled = { id: enrollmentId, startsOn: new Date("2026-12-01Z"), endsOn: new Date("2026-12-06Z"), classId, student };
+  const makeUp = {
+    id: "make-up", enrollmentId, makeUpForParticipantId: "original", attendanceStatus: "PRESENT",
+    unitRateSnapshot: 200000n, billabilityOverride: false,
+    lessonSession: { id: "lesson", classId, tutorId, startsAt: new Date("2026-12-07T01:00Z"),
+      endsAt: new Date("2026-12-07T02:00Z"), status: "COMPLETED", rosterMode: "SELECTED_PARTICIPANTS",
+      class: { classType: "FIXED_PRIVATE", tutorId }, availabilitySlotId: null, topic: null },
+    enrollment: enrolled,
+    makeUpFor: { enrollmentId, attendanceStatus: "ABSENT", makeUpForParticipantId: null,
+      lessonSession: { ...lesson, classId, tutorId }, makeUps: [{ id: "make-up" }] },
+  };
+  const db = {
+    class: { findFirst: async () => ({ tuitionPolicy: "PER_SESSION" }) },
+    enrollment: { findMany: async () => [enrolled] },
+    lessonParticipant: { findMany: async () => [makeUp] },
+    billItem: { findMany: async () => [] },
+    prepaidSessionLedger: { findMany: async () => [] },
+  };
+  const service = createBillingService(db as unknown as Parameters<typeof createBillingService>[0], () => now);
+  const scope = { startsOn: "2026-12-07", endsOn: "2026-12-07" };
+  const expectEligible = async (eligible: boolean) => {
+    const options = await service.enrollments(tutorId, classId, false, scope);
+    assert.equal("outsidePeriod" in options.items[0] && options.items[0].outsidePeriod, eligible ? null : "AFTER_ENROLLMENT");
+    const reviewed = await service.preview(tutorId, { classId, ...scope });
+    assert.equal(reviewed.rows.length, eligible ? 1 : 0);
+  };
+  await expectEligible(true);
+  makeUp.makeUpFor.attendanceStatus = "PRESENT";
+  await expectEligible(false);
 });
 
 test("classmate pending blocks a class-wide bill but does not block billing the selected student", async () => {
@@ -133,7 +230,9 @@ test("classmate pending blocks a class-wide bill but does not block billing the 
   const previousClassPreview = await service.preview(tutorId, selection);
   pendingEnrollments.add(otherEnrollmentId);
 
-  assert.equal((await service.preview(tutorId, selection)).attendancePending, true);
+  const blocked = await service.preview(tutorId, selection);
+  assert.equal(blocked.attendancePending, true);
+  assert.deepEqual(blocked.rows.map((row) => row.pendingLessons?.map(({ id }) => id)), [[], ["pending-lesson"]]);
   await assert.rejects(service.issue(tutorId, { ...selection, revision: previousClassPreview.revision }),
     { status: 409, code: "ATTENDANCE_PENDING" });
   assert.equal(writes(), 0);
@@ -154,6 +253,15 @@ for (const policy of ["FIXED_COURSE_FEE", "ONE_TIME_WORKSHOP_FEE"] as const) {
     await assert.rejects(service.issue(tutorId, { classId, enrollmentId, revision: draft.revision }),
       { status: 409, code: "ATTENDANCE_PENDING" });
     assert.equal(writes(), 0);
+  });
+  test(`${policy} identifies the active bill when the fee was already issued`, async () => {
+    const { service } = billingFixture(policy);
+    const selection = { classId, enrollmentId };
+    const draft = await service.preview(tutorId, selection);
+    await service.issue(tutorId, { ...selection, revision: draft.revision });
+    const reviewed = await service.preview(tutorId, selection);
+    assert.equal(reviewed.rows[0].existingFixedFeeBillId, billId);
+    assert.equal(reviewed.rows[0].items.length, 0);
   });
 }
 
