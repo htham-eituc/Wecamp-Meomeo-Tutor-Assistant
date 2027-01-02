@@ -237,7 +237,6 @@ export function StudentsPage({ initialStudentId }: { initialStudentId?: string }
     <>
       <PageHeader
         title="Students"
-        description="Student and parent profiles."
         actions={status !== "error" ? addButton : undefined}
       />
 

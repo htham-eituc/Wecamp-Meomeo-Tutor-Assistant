@@ -5,6 +5,7 @@ import { MfaGate } from '../src/auth/mfa-gate';
 import { SettingsPage } from '../src/pages/tutor/settings';
 import { apiRequest, ApiError } from '../src/services/api';
 vi.mock('../src/services/api', async importOriginal => ({ ...await importOriginal<typeof import('../src/services/api')>(), apiRequest: vi.fn() }));
+vi.mock('../src/features/profile/profile-form', () => ({ ProfileForm: () => <p>Profile form</p> }));
 const mock = vi.hoisted(() => ({
   role: 'TUTOR' as 'TUTOR' | 'STUDENT',
   factors: [] as { id: string; status: string }[],
@@ -46,12 +47,13 @@ it('supports six digit boxes, auto-advance, paste, keyboard navigation and incom
   expect(document.activeElement).toBe(screen.getByLabelText('Digit 5 of 6'));
 });
 it('offers MFA settings to tutors only', async () => {
-  mock.role = 'STUDENT';
   const page = render(<SettingsPage />);
-  expect(screen.queryByText('Multi-factor authentication')).toBeNull();
-  page.unmount(); mock.role = 'TUTOR';
-  render(<SettingsPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'Privacy' }));
   expect(await screen.findByText('Multi-factor authentication')).toBeTruthy();
+  page.unmount(); mock.role = 'STUDENT';
+  render(<SettingsPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'Privacy' }));
+  expect(screen.queryByText('Multi-factor authentication')).toBeNull();
 });
 it('enrolls through Supabase and shows QR and manual secret before verifying', async () => {
   render(<MfaSecurity />);

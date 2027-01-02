@@ -30,7 +30,7 @@ export function StatusPage() {
 
   return (
     <>
-      <PageHeader title="Status" description="Backend and database connection." />
+      <PageHeader title="Status" />
       {connectionState === "loading" && (
         <Banner tone="info">Checking backend connection...</Banner>
       )}

@@ -16,6 +16,8 @@ const labels: Record<Cell, string> = {
   "N/A": "na",
 };
 const dayLabel = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const SKELETON_COLUMNS = [0, 1, 2];
+const SKELETON_ROWS = [0, 1, 2];
 type Props = {
   classes: ClassOption[];
   lessons: Lesson[];
@@ -83,20 +85,19 @@ export function AttendanceMatrix({
     target.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [restore, loading]);
   const selected = classes.find((c) => c.id === classId);
-  if (!selected) return <EmptyState title="No classes available" />;
   function open(lessonId: string, studentId = "") {
     change({ classId, date, view, lessonId, studentId });
   }
   return (
     <>
       <div className="att-tools">
-        <Select aria-label="Class" value={classId} onChange={(e) => change({ classId: e.target.value })}>
-          {classes.map((c) => (
+        <Select aria-label="Class" value={classId} disabled={!classes.length} onChange={(e) => change({ classId: e.target.value })}>
+          {classes.length ? classes.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
               {classes.some((other) => other.id !== c.id && other.name === c.name) ? " · " + c.id : ""}
             </option>
-          ))}
+          )) : <option value="">{loading ? "Loading classes…" : "No classes"}</option>}
         </Select>
         <SegmentedControl
           aria-label="View"
@@ -128,23 +129,62 @@ export function AttendanceMatrix({
           </Button>
         </div>
       </div>
-      {loading ? <p role="status">Loading attendance…</p> : !columns.length ? (
+      {(loading || columns.length > 0) && (
+        <div className="att-legend">
+          {Object.entries(labels).map(([text, status]) => (
+            <span key={text}>
+              <i data-state={status} />
+              {text === "N/A" ? "N/A · Not applicable" : text}
+            </span>
+          ))}
+        </div>
+      )}
+      {loading ? (
+        <>
+          <p role="status">Loading attendance…</p>
+          <div className="att-scroll" role="region" aria-label="Attendance matrix" aria-busy="true">
+            <table aria-label="Attendance matrix loading">
+              <thead>
+                <tr>
+                  <th scope="col">Students</th>
+                  {SKELETON_COLUMNS.map((column) => (
+                    <th key={column} scope="col"><span className="att-skeleton" aria-hidden="true" /></th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {SKELETON_ROWS.map((row) => (
+                  <tr key={row}>
+                    <th scope="row"><span className="att-skeleton att-skeleton--student" aria-hidden="true" /></th>
+                    {SKELETON_COLUMNS.map((column) => (
+                      <td key={column}><span className="att-skeleton" aria-hidden="true" /></td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row">Marked</th>
+                  {SKELETON_COLUMNS.map((column) => (
+                    <td key={column}><span className="att-skeleton" aria-hidden="true" /></td>
+                  ))}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </>
+      ) : !selected ? (
+        <EmptyState title="No classes available" />
+      ) : !columns.length ? (
         <EmptyState title={"No lessons this " + view} body={selected.name + " · " + range.label} />
       ) : (
         <>
-          <div className="att-legend">
-            {Object.entries(labels).map(([text, status]) => (
-              <span key={text}>
-                <i data-state={status} />
-                {text === "N/A" ? "N/A · Not applicable" : text}
-              </span>
-            ))}
-          </div>
           <div
             className="att-scroll"
             key={classId + view + range.start}
             role="region"
             aria-label="Attendance matrix"
+            aria-busy="false"
             tabIndex={0}
           >
             <table onKeyDown={navigateCells} aria-label={selected.name + " · " + range.label}>

@@ -137,7 +137,7 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
     finally { cancelPending.current = false; setSavingCancel(false); }
   }
   return <>
-    <PageHeader title="Calendar" description="Plan recurring lessons and manage changes to your teaching schedule."
+    <PageHeader title="Calendar"
       actions={<Button disabled={loading || Boolean(loadError)} icon="plus" onClick={() => setEditor({ mode: "create", date })}>Schedule lessons</Button>} />
     {loadError && <Banner tone="danger" title="Unable to load schedule">{loadError} <Button variant="ghost" size="sm" onClick={() => setReload(value => value + 1)}>Retry</Button></Banner>}
     <div className="pw-radios" aria-busy={loading}>

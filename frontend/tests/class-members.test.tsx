@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -62,6 +62,28 @@ function renderStudents() {
     <Routes><Route path="/tutor/classes/:classId" element={<TutorClassMembersPage />} /></Routes>
   </MemoryRouter>);
 }
+
+it("keeps the class sections visible while class details are loading", async () => {
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  vi.mocked(classes.fetchClass).mockImplementation(async () => { await gate; return cls; });
+  vi.mocked(classes.fetchClassMembers).mockImplementation(async () => {
+    await gate;
+    return {
+      class: { ...cls, activeStudentCount: 1, scheduledLessonCount: 0 }, recurringSchedules: [], items: [],
+    };
+  });
+  renderStudents();
+
+  expect(screen.getByRole("heading", { name: "Class" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "All classes" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Overview" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Students" })).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("Loading class…");
+
+  await act(async () => { finish(); });
+  expect(await screen.findByRole("heading", { name: "Math" })).toBeTruthy();
+});
 
 it("edits on Overview and keeps the same page on cancel and save", async () => {
   const saved = { ...cls, name: "Math Grade 7", capacity: 10 };

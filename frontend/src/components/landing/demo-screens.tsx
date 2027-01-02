@@ -114,30 +114,20 @@ function Cursor({ target, pressed, hidden }: { target: string | null; pressed: b
   );
 }
 
-/* The demo window copies the real tutor shell: the same nav items, breadcrumb, header actions and page titles. */
+/* The demo window copies the real tutor shell: the same nav items, header actions and page titles. */
 
 const DEMO_TUTOR = "Thu Van"; // made-up sample name
 const DEMO_STUDENT = "Minh Anh";
-
-/** Same rule as the app header: "/tutor/tuition" becomes "Tutor / Tuition". */
-function breadcrumb(path: string) {
-  return path
-    .split("/")
-    .filter(Boolean)
-    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
-    .join(" / ");
-}
 
 type WindowProps = {
   role?: "tutor" | "student";
   /** Label of the active nav item; it is also the page title, as in the app. */
   page: string;
-  description: string;
   action?: ReactNode;
   children: ReactNode;
 };
 
-function AppWindow({ role = "tutor", page, description, action, children }: WindowProps) {
+function AppWindow({ role = "tutor", page, action, children }: WindowProps) {
   const items = role === "tutor" ? tutorNavItems : studentNavItems;
   const current = items.find((item) => item.label === page) ?? items[0];
   return (
@@ -173,7 +163,6 @@ function AppWindow({ role = "tutor", page, description, action, children }: Wind
         </div>
         <div className="demo-window__main">
           <div className="demo-window__top">
-            <span className="demo-window__crumb">{breadcrumb(current.to)}</span>
             <span className="demo-window__actions">
               <Icon name="moon" size={18} />
               <Avatar name={role === "tutor" ? DEMO_TUTOR : DEMO_STUDENT} size="sm" />
@@ -184,7 +173,6 @@ function AppWindow({ role = "tutor", page, description, action, children }: Wind
             <div className="page-header demo-window__head">
               <div className="page-header__text">
                 <p className="title">{current.label}</p>
-                <p className="page-header__desc">{description}</p>
               </div>
               {action && <div className="page-header__actions">{action}</div>}
             </div>
@@ -228,7 +216,6 @@ export function ScheduleScreen() {
     <>
       <AppWindow
         page="Calendar"
-        description="Weekly and monthly teaching schedule."
         action={
           <Button size="sm" icon="plus" data-demo="add" className={press("add")} tabIndex={-1}>
             Schedule lessons
@@ -321,7 +308,6 @@ export function AttendanceScreen() {
     <>
       <AppWindow
         page="Attendance"
-        description="Record attendance and feedback after each session."
         action={
           <Button
             size="sm"
@@ -389,7 +375,7 @@ export function FeesScreen() {
   const paid = run.clicks >= 1;
   return (
     <>
-      <AppWindow page="Tuition & Payments" description="Fee statements and payment status.">
+      <AppWindow page="Tuition & Payments">
         <div className="demo-fee">
           <div className="demo-fee__who">
             <Avatar name="Minh Anh" size="sm" />
@@ -436,7 +422,7 @@ export function StudentScreen() {
   const phase = usePhase([700, 1500]);
   return (
     <>
-      <AppWindow role="student" page="Schedule" description="Your upcoming lessons.">
+      <AppWindow role="student" page="Schedule">
         <div className="demo-student">
           <div className={cx("demo-next", phase >= 1 && "demo-pop")}>
             <p className="demo-next__label">Next lesson</p>

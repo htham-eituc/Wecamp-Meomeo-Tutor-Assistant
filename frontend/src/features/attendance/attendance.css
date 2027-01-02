@@ -129,6 +129,18 @@
   text-align: center;
   color: var(--ink);
 }
+.att-skeleton {
+  display: block;
+  width: 58%;
+  height: 12px;
+  margin: var(--space-4) auto;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+.att-skeleton--student {
+  width: 80%;
+  margin-inline: 0;
+}
 .att-scroll th,
 .att-scroll td {
   min-width: 7.5rem;

@@ -142,7 +142,6 @@ export function StudentClassesPage() {
     <>
       <PageHeader
         title="Classes"
-        description="Your enrolled classes and open classes you can join."
         actions={
           <Button icon="link" onClick={() => setJoinOpen(true)}>
             Join by code
@@ -150,45 +149,52 @@ export function StudentClassesPage() {
         }
       />
 
-      {status === "loading" && (
-        <Card padding="lg">
-          <p>Loading classes…</p>
-        </Card>
-      )}
-
       {status === "error" && (
         <Banner tone="danger" title="Could not load classes">
           Refresh the page to try again.
         </Banner>
       )}
 
-      {status === "ready" && (
-        <div className="student-section">
-          <Tabs
-            aria-label="Class lists"
-            activeId={tab}
-            onChange={setTab}
-            tabs={[
-              { id: "enrolled", label: "My classes", count: enrolledClasses.length },
-              { id: "open", label: "Open classes", count: openClasses.length },
-            ]}
-          />
+      <div className="student-section" aria-busy={status === "loading"}>
+        <Tabs
+          aria-label="Class lists"
+          activeId={tab}
+          onChange={setTab}
+          tabs={[
+            { id: "enrolled", label: "My classes", count: status === "ready" ? enrolledClasses.length : undefined },
+            { id: "open", label: "Open classes", count: status === "ready" ? openClasses.length : undefined },
+          ]}
+        />
 
-          {activeList.length > 0 && (
-            <div className="classes-toolbar" style={{ marginBottom: 0 }}>
-              <TextField
-                type="search"
-                icon="search"
-                aria-label="Search classes"
-                placeholder="Search by class, subject, or tutor…"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                className="classes-toolbar__search"
-              />
+        {(activeList.length > 0 || status === "loading") && (
+          <div className="classes-toolbar" style={{ marginBottom: 0 }}>
+            <TextField
+              type="search"
+              icon="search"
+              aria-label="Search classes"
+              placeholder="Search by class, subject, or tutor…"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="classes-toolbar__search"
+            />
+          </div>
+        )}
+
+        {status === "loading" ? (
+          <>
+            <p role="status">Loading classes…</p>
+            <div className="classes-grid classes-grid--loading" aria-hidden="true" aria-busy="true">
+              {[0, 1, 2].map((card) => (
+                <Card key={card} padding="none" className="class-card class-card--loading">
+                  <div className="class-card__loading-cover" />
+                  <div className="class-card__loading-body">
+                    {[0, 1, 2, 3].map((line) => <span className="class-card__loading-line" key={line} />)}
+                  </div>
+                </Card>
+              ))}
             </div>
-          )}
-
-          {activeList.length === 0 ? (
+          </>
+        ) : status === "ready" && activeList.length === 0 ? (
             <EmptyState
               title={tab === "enrolled" ? "No classes yet" : "No open classes right now"}
               body={
@@ -204,13 +210,13 @@ export function StudentClassesPage() {
                 ) : undefined
               }
             />
-          ) : visible.length === 0 ? (
+        ) : status === "ready" && visible.length === 0 ? (
             <Card padding="lg" tone="sunken">
               <p style={{ textAlign: "center", color: "var(--ink-muted)" }}>
                 No classes match &ldquo;{query.trim()}&rdquo;.
               </p>
             </Card>
-          ) : (
+        ) : status === "ready" ? (
             <div className="classes-grid">
               {visible.map((cls) => {
                 const badge = cardBadge(cls);
@@ -281,9 +287,8 @@ export function StudentClassesPage() {
                 );
               })}
             </div>
-          )}
-        </div>
-      )}
+        ) : null}
+      </div>
 
       {selected && (
         <ClassDetailDialog

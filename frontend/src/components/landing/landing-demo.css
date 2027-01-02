@@ -293,14 +293,6 @@
   background: var(--surface);
 }
 
-.demo-window__crumb {
-  min-width: 0;
-  overflow: hidden;
-  font: 600 13px/18px var(--font-sans);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .demo-window__actions {
   display: flex;
   flex: none;
@@ -325,11 +317,6 @@
 .demo-window__head .title {
   font-size: 22px;
   line-height: 28px;
-}
-
-.demo-window__head .page-header__desc {
-  font-size: 13px;
-  line-height: 18px;
 }
 
 .demo-lesson {

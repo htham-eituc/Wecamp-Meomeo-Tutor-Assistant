@@ -92,7 +92,6 @@ export function StudentBalancePage() {
     <>
       <PageHeader
         title="My Tuition"
-        description="Your tuition bills, payments and what is still owed."
         actions={
           classOptions.length > 2 ? (
             <Select
@@ -107,16 +106,23 @@ export function StudentBalancePage() {
         }
       />
 
-      {status === "loading" && (
-        <Card padding="lg">
-          <p>Loading tuition…</p>
-        </Card>
-      )}
-
       {status === "error" && (
         <Banner tone="danger" title="Could not load your tuition">
           Refresh the page to try again.
         </Banner>
+      )}
+
+      {status === "loading" && (
+        <div className="student-section" aria-busy="true">
+          <div className="student-stats-grid">
+            <StatCard label="Remaining" value="—" icon="wallet" tone="accent" />
+            <StatCard label="Paid" value="—" icon="check-circle" />
+          </div>
+          <section className="student-history">
+            <h2 className="heading">Payment history</h2>
+            <p role="status">Loading tuition…</p>
+          </section>
+        </div>
       )}
 
       {status === "ready" && data && data.items.length === 0 && prepaid.length === 0 && (
