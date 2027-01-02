@@ -11,6 +11,7 @@ type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "size"> & {
   success?: string;
   icon?: IconName;
   multiline?: boolean;
+  suffix?: string;
 };
 
 export function TextField({
@@ -20,6 +21,7 @@ export function TextField({
   success,
   icon,
   multiline,
+  suffix,
   className,
   id,
   type,
@@ -80,6 +82,7 @@ export function TextField({
           disabled={rest.disabled}
           onClick={() => setShowPassword((shown) => !shown)}
         ><Icon name={showPassword ? "eye-off" : "eye"} size={20} /></button>}
+        {!isPassword && !multiline && suffix && <span className="pw-input-wrap__suffix" aria-hidden="true">{suffix}</span>}
       </div>
     </FieldShell>
   );
