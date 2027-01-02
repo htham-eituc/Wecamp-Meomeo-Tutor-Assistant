@@ -97,7 +97,7 @@ export function AttendanceMatrix({
               {c.name}
               {classes.some((other) => other.id !== c.id && other.name === c.name) ? " · " + c.id : ""}
             </option>
-          )) : <option value="">{loading ? "Loading classes…" : "No classes available"}</option>}
+          )) : <option value="">{loading ? "Loading classes…" : "No classes"}</option>}
         </Select>
         <SegmentedControl
           aria-label="View"

@@ -124,7 +124,7 @@ it("shows an empty class state after loading finishes without classes", async ()
   render(<MemoryRouter><Attendance service={service} /></MemoryRouter>);
 
   expect(await screen.findByRole("heading", { name: "No classes available" })).toBeTruthy();
-  expect(screen.getByRole("option", { name: "No classes available" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "No classes" })).toBeTruthy();
   expect(screen.queryByRole("option", { name: "Loading classes…" })).toBeNull();
 });
 it("keeps draft on failure, retries, completes with pending, corrects and discards safely", async () => {
