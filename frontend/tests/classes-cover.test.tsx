@@ -306,6 +306,68 @@ describe("Class schedule", () => {
     })));
   });
 
+  it("shows a booked time conflict only after Save and clears it when the slot changes", async () => {
+    const item: ClassItem = { ...BASE_CLASS, classType: "FLEXIBLE_PRIVATE", capacity: null };
+    vi.mocked(classService.fetchClasses).mockResolvedValue([item]);
+    vi.mocked(classService.updateClass).mockResolvedValue(item);
+    const conflict = "Slot 1 (03/01/2027, 16:00 - 17:30) overlaps an existing lesson or open slot.";
+    vi.mocked(classService.updateClass).mockRejectedValueOnce(new Error(conflict));
+    renderClassesPage();
+    await screen.findByRole("link", { name: item.name });
+    fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    fireEvent.click(await screen.findByRole("switch", { name: /Add availability/ }));
+    const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(classService.updateClass).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    expect((await screen.findByRole("alert")).textContent).toBe(conflict);
+    expect(screen.queryByText("Check again")).toBeNull();
+    expect(save.disabled).toBe(false);
+    fireEvent.change(within(screen.getByRole("group", { name: "End time" })).getByLabelText("Hour"), { target: { value: "19" } });
+    fireEvent.change(within(screen.getByRole("group", { name: "Start time" })).getByLabelText("Hour"), { target: { value: "18" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(save);
+    await waitFor(() => expect(classService.updateClass).toHaveBeenCalledWith(item.id, expect.objectContaining({
+      schedule: expect.objectContaining({ start: "18:00", end: "19:30" }),
+    })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("hides flexible class slots until enabled and discards them when disabled", async () => {
+    const item: ClassItem = { ...BASE_CLASS, classType: "FLEXIBLE_PRIVATE", capacity: null };
+    vi.mocked(classService.fetchClasses).mockResolvedValue([item]);
+    vi.mocked(classService.updateClass).mockResolvedValue(item);
+    renderClassesPage();
+    await screen.findByRole("link", { name: item.name });
+    fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const toggle = await screen.findByRole("switch", { name: /Add availability/ });
+    expect(screen.queryByLabelText("Upcoming lesson")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Start time" })).toBeNull();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByText("Add another slot"));
+    expect(screen.getByText("Slot 2")).toBeTruthy();
+    fireEvent.click(screen.getAllByLabelText("Repeat weekly")[0]);
+    const days = within(screen.getByRole("group", { name: "Repeat on" }));
+    for (const day of days.getAllByRole("checkbox")) {
+      if (!(day as HTMLInputElement).checked) fireEvent.click(day);
+    }
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert").textContent).toContain("Slots 1 and 2 overlap");
+    expect(classService.updateClass).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("switch", { name: /Add availability/ }));
+    expect(screen.queryByText("Add another slot")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Start time" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: /Reschedule/ })).toBeNull();
+    expect(classService.fetchUpcomingLessons).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(classService.updateClass).toHaveBeenCalled());
+    expect(vi.mocked(classService.updateClass).mock.calls[0][1].schedule).toBeUndefined();
+  });
+
   it("prefills Vietnam time and sends the selected lesson ID when editing", async () => {
     vi.mocked(classService.fetchClasses).mockResolvedValue([BASE_CLASS]);
     vi.mocked(classService.updateClass).mockResolvedValue({ ...BASE_CLASS, name: "Edited", enrollmentCount: 0 });
