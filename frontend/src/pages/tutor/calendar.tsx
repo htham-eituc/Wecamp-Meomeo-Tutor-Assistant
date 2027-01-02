@@ -1,3 +1,6 @@
+import { fetchClasses } from "../../services/class-service";
+import { useServerQuery, useServerAction, useInvalidate, useServerRead } from "../../hooks/use-server-query";
+import { useClasses } from "../../features/classes/class-list";
 import { CalendarPanel } from "../../features/scheduling/calendar-panel";
 import { LessonAgenda } from "../../features/scheduling/lesson-agenda";
 import { useCalendarPeriod } from "../../features/scheduling/use-calendar-period";
@@ -12,7 +15,6 @@ import { LessonDetails } from "../../features/scheduling/lesson-details";
 import { ScheduleEditor } from "../../features/scheduling/schedule-editor";
 import { attendanceSummary, affectedLessons, lessonStudents, type Draft, type Lesson, type Mode, type SchedulingClass } from "../../features/scheduling/schedule-model";
 
-import { fetchClasses } from "../../services/class-service";
 import { cancelCalendarLesson, fetchCalendar, fetchLessonHistory, previewCalendarSchedule, saveCalendarLesson } from "../../services/scheduling-service";
 
 function restoredCalendarDate() {
@@ -30,19 +32,25 @@ function rememberCalendar(key: "calendarDate" | "calendarView", value: string) {
 }
 type Editor = { mode: Mode; original?: Lesson; date: string; time?: string };
 export function CalendarPage({ initialLessonId }: { initialLessonId?: string } = {}) {
-  const [entries, setEntries] = useState<Lesson[]>([]);
-  // Open slots still block conflicting schedules, but are not teaching sessions.
-  const lessons = entries.filter(lesson => !lesson.availability);
-  const [classes, setClasses] = useState<SchedulingClass[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [reload, setReload] = useState(0);
+  const classesQuery = useClasses();
+  const read = useServerRead();
+  const loadSchedule = (from: string, to: string) => fetchCalendar(from, to,
+    read(["classes", "list"], signal => fetchClasses(undefined, signal), 300_000).then(items => items.map(item => ({
+      id: item.id, name: item.name, classType: item.classType, tuitionPolicy: item.tuitionPolicy,
+      status: item.status, enrollmentCount: item.enrollmentCount, students: [],
+    }))));
+  const classes: SchedulingClass[] = (classesQuery.data ?? []).map(item => ({
+    id: item.id, name: item.name, classType: item.classType, tuitionPolicy: item.tuitionPolicy,
+    status: item.status, enrollmentCount: item.enrollmentCount, students: [],
+  }));
+  const invalidate = useInvalidate();
+  const mutate = useServerAction([["calendar"], ["lesson-history"], ["attendance"], ["dashboard"], ["billing"], ["upcoming-lessons"], ["search"]]);
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
     const channel = new BroadcastChannel("meodesk-class-updates");
-    channel.onmessage = () => setReload(value => value + 1);
+    channel.onmessage = () => { void invalidate(["classes"], ["calendar"]); };
     return () => channel.close();
-  }, []);
+  }, [invalidate]);
   const [savingCancel, setSavingCancel] = useState(false);
   const [cancelError, setCancelError] = useState("");
   const cancelPending = useRef(false);
@@ -55,42 +63,29 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
   const [cancelScope, setCancelScope] = useState("one");
   const [reason, setReason] = useState("");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const selected = lessons.find((lesson) => lesson.id === selectedId);
+
+  const baseFrom = startDate && startDate < toISO(periodStart) ? startDate : toISO(periodStart);
+  const baseTo = toISO(addDays(parseISO([toISO(periodEnd), endDate].sort().at(-1)!), 1));
+  const baseQuery = useServerQuery(["calendar", baseFrom, baseTo], () => loadSchedule(baseFrom, baseTo), { staleTime: 30_000 });
+  const selectedBase = baseQuery.data?.find(lesson => lesson.id === selectedId);
   // Fetch the rest of a series only when a change can affect those lessons.
-  const target = editor?.original ?? (cancelling && cancelScope === "future" ? selected : undefined);
+  const target = editor?.original ?? (cancelling && cancelScope === "future" ? selectedBase : undefined);
   const seriesEnd = target && (target.seriesId || editor?.mode === "makeup")
     ? toISO(addDays(parseISO(target.date), 731)) : "";
   const fetchFrom = startDate && startDate < toISO(periodStart) ? startDate : toISO(periodStart);
   const lastDay = [toISO(periodEnd), endDate, seriesEnd].sort().at(-1)!;
   const fetchTo = toISO(addDays(parseISO(lastDay), 1));
-  const classRequest = useRef<{ reload: number; options: Promise<SchedulingClass[]> } | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setLoading(true); setLoadError("");
-      try {
-        if (classRequest.current?.reload !== reload) {
-          const options = fetchClasses().then(items => items.map(item => ({
-            id: item.id, name: item.name, classType: item.classType, tuitionPolicy: item.tuitionPolicy,
-            status: item.status, enrollmentCount: item.enrollmentCount, students: [],
-          })));
-          classRequest.current = { reload, options };
-        }
-        const options = classRequest.current.options;
-        const [savedClasses, savedLessons] = await Promise.all([options, fetchCalendar(fetchFrom, fetchTo, options)]);
-        if (!cancelled) {
-          setClasses(savedClasses);
-          setEntries(current => {
-            const history = new Map(current.map(lesson => [lesson.id, lesson.history]));
-            return savedLessons.map(lesson => ({ ...lesson, history: history.get(lesson.id) ?? lesson.history }));
-          });
-        }
-      } catch (error) {
-        if (!cancelled) setLoadError(error instanceof Error ? error.message : "Unable to load the schedule.");
-      } finally { if (!cancelled) setLoading(false); }
-    })();
-    return () => { cancelled = true; };
-  }, [fetchFrom, fetchTo, reload]);
+  const expanded = fetchFrom !== baseFrom || fetchTo !== baseTo;
+  const extendedQuery = useServerQuery(["calendar", fetchFrom, fetchTo], () => loadSchedule(fetchFrom, fetchTo), { enabled: expanded, staleTime: 30_000 });
+  const scheduleQuery = expanded ? extendedQuery : baseQuery;
+  const entries = scheduleQuery.data ?? [];
+  const lessons = entries.filter(lesson => !lesson.availability);
+  const selectedEntry = lessons.find(lesson => lesson.id === selectedId);
+  const historyQuery = useServerQuery(["lesson-history", selectedId], () => fetchLessonHistory(selectedId!), { enabled: Boolean(selectedEntry && !selectedEntry.availability) });
+  const selected = selectedEntry && { ...selectedEntry, history: [...(historyQuery.data ?? []), ...selectedEntry.history.filter(entry => !historyQuery.data?.includes(entry))] };
+  const loading = classesQuery.isPending || scheduleQuery.isPending;
+  const loadError = (classesQuery.error ?? scheduleQuery.error)?.message ?? "";
+  const reload = () => { void invalidate(["classes"], ["calendar"]); };
   const classNames = new Map(classes.map(item => [item.id, item.name]));
   const calendarLessons = lessons.filter(lesson => !lesson.bookedSlot || lesson.status !== "cancelled").map((lesson) => ({
     ...lesson,
@@ -105,17 +100,9 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
     setSelectedId(session.id);
     setCancelling(false); setCancelScope("one"); setReason(""); setCancelError("");
   }
-  const historyId = selected?.availability ? undefined : selected?.id;
-  useEffect(() => {
-    if (!historyId) return;
-    void fetchLessonHistory(historyId).then(history => {
-      setEntries(current => current.map(lesson => lesson.id === historyId ? { ...lesson, history: [...history, ...lesson.history.filter(entry => !history.includes(entry))] } : lesson));
-    }).catch(() => setToasts([{ id: "history-error", tone: "danger", title: "Unable to load change history. Reopen the lesson to retry." }]));
-  }, [historyId]);
   async function save(proposed: Lesson[], mode: Mode, draft: Draft, requestId: string) {
-    await saveCalendarLesson(mode, draft, editor?.original, requestId);
+    await mutate(() => saveCalendarLesson(mode, draft, editor?.original, requestId));
     setEditor(undefined);
-    setReload(value => value + 1);
     if (mode === "create" && proposed[0].classType === "FLEXIBLE_PRIVATE") {
       notify(proposed.length === 1 ? "1 slot added. It will appear here when booked." : proposed.length + " slots added. They will appear here when booked.");
     } else {
@@ -129,17 +116,16 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
     if (cancelRequest.current?.key !== key) cancelRequest.current = { key, id: crypto.randomUUID() };
     cancelPending.current = true; setSavingCancel(true); setCancelError("");
     try {
-      await cancelCalendarLesson(selected.id, cancelScope, reason, cancelRequest.current.id);
+      await mutate(() => cancelCalendarLesson(selected.id, cancelScope, reason, cancelRequest.current!.id));
       setSelectedId(undefined); setCancelling(false);
-      setReload(value => value + 1);
-      notify(`${affected.length} lesson(s) cancelled.`);
+        notify(`${affected.length} lesson(s) cancelled.`);
     } catch (error) { setCancelError(error instanceof Error ? error.message : "Unable to cancel the lesson."); }
     finally { cancelPending.current = false; setSavingCancel(false); }
   }
   return <>
     <PageHeader title="Calendar"
       actions={<Button disabled={loading || Boolean(loadError)} icon="plus" onClick={() => setEditor({ mode: "create", date })}>Schedule lessons</Button>} />
-    {loadError && <Banner tone="danger" title="Unable to load schedule">{loadError} <Button variant="ghost" size="sm" onClick={() => setReload(value => value + 1)}>Retry</Button></Banner>}
+    {loadError && <Banner tone="danger" title="Unable to load schedule">{loadError} <Button variant="ghost" size="sm" onClick={() => reload()}>Retry</Button></Banner>}
     <div className="pw-radios" aria-busy={loading}>
     <CalendarPanel period={period} sessions={calendarLessons} onSelect={select}
       onSlotClick={(slotDate, time) => { if (!loading && !loadError) setEditor({ mode: "create", date: slotDate, time }); }} />
@@ -175,7 +161,7 @@ export function CalendarPage({ initialLessonId }: { initialLessonId?: string } =
         { key: "time", header: "Time", render: (lesson) => `${lesson.start}–${lesson.end}` },
       ]} />
     </Dialog>}
-    {editor && <ScheduleEditor {...editor} busy={loading || !!loadError} onPreview={previewCalendarSchedule} classes={classes} lessons={entries} onClose={() => setEditor(undefined)} onSave={save} />}
+    {editor && <ScheduleEditor {...editor} busy={loading || !!loadError} onPreview={async draft => { await read(["schedule-preview", draft], async () => { await previewCalendarSchedule(draft); return true; }); }} classes={classes} lessons={entries} onClose={() => setEditor(undefined)} onSave={save} />}
     <ToastRegion toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((toast) => toast.id !== id))} />
   </>;
 }

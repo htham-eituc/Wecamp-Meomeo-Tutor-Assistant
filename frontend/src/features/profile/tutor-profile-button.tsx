@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useServerQuery } from "../../hooks/use-server-query";
+import { useState } from 'react';
 import { Avatar, Banner, Button, Dialog } from '../../components/ui';
 import { authedRequest } from '../../services/authed';
 import { LogoLoader } from '../../components/common/logo-loader';
@@ -6,19 +7,12 @@ import './tutor-profile.css';
 
 type TutorProfile = { id: string; fullName: string; avatarPath: string | null; bio: string | null; credentialSummary: string | null };
 function TutorProfileDialog({ tutorId, onClose }: { tutorId: string; onClose: () => void }) {
-  const [profile, setProfile] = useState<TutorProfile | null>(null);
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    authedRequest<TutorProfile>(`/api/student/tutors/${encodeURIComponent(tutorId)}`, { signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted) setProfile(result); })
-      .catch(() => { if (!controller.signal.aborted) setError('Could not load this tutor profile.'); });
-    return () => controller.abort();
-  }, [tutorId, attempt]);
+  const query = useServerQuery(["tutor-profile", tutorId], signal => authedRequest<TutorProfile>(`/api/student/tutors/${encodeURIComponent(tutorId)}`, { signal }), { staleTime: 300_000 });
+  const profile = query.data;
+  const error = query.isError ? 'Could not load this tutor profile.' : '';
   return <Dialog open title="Tutor profile" onClose={onClose}>
     {!profile && !error && <LogoLoader message="Loading tutor profile" />}
-    {error && <Banner tone="danger" title={error} action={<Button variant="secondary" onClick={() => { setError(''); setAttempt(n => n + 1); }}>Retry</Button>} />}
+    {error && <Banner tone="danger" title={error} action={<Button variant="secondary" onClick={() => { void query.refetch(); }}>Retry</Button>} />}
     {profile && <div className="tutor-profile">
       <Avatar avatarPath={profile.avatarPath} name={profile.fullName} size="xl" />
       <h3>{profile.fullName}</h3><p className="tutor-profile__role">Tutor</p>

@@ -1,8 +1,10 @@
+import { useStudentSessions } from "../../features/student-portal/queries";
+import { useServerQuery, useServerAction, useInvalidate } from "../../hooks/use-server-query";
 import { CalendarPanel } from "../../features/scheduling/calendar-panel";
 import { LessonAgenda } from "../../features/scheduling/lesson-agenda";
 import { useCalendarPeriod } from "../../features/scheduling/use-calendar-period";
 import { BookingSummary, BookingTimes } from "../../features/student-portal/booking-times";
-import { fetchAvailability, confirmBooking, cancelBooking, type BookingClass } from "../../features/student-portal/student-portal-api";
+import { fetchAvailability, confirmBooking, cancelBooking } from "../../features/student-portal/student-portal-api";
 import { isSavedLesson } from "../../services/lesson-note-service";
 import { TutorFeedback } from "../../features/lesson-notes/tutor-feedback";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -21,7 +23,6 @@ import {
 } from "../../components/ui";
 import {
   ATTENDANCE_LABELS,
-  listStudentSessions,
   type StudentLessonItem,
 } from "../../features/student-portal/student-portal-service";
 import { formatDMY, parseISO, toISO } from "../../lib/date";
@@ -29,13 +30,16 @@ import { formatDMY, parseISO, toISO } from "../../lib/date";
 export function StudentSchedulePage() {
   const todayIso = toISO(new Date());
   const navigate = useNavigate();
-  const [sessions, setSessions] = useState<StudentLessonItem[]>([]);
-  const [choices, setChoices] = useState<BookingClass[]>([]);
+  const sessionsQuery = useStudentSessions();
+  const sessions = useMemo(() => sessionsQuery.data ?? [], [sessionsQuery.data]);
+  const availability = useServerQuery(["availability"], () => fetchAvailability(), { staleTime: 15_000 });
+  const choices = availability.data ?? [];
+  const availabilityFailed = availability.isError;
+  const status = sessionsQuery.data ? "ready" : sessionsQuery.isError ? "error" : "loading";
+  const invalidate = useInvalidate();
+  const mutate = useServerAction([["availability"], ["student-sessions"], ["student-bills"]]);
   const [bookingClass, setBookingClass] = useState("");
-  const [availabilityFailed, setAvailabilityFailed] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const period = useCalendarPeriod(todayIso);
   const classFilter = period.classId === "all" ? "" : period.classId;
   const [selectedSession, setSelectedSession] = useState<StudentLessonItem | null>(null);
@@ -47,30 +51,6 @@ export function StudentSchedulePage() {
   const dismissToast = useCallback((id: ToastItem["id"]) => {
     setToasts(current => current.filter(toast => toast.id !== id));
   }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchAvailability().then(items => {
-      if (!cancelled) {
-        setChoices(items);
-        setAvailabilityFailed(false);
-      }
-    }).catch(() => {
-      if (!cancelled) setAvailabilityFailed(true);
-    });
-    listStudentSessions()
-      .then(sessionList => {
-        if (cancelled) return;
-        setSessions(sessionList);
-        setStatus("ready");
-      })
-      .catch(() => {
-        if (!cancelled) setStatus("error");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [refresh]);
 
   const classOptions = useMemo(() => {
     const seen = new Map<string, string>();
@@ -98,10 +78,10 @@ export function StudentSchedulePage() {
     setBookingError("");
     try {
       if (selectedSession) {
-        await cancelBooking(selectedSession.id);
+        await mutate(() => cancelBooking(selectedSession!.id));
         closeDetails();
       } else if (slot) {
-        const saved = await confirmBooking(course.classId, slot.id, slot.revision);
+        const saved = await mutate(() => confirmBooking(course.classId, slot!.id, slot!.revision));
         const existing = sessions.find(s => s.id === saved.id);
         if (existing) openDetails(existing);
         period.changeCalendarDate(existing?.date ?? slot.date);
@@ -115,9 +95,9 @@ export function StudentSchedulePage() {
       setToasts([{ id: title, tone: "success", title }]);
     } catch (err) {
       setBookingError(err instanceof Error ? err.message : "Could not save the booking.");
+      void invalidate(["availability"], ["student-sessions"]);
     } finally {
       setSelectedSlotId("");
-      setRefresh(value => value + 1);
       setBookingBusy(false);
     }
   }
@@ -149,7 +129,7 @@ export function StudentSchedulePage() {
               setBookingError("");
               setSelectedSlotId("");
               setBookingClass(classFilter);
-              setRefresh(value => value + 1);
+              void invalidate(["availability"], ["student-sessions"]);
               setBookingOpen(true);
             }}
           >
@@ -160,7 +140,7 @@ export function StudentSchedulePage() {
 
       {availabilityFailed && (
         <Banner title="Could not load available times">
-          <Button variant="secondary" onClick={() => setRefresh(value => value + 1)}>Retry</Button>
+          <Button variant="secondary" onClick={() => void invalidate(["availability"], ["student-sessions"])}>Retry</Button>
         </Banner>
       )}
 
@@ -287,7 +267,7 @@ export function StudentSchedulePage() {
             onChange={event => { setBookingClass(event.target.value); setSelectedSlotId(""); setBookingError(""); }}
           />
           {availabilityFailed ? (
-            <Button variant="secondary" onClick={() => setRefresh(value => value + 1)}>Reload available times</Button>
+            <Button variant="secondary" onClick={() => void invalidate(["availability"], ["student-sessions"])}>Reload available times</Button>
           ) : course?.slots.length ? (
             <BookingTimes key={course.classId} slots={course.slots} value={selectedSlotId} busy={bookingBusy}
               onChange={id => { setSelectedSlotId(id); setBookingError(""); }} />

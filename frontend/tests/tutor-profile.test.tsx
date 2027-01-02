@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from './test-utils';
 import { MemoryRouter } from 'react-router-dom';
 import { TutorProfileButton } from '../src/features/profile/tutor-profile-button';
 import { InfoPanel } from '../src/features/messaging/info-panel';

@@ -1,7 +1,10 @@
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useAccountId, useServerQuery, useServerAction } from "../../hooks/use-server-query";
+import { queryKeys } from "../../lib/query-client";
 import { Icon } from "../ui/icon";
 import { formatDateTime } from "../../lib/date";
 import { Menu } from "../ui/menu";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { authedRequest } from "../../services/authed";
 import { Button } from "../ui/button";
@@ -13,57 +16,51 @@ type Page = { items: Notice[]; unreadCount: number; nextCursor: string | null };
 export function Notifications() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<Notice[]>([]);
-  const [count, setCount] = useState(0);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const request = useRef<AbortController | null>(null);
+  const client = useQueryClient();
+  const userId = useAccountId();
+  const head = useServerQuery(["notifications", "head"], signal => authedRequest<Page>("/api/notifications", { signal }), { staleTime: 30_000, refetchInterval: 45_000, refetchOnWindowFocus: true });
+  const olderKey = queryKeys.resource(userId, "notifications", "older", head.data?.nextCursor ?? null);
+  const older = useInfiniteQuery({
+    queryKey: olderKey, enabled: false, staleTime: 60_000,
+    initialPageParam: head.data?.nextCursor ?? null,
+    queryFn: ({ pageParam, signal }) => authedRequest<Page>(`/api/notifications?before=${encodeURIComponent(pageParam ?? "")}`, { signal }),
+    getNextPageParam: (page: Page) => page.nextCursor,
+  });
+  const pages = [head.data, ...(older.data?.pages ?? [])].filter((page): page is Page => Boolean(page));
+  const items = [...new Map(pages.flatMap(page => page.items).map(item => [item.id, item])).values()];
+  const count = head.data?.unreadCount ?? 0;
+  const cursor = pages.at(-1)?.nextCursor;
+  const [mutationError, setError] = useState("");
+  const error = mutationError || (head.isError || older.isError ? "Could not load notifications. Please retry." : "");
   const mutation = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const busy = head.isFetching || older.isFetching || saving;
+  const mutate = useServerAction([]);
   const failedRead = useRef<{ item?: Notice; action: "read" | "unread" | "delete" } | null>(null);
-  const refresh = useCallback(async (before?: string) => {
-    if (request.current || mutation.current || document.hidden || !navigator.onLine) return;
-    const controller = new AbortController();
-    request.current = controller;
-    setBusy(true);
-    try {
-      const data = await authedRequest<Page>(`/api/notifications${before ? `?before=${encodeURIComponent(before)}` : ""}`, { signal: controller.signal });
-      if (controller.signal.aborted) return;
-      setItems(previous => before ? [...previous, ...data.items.filter(item => !previous.some(existing => existing.id === item.id))] : data.items);
-      setCount(data.unreadCount); setCursor(data.nextCursor); setError("");
-    } catch {
-      if (!controller.signal.aborted) setError("Could not load notifications. Please retry.");
-    } finally {
-      if (request.current === controller) request.current = null;
-      if (!controller.signal.aborted) setBusy(false);
-    }
-  }, []);
-  useEffect(() => {
-    const initial = window.setTimeout(() => { void refresh(); }, 0);
-    const timer = window.setInterval(() => { void refresh(); }, 45_000);
-    const resume = () => { if (!document.hidden && navigator.onLine) void refresh(); };
-    document.addEventListener("visibilitychange", resume);
-    window.addEventListener("online", resume);
-    return () => {
-      clearTimeout(initial); clearInterval(timer); request.current?.abort(); request.current = null;
-      document.removeEventListener("visibilitychange", resume);
-      window.removeEventListener("online", resume);
-    };
-  }, [refresh]);
+  async function refresh(before?: string) {
+    if (before) await older.fetchNextPage();
+    else await head.refetch();
+  }
   async function mark(item?: Notice, action: "read" | "unread" | "delete" = "read") {
     if (mutation.current) return;
     mutation.current = true;
-    request.current?.abort(); request.current = null;
-    setBusy(true);
+    await client.cancelQueries({ queryKey: queryKeys.resource(userId, "notifications") });
+    setSaving(true);
     try {
       const path = item ? `/api/notifications/${encodeURIComponent(item.id)}${action === "delete" ? "" : `/${action}`}` : "/api/notifications/read-all";
-      await authedRequest(path, { method: action === "delete" ? "DELETE" : "PATCH" });
+      await mutate(() => authedRequest(path, { method: action === "delete" ? "DELETE" : "PATCH" }));
       const now = new Date().toISOString();
-      setItems(previous => action === "delete" && item ? previous.filter(row => row.id !== item.id) : previous.map(row => !item || row.id === item.id ? { ...row, readAt: action === "unread" ? null : row.readAt ?? now } : row));
-      setCount(previous => !item ? 0 : Math.max(0, previous + (action === "unread" ? Number(!!item.readAt) : -Number(!item.readAt))));
+      const update = (page: Page): Page => ({
+        ...page,
+        items: action === "delete" && item ? page.items.filter(row => row.id !== item.id) : page.items.map(row => !item || row.id === item.id ? { ...row, readAt: action === "unread" ? null : row.readAt ?? now } : row),
+        unreadCount: !item ? 0 : Math.max(0, page.unreadCount + (action === "unread" ? Number(!!item.readAt) : -Number(!item.readAt))),
+      });
+      head.setData(previous => previous && update(previous));
+      client.setQueryData(olderKey, (previous: { pages: Page[]; pageParams: (string | null)[] } | undefined) => previous && ({ ...previous, pages: previous.pages.map(update) }));
+      void client.invalidateQueries({ queryKey: queryKeys.resource(userId, "notifications", "head"), refetchType: "none" });
       failedRead.current = null; setError("");
     } catch { failedRead.current = { item, action }; setError("Could not update notification. Please retry."); }
-    finally { mutation.current = false; setBusy(false); }
+    finally { mutation.current = false; setSaving(false); }
   }
   function select(item: Notice) {
     void mark(item);

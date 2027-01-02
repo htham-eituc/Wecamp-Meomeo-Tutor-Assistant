@@ -1,14 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useStudentBills } from "../../features/student-portal/queries";
+import { useMemo, useState } from "react";
 
 import { EmptyState } from "../../components/common/empty-state";
 import { PageHeader } from "../../components/common/page-header";
 import { Banner, Card, Select, StatCard, StatusBadge, Table, type TableColumn } from "../../components/ui";
 import { BillCard } from "../../features/student-portal/bill-card";
 import { RemainingCard } from "../../features/student-portal/remaining-card";
-import {
-  getStudentBills,
-  type StudentBillsSummary,
-} from "../../features/student-portal/student-portal-service";
+
 import { useNarrowScreen } from "../../hooks/use-narrow-screen";
 import { formatDMY } from "../../lib/date";
 import { formatVND } from "../../lib/format";
@@ -35,25 +33,10 @@ const PAYMENT_COLUMNS: TableColumn<PaymentRow>[] = [
 /** Tuition across all the student's classes: bills, what was paid and what is still owed. */
 export function StudentBalancePage() {
   const narrow = useNarrowScreen();
-  const [data, setData] = useState<StudentBillsSummary | null>(null);
+  const query = useStudentBills();
+  const data = query.data;
   const [classId, setClassId] = useState("");
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-
-  useEffect(() => {
-    let cancelled = false;
-    getStudentBills()
-      .then((result) => {
-        if (cancelled) return;
-        setData(result);
-        setStatus("ready");
-      })
-      .catch(() => {
-        if (!cancelled) setStatus("error");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const status = data ? "ready" : query.isError ? "error" : "loading";
 
   const classOptions = useMemo(() => {
     const names = new Map<string, string>();

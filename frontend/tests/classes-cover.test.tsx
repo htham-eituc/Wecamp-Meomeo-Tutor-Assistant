@@ -1,6 +1,7 @@
-import { ClassListContext, createClassList } from "../src/features/classes/class-list";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createQueryClient, queryKeys } from "../src/lib/query-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "./test-utils";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
@@ -426,15 +427,14 @@ describe("Class schedule", () => {
   });
 });
 
-it("shows the cached list immediately on return while refreshing it in the background", async () => {
-  const list = createClassList();
+it("reuses a fresh prefetched class list without a navigation request", async () => {
+  const client = createQueryClient();
+  const queryKey = queryKeys.resource("anonymous", "classes", "list");
   vi.mocked(classService.fetchClasses).mockResolvedValueOnce([BASE_CLASS]);
-  list.preload();
-  await list.refresh();
-  expect(classService.fetchClasses).toHaveBeenCalledTimes(1);
-  vi.mocked(classService.fetchClasses).mockResolvedValueOnce([{ ...BASE_CLASS, name: "Updated elsewhere" }]);
-  render(<MemoryRouter><ClassListContext.Provider value={list}><ClassesPage /></ClassListContext.Provider></MemoryRouter>);
+  await client.prefetchQuery({ queryKey, queryFn: () => classService.fetchClasses(), staleTime: 300_000 });
+  render(<QueryClientProvider client={client}><MemoryRouter><ClassesPage /></MemoryRouter></QueryClientProvider>);
   expect(screen.getByText(BASE_CLASS.name)).toBeTruthy();
-  expect(await screen.findByText("Updated elsewhere")).toBeTruthy();
-  expect(createClassList().getSnapshot().items).toBeUndefined();
+  expect(classService.fetchClasses).toHaveBeenCalledTimes(1);
+  expect(createQueryClient().getQueryData(queryKey)).toBeUndefined();
+  client.clear();
 });

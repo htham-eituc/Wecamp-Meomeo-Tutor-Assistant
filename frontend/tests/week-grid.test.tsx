@@ -1,4 +1,4 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "./test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { WeekGrid } from "../src/components/ui";

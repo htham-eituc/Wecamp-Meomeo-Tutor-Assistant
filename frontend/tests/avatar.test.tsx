@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "./test-utils";
 import { Avatar } from "../src/components/ui/avatar";
 
 vi.mock("../src/services/storage-service", () => ({

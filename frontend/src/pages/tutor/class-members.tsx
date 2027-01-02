@@ -1,5 +1,6 @@
+import { useServerQuery, useServerAction, useInvalidate, useServerRead } from "../../hooks/use-server-query";
 import { fuzzySearch } from "@wecamp/search";
-import { useContext, useEffect, useId, useState, type KeyboardEvent } from "react";
+import { useId, useState, type KeyboardEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { EmptyState } from "../../components/common/empty-state";
@@ -8,7 +9,6 @@ import { Icon } from "../../components/ui/icon";
 import { Avatar, Badge, Banner, Button, Card, Dialog, Menu, Pagination, Select, StatusBadge, Table, Tabs, TextField, type TableColumn } from "../../components/ui";
 import { ClassCodeDialog } from "../../features/classes/class-code-dialog";
 import { ClassFormDialog } from "../../features/classes/class-form-dialog";
-import { ClassListContext } from "../../features/classes/class-list";
 import { useDebouncedValue } from "../../features/messaging/use-debounced-value";
 import { EnrollmentsDialog } from "../../features/students/enrollments-dialog";
 import { listEnrollments, type Enrollment } from "../../features/students/enrollment-service";
@@ -21,7 +21,7 @@ import { StudentFormDialog } from "../../features/students/student-form-dialog";
 import { createStudent, getStudent, listStudents, updateStudent, type Student } from "../../features/students/student-service";
 import { formatVND } from "../../lib/format";
 import { ApiError } from "../../services/api";
-import { CLASS_TYPE_LABELS, TUITION_POLICY_LABELS, TUITION_POLICY_SHORT, fetchClass, fetchClassMembers, type ClassEnrollment, type ClassItem, type ClassMembers } from "../../services/class-service";
+import { CLASS_TYPE_LABELS, TUITION_POLICY_LABELS, TUITION_POLICY_SHORT, fetchClass, fetchClassMembers, type ClassEnrollment } from "../../services/class-service";
 
 const PAGE_SIZE = 10;
 const timeFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
@@ -41,13 +41,18 @@ type StudentDialog =
 
 export function TutorClassMembersPage() {
   const { classId = "" } = useParams();
-  const classList = useContext(ClassListContext);
+  const invalidate = useInvalidate();
+  const read = useServerRead();
+  const mutate = useServerAction([["students"], ["class-members", classId], ["dashboard"], ["search"], ["invite-status"]]);
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "students" ? "students" : "overview";
-  const [data, setData] = useState<ClassMembers | null>(null);
-  const [cls, setClass] = useState<ClassItem | null>(null);
-  const [error, setError] = useState<"missing" | "failed" | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const classQuery = useServerQuery(["class-detail", classId], () => fetchClass(classId));
+  const membersQuery = useServerQuery(["class-members", classId], () => fetchClassMembers(classId));
+  const data = membersQuery.data;
+  const cls = classQuery.data;
+  const setClass = classQuery.setData;
+  const cause = classQuery.error ?? membersQuery.error;
+  const error = cause ? cause instanceof ApiError && [400, 404].includes(cause.status) ? "missing" : "failed" : null;
   const [status, setStatus] = useState("active");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -58,26 +63,11 @@ export function TutorClassMembersPage() {
   const [picking, setPicking] = useState(false);
   const [creatingStudent, setCreatingStudent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [studentDirectory, setStudentDirectory] = useState<Student[] | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([fetchClass(classId), fetchClassMembers(classId)]).then(([currentClass, members]) => {
-      if (!cancelled) {
-        setClass(currentClass);
-        setData(members);
-        setError(null);
-      }
-    }).catch((cause: unknown) => {
-      if (!cancelled) setError(cause instanceof ApiError && [400, 404].includes(cause.status) ? "missing" : "failed");
-    });
-    return () => { cancelled = true; };
-  }, [classId, attempt]);
+  const directory = useServerQuery(["students", "list"], listStudents, { enabled: false });
+  const studentDirectory = directory.data ?? null;
 
   function reload() {
-    setError(null);
-    setAttempt(value => value + 1);
-    void classList?.refresh();
+    void invalidate(["class-detail", classId], ["class-members", classId], ["classes"]);
   }
 
   async function openStudent(action: StudentAction, studentId: string, enrollmentId?: string) {
@@ -85,13 +75,13 @@ export function TutorClassMembersPage() {
     setBusy(true);
     setActionError("");
     try {
-      const student = await getStudent(studentId);
+      const student = await read(["students", "detail", studentId], () => getStudent(studentId));
       if (action === "profile" || action === "add") {
         setPicking(false);
         setDialog({ kind: action, student });
         return;
       }
-      const enrollments = await listEnrollments(studentId);
+      const enrollments = await read(["enrollments", studentId], () => listEnrollments(studentId));
       if (action === "invite") {
         const classNames = invitationClassNames(enrollments);
         if (student.status !== "ACTIVE" || student.linked || !classNames.length) {
@@ -119,8 +109,7 @@ export function TutorClassMembersPage() {
     setBusy(true);
     setActionError("");
     try {
-      const students = await listStudents();
-      setStudentDirectory(students);
+      await directory.refetch({ throwOnError: true });
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : "Try again.");
     } finally {
@@ -129,7 +118,6 @@ export function TutorClassMembersPage() {
   }
 
   function openPicker() {
-    setStudentDirectory(null);
     setPicking(true);
     void loadDirectory();
   }
@@ -139,7 +127,7 @@ export function TutorClassMembersPage() {
     setBusy(true);
     setActionError("");
     try {
-      setStudentDirectory(await listStudents());
+      await directory.refetch({ throwOnError: true });
       setDialog({ kind: "edit-student", student, classNames });
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : "Could not load the student editor.");
@@ -213,10 +201,7 @@ export function TutorClassMembersPage() {
   const seats = cls.capacity == null ? "" : `, ${cls.capacity} ${cls.capacity === 1 ? "seat" : "seats"}`;
   const classLabel = cls.status[0] + cls.status.slice(1).toLowerCase();
 
-  function closeInvite() {
-    setDialog(null);
-    reload();
-  }
+  function closeInvite() { setDialog(null); }
 
   return (
     <>
@@ -326,7 +311,7 @@ export function TutorClassMembersPage() {
 
       {codeOpen && <ClassCodeDialog cls={cls} onChange={setClass} onClose={() => setCodeOpen(false)} />}
       {editClassOpen && <ClassFormDialog editingClass={cls} onClose={() => setEditClassOpen(false)}
-        onSaved={saved => { setClass(saved); classList?.save(saved); setEditClassOpen(false); reload(); }} />}
+        onSaved={saved => { setClass(saved); setEditClassOpen(false); }} />}
       {picking && <ClassStudentPicker open={!creatingStudent} students={studentDirectory} busy={busy} error={actionError}
         onCreate={() => setCreatingStudent(true)}
         onSelect={id => void openStudent("add", id)} onRetry={loadDirectory} onClose={() => {
@@ -335,7 +320,7 @@ export function TutorClassMembersPage() {
       {creatingStudent && <StudentFormDialog student={null} existing={studentDirectory ?? []}
         onClose={() => setCreatingStudent(false)}
         onSave={async input => {
-          const student = await createStudent(input);
+          const student = await mutate(() => createStudent(input));
           setCreatingStudent(false);
           setPicking(false);
           setActionError("");
@@ -347,19 +332,18 @@ export function TutorClassMembersPage() {
       {dialog?.kind === "edit-student" && <StudentFormDialog student={dialog.student} existing={studentDirectory ?? []}
         onClose={() => afterEditing(dialog.student, dialog.classNames)}
         onSave={async input => {
-          const student = await updateStudent(dialog.student.id, input);
+          const student = await mutate(() => updateStudent(dialog!.student.id, input));
           afterEditing(student, dialog.classNames);
-          reload();
         }} />}
-      {dialog?.kind === "manage" && <EnrollmentsDialog student={dialog.student} onSaved={reload}
-        onClose={() => { setDialog({ kind: "profile", student: dialog.student }); reload(); }} />}
+      {dialog?.kind === "manage" && <EnrollmentsDialog student={dialog.student}
+        onClose={() => { setDialog({ kind: "profile", student: dialog.student }); }} />}
       {dialog?.kind === "invite" && <InviteDialog student={dialog.student} classNames={dialog.classNames}
         copyOnly onBack={closeInvite} onClose={closeInvite}
         onEdit={() => { setDialog(null); void editStudent(dialog.student, dialog.classNames); }} />}
       {dialog?.kind === "add" && <EnrollmentsDialog student={dialog.student}
-        initialAction={{ kind: "add", classId, className: cls.name }} onSaved={reload} onClose={() => setDialog(null)} />}
+        initialAction={{ kind: "add", classId, className: cls.name }} onClose={() => setDialog(null)} />}
       {(dialog?.kind === "edit" || dialog?.kind === "end") && <EnrollmentsDialog student={dialog.student}
-        initialAction={{ kind: dialog.kind, enrollment: dialog.enrollment }} onSaved={reload} onClose={() => setDialog(null)} />}
+        initialAction={{ kind: dialog.kind, enrollment: dialog.enrollment }} onClose={() => setDialog(null)} />}
     </>
   );
 }

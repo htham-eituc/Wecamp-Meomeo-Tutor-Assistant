@@ -1,5 +1,6 @@
+import { focusManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "./test-utils";
 import { MemoryRouter } from "react-router-dom";
 import { Notifications } from "../src/components/layout/notifications";
 import { authedRequest } from "../src/services/authed";
@@ -7,7 +8,7 @@ vi.mock("../src/services/authed", () => ({ authedRequest: vi.fn() }));
 const request = vi.mocked(authedRequest);
 const page = { items: [{ id: "one", title: "New enrollment", body: "An joined your class.", resourcePath: "/tutor/students", createdAt: "2026-12-27T00:00:00Z", readAt: null }], unreadCount: 1, nextCursor: null };
 beforeEach(() => { vi.clearAllMocks(); vi.spyOn(document, "hidden", "get").mockReturnValue(false); request.mockResolvedValue(page); });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); focusManager.setFocused(undefined); });
 it("fetches on mount and opening, without a refresh button, and marks all read", async () => {
   render(<MemoryRouter><Notifications /></MemoryRouter>);
   await screen.findByRole("button", { name: "Notifications, 1 unread" });
@@ -29,9 +30,11 @@ it("polls at 45 seconds, skips hidden tabs, resumes immediately, and stops on un
   await act(async () => { vi.advanceTimersByTime(45_000); });
   expect(request).toHaveBeenCalledTimes(2);
   hidden.mockReturnValue(true);
+  focusManager.setFocused(false);
   await act(async () => { vi.advanceTimersByTime(45_000); });
   expect(request).toHaveBeenCalledTimes(2);
   hidden.mockReturnValue(false);
+  focusManager.setFocused(true);
   await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
   expect(request).toHaveBeenCalledTimes(3);
   view.unmount();

@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from './test-utils';
 import userEvent from '@testing-library/user-event';
 import { MATH_PREFIX, parseDocument, type Reply } from '@wecamp/messaging';
 import { Composer } from '../src/features/messaging/composer';

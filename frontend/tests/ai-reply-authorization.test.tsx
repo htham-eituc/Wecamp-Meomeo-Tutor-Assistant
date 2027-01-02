@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from './test-utils';
 import { Thread } from '../src/features/messaging/thread';
 import type { MessagingService } from '../src/features/messaging/messaging-service';
 import type { Conversation, CurrentUser, Message } from '../src/features/messaging/types';

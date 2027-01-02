@@ -1,3 +1,4 @@
+import { useServerAction } from "../../hooks/use-server-query";
 import { useEffect, useRef, useState } from 'react';
 import { MATH_PREFIX, replyToDocument, validateReply, type DocumentNode, type Reply, type ReplyOptions } from '@wecamp/messaging';
 import { Banner, Button, Dialog } from '../../components/ui';
@@ -10,6 +11,7 @@ export function AiReplyDialog({ service, conversationId, messageId, onClose, onI
   onClose: () => void; onInsert: (doc: DocumentNode) => void;
   open?: boolean;
 }) {
+  const mutate = useServerAction([]);
   const [strategy, setStrategy] = useState<ReplyOptions['strategy']>('hint');
   const [detail, setDetail] = useState<ReplyOptions['detail']>('standard');
   const [instructions, setInstructions] = useState('');
@@ -25,7 +27,7 @@ export function AiReplyDialog({ service, conversationId, messageId, onClose, onI
     setBusy(true); setError(''); setReply(null);
     try {
       if (!service.generateReply) throw new Error('AI replies are unavailable in this environment.');
-      const result = await service.generateReply({ conversationId, messageId, strategy, detail, instructions }, controller.signal);
+      const result = await mutate(() => service.generateReply!({ conversationId, messageId, strategy, detail, instructions }, controller.signal));
       if (!controller.signal.aborted) setReply(validateReply(result));
     } catch (e) { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'AI reply failed. Try again.'); }
     finally { if (!controller.signal.aborted) setBusy(false); }

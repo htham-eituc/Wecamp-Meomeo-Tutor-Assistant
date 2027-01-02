@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "./test-utils";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { AuthProvider } from "../src/auth/auth-provider";
 import { useAuth } from "../src/auth/auth-context";

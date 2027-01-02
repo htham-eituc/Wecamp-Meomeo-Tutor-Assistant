@@ -1,4 +1,5 @@
-﻿import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useServerAction } from "../../hooks/use-server-query";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { EmptyState } from "../../components/common/empty-state";
 import { Banner, Button, Card, Dialog, Pagination, Table, TextField } from "../../components/ui";
 import { formatDMY, parseISO } from "../../lib/date";
@@ -31,10 +32,9 @@ type Props = {
 };
 
 export function PrepaidDetails({ enrollmentId, student, className, onClose, onBalance }: Props) {
-  const [retry, setRetry] = useState(0);
-  const result = useBillingQuery(enrollmentId, prepaidHistory, retry);
-  const [updated, setUpdated] = useState<Ledger>();
-  const ledger = updated ?? result?.data;
+  const result = useBillingQuery("prepaid", enrollmentId, prepaidHistory);
+  const ledger = result.data;
+  const mutate = useServerAction([["billing", "prepaid-overview"]]);
   const [historyPage, setHistoryPage] = useState(1);
   const [reason, setReason] = useState<LedgerReason>();
   const [amount, setAmount] = useState("");
@@ -78,8 +78,8 @@ export function PrepaidDetails({ enrollmentId, student, className, onClose, onBa
     setBusy(true);
     setError("");
     try {
-      const saved = await prepaidHistory(enrollmentId, { reason, deltaSessions: delta, description: description.trim() });
-      setUpdated(saved);
+      const saved = await mutate(() => prepaidHistory(enrollmentId, { reason: reason!, deltaSessions: delta, description: description.trim() }));
+      result.setData(saved);
       onBalance(enrollmentId, saved);
       setHistoryPage(1);
       setNotice(reason === "MANUAL_ADJUSTMENT" ? "Balance adjusted."
@@ -107,7 +107,7 @@ export function PrepaidDetails({ enrollmentId, student, className, onClose, onBa
         <p className="tuition-muted">{className}</p>
       </div>
       {result?.error && !ledger && <Banner tone="danger" title={result.error}>
-        <Button variant="secondary" size="sm" onClick={() => setRetry((value) => value + 1)}>Retry</Button>
+        <Button variant="secondary" size="sm" onClick={() => void result.refetch()}>Retry</Button>
       </Banner>}
       {!ledger && !result?.error && <p role="status">Loading credit history...</p>}
       {ledger && <>

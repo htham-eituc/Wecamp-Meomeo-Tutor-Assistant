@@ -1,4 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { resetComposerDrafts } from "../features/messaging/composer-drafts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { cacheTimes, clearAccountCache, queryKeys } from "../lib/query-client";
+import { resetMessagingServices } from "../features/messaging/messaging-service";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { AuthContext, type Profile } from "./auth-context";
 import { authClient, supabase, oauthCallbackError } from "../lib/supabase";
@@ -11,14 +15,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [initialized, setInitialized] = useState(!supabase);
   const [callbackFailure, setCallbackFailure] = useState(oauthCallbackError);
-  const [needsOnboarding, setNeedsOnboarding] = useState(false);
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [resolvedToken, setResolvedToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
+  const client = useQueryClient();
+  const identity = useRef<string | null>(null);
   const userId = session?.user.id;
   const accessToken = session?.access_token;
+  const acceptSession = useCallback((current: Session | null) => {
+    const next = current?.user.id ?? null;
+    if (identity.current !== next) {
+      // Clear synchronously before rendering a different account. Cancelling queries
+      // also prevents late reads from restoring the previous account's data.
+      resetComposerDrafts();
+      clearAccountCache(client);
+      resetMessagingServices();
+      identity.current = next;
+    }
+    setSession(current);
+  }, [client]);
+  const me = useQuery({
+    queryKey: queryKeys.resource(userId ?? "anonymous", "me"),
+    enabled: Boolean(initialized && userId && accessToken),
+    staleTime: cacheTimes.reference,
+    queryFn: ({ signal }) => apiRequest<{ profile: Profile }>("/api/me", {
+      signal, headers: { Authorization: `Bearer ${accessToken}` },
+    }),
+  });
+  const denied = me.error instanceof ApiError && [401, 403, 404, 422].includes(me.error.status);
+  const profile = denied ? null : me.data?.profile ?? null;
+  const needsOnboarding = me.error instanceof ApiError && shouldOfferOnboarding(me.error.status);
+  const error = !supabase ? "Authentication is not configured." : me.error?.message ?? "";
   useEffect(() => {
     if (!supabase) return;
     let active = true;
@@ -28,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const restored = await supabase!.auth.getSession();
       if (!active) return;
       if (restored.error && !oauthCallbackError) setCallbackFailure("Unable to restore your sign-in. Please start again.");
-      setSession(restored.data.session);
+      acceptSession(restored.data.session);
       setRecovering(isRecoverySession(restored.data.session));
       setInitialized(true);
     }).catch(() => { if (active) { setCallbackFailure("Unable to restore your sign-in. Please start again."); setInitialized(true); } });
@@ -45,37 +69,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setRecovering(recovery);
         if (!recovery) rememberRecovery(null);
       }
-      setSession(current);
-      if (!current) setProfile(null);
+      acceptSession(current);
     });
     return () => { active = false; data.subscription.unsubscribe(); };
-  }, []);
+  }, [acceptSession]);
+  const previousToken = useRef(accessToken);
   useEffect(() => {
-    let active = true;
-    const timer = setTimeout(() => {
-      setError(""); setNeedsOnboarding(false); setLoading(true);
-      if (!supabase) { setError("Authentication is not configured."); setLoading(false); return; }
-      if (!userId || !accessToken) { setProfile(null); setLoading(false); return; }
-      apiRequest<{ profile: Profile }>("/api/me", { headers: { Authorization: `Bearer ${accessToken}` } })
-        .then(({ profile }) => { if (active) setProfile(profile); })
-        .catch((error: unknown) => { if (active) {
-          // Explicit access denial invalidates the profile. Temporary network/server
-          // failures during refresh can retain the existing workspace.
-          if (error instanceof ApiError && [401, 403, 404, 422].includes(error.status)) setProfile(null);
-          setNeedsOnboarding(error instanceof ApiError && shouldOfferOnboarding(error.status));
-          setError(error instanceof Error ? error.message : "Unable to load profile.");
-        } })
-        .finally(() => { if (active) { setResolvedToken(accessToken); setLoading(false); } });
-    }, 0);
-    return () => { active = false; clearTimeout(timer); };
-  }, [userId, accessToken, attempt]);
+    if (previousToken.current && accessToken && previousToken.current !== accessToken) {
+      void client.invalidateQueries({ queryKey: queryKeys.resource(userId!, "me") });
+    }
+    previousToken.current = accessToken;
+  }, [accessToken, client, userId]);
   const view = accountView({ userId, profile, initialized,
-    pending: loading || Boolean(accessToken && resolvedToken !== accessToken), error, needsOnboarding });
+    pending: me.isPending, error, needsOnboarding });
   async function signOut(scope: "local" | "global" = "global") {
     const { error } = await authClient().auth.signOut({ scope });
     if (error) throw error;
     rememberRecovery(null);
-    setRecovering(false); setProfile(null); setSession(null);
+    setRecovering(false); acceptSession(null);
   }
-  return <AuthContext.Provider value={{ session, ...view, initialized, recovering, callbackFailure, retry: () => setAttempt((n) => n + 1), signOut }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ session, ...view, initialized, recovering, callbackFailure, retry: () => { void me.refetch(); }, signOut }}>{children}</AuthContext.Provider>;
 }

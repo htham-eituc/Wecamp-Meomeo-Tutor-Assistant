@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useServerQuery, useServerAction } from "../../hooks/use-server-query";
+import { useState, type FormEvent } from "react";
 
 import { Banner, Button, Dialog, TextField } from "../../components/ui";
 import { formatDMY } from "../../lib/date";
@@ -8,7 +9,6 @@ import {
   invitationUrl,
   sendInvitationEmail,
   type CreatedInvitation,
-  type InviteStatus,
 } from "./invitation-service";
 import type { Student } from "./student-service";
 
@@ -28,27 +28,20 @@ function messageOf(error: unknown, fallback: string): string {
 }
 
 export function InviteDialog({ student, classNames, onBack, onClose, copyOnly = false, onEdit }: InviteDialogProps) {
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [current, setCurrent] = useState<InviteStatus | null>(null);
+  const query = useServerQuery(["invite-status", student.id], () => getInviteStatus(student.id), { staleTime: 30_000 });
+  const current = query.data;
+  const status = query.isError ? "error" : query.isPending ? "loading" : "ready";
+  const mutate = useServerAction([["invite-status", student.id], ["students"], ["class-members"]]);
   // The link exists only in the response that created it, so it is kept here.
   const [created, setCreated] = useState<CreatedInvitation | null>(null);
-  const [email, setEmail] = useState(student.email ?? "");
+  const [emailDraft, setEmail] = useState<string>();
+  const email = emailDraft ?? current?.invitation?.recipientEmail ?? student.email ?? "";
   const [emailError, setEmailError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   const [emailing, setEmailing] = useState(false);
   const [emailFailed, setEmailFailed] = useState(false);
-
-  useEffect(() => {
-    getInviteStatus(student.id)
-      .then((result) => {
-        setCurrent(result);
-        if (result.invitation) setEmail(result.invitation.recipientEmail);
-        setStatus("ready");
-      })
-      .catch(() => setStatus("error"));
-  }, [student.id]);
 
   const linked = current?.linked ?? false;
   const previous = current?.invitation ?? null;
@@ -67,7 +60,7 @@ export function InviteDialog({ student, classNames, onBack, onClose, copyOnly = 
     setSaveError("");
     setCopy("idle");
     try {
-      setCreated(await createInvitation(student.id, recipientEmail));
+      setCreated(await mutate(() => createInvitation(student.id, recipientEmail)));
     } catch (error) {
       setSaveError(messageOf(error, "Try again in a moment."));
     } finally {
@@ -80,7 +73,7 @@ export function InviteDialog({ student, classNames, onBack, onClose, copyOnly = 
     setEmailing(true);
     setEmailFailed(false);
     try {
-      setCreated(await sendInvitationEmail(invitation));
+      setCreated(await mutate(() => sendInvitationEmail(invitation)));
     } catch {
       setEmailFailed(true);
     } finally {

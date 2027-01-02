@@ -1,6 +1,8 @@
 import { useAuth } from "../auth/auth-context";
-import { ClassListContext, createClassList } from "../features/classes/class-list";
-import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { cacheTimes, queryKeys } from "../lib/query-client";
+import { fetchClasses } from "../services/class-service";
+import { useState } from "react";
 import { useSidebarCollapse } from "../hooks/use-sidebar-collapse";
 import { useUnreadMessages } from '../features/messaging/use-unread-messages';
 import { Outlet } from "react-router-dom";
@@ -12,8 +14,8 @@ import { Sidebar } from "../components/layout/sidebar";
 import "./layouts.css";
 
 export function TutorLayout() {
-  const { profile } = useAuth();
-  const classList = useMemo(() => profile ? createClassList() : null, [profile]);
+  const { session } = useAuth();
+  const client = useQueryClient();
   const hasUnreadMessages = useUnreadMessages();
   const { collapsed, toggle } = useSidebarCollapse();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -22,7 +24,7 @@ export function TutorLayout() {
     <div className={`app-layout${collapsed ? " app-layout--sidebar-collapsed" : ""}`}>
       <Sidebar
         items={tutorNavItems}
-        onIntent={path => { if (path === "/tutor/classes") classList?.preload(); }}
+        onIntent={path => { if (path === "/tutor/classes") void client.prefetchQuery({ queryKey: queryKeys.resource(session?.user.id ?? "anonymous", "classes", "list"), queryFn: ({ signal }) => fetchClasses(undefined, signal), staleTime: cacheTimes.reference }); }}
         hasUnreadMessages={hasUnreadMessages}
         collapsed={collapsed}
         onToggleCollapse={toggle}
@@ -32,7 +34,7 @@ export function TutorLayout() {
       <div className="app-layout__main">
         <Header onMenuClick={() => setIsSidebarOpen(true)} />
         <main className="app-layout__content">
-          <ClassListContext.Provider value={classList}><Outlet /></ClassListContext.Provider>
+          <Outlet />
         </main>
         <Footer />
       </div>

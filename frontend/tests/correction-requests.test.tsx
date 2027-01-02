@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "./test-utils";
 import userEvent from "@testing-library/user-event";
 
 import * as enrollmentService from "../src/features/students/enrollment-service";

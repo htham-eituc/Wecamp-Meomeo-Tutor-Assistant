@@ -1,4 +1,4 @@
-﻿import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+﻿import { cleanup, fireEvent, render, screen, waitFor, within } from "./test-utils";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { formatMoney, vietnamDay } from "../src/features/tuition/tuition-api";
@@ -205,7 +205,7 @@ it("shows the persisted total once, records full payment and removes paid action
   pendingDetail = new Promise<void>((resolve) => { finishDetail = resolve; });
   fireEvent.click(screen.getByRole("tab", { name: "Payment history" }));
   fireEvent.click(await screen.findByRole("button", { name: /View BILL-01234567/ }));
-  const loading = within(await screen.findByRole("dialog", { name: "Bill details" }));
+  const loading = within(await screen.findByRole("dialog", { name: "BILL-01234567" }));
   expect(loading.queryByRole("button", { name: "Record payment" })).toBeNull();
   finishDetail();
   const paid = within(await screen.findByRole("dialog", { name: "BILL-01234567" }));
@@ -426,8 +426,9 @@ it("filters bills by preset ranges in Vietnam time and restores all time", async
   }
   fireEvent.change(filter, { target: { value: "all" } });
   await screen.findByRole("button", { name: /View BILL-01234567/ });
-  expect(api.mock.calls.at(-1)?.[0]).not.toContain("startsOn=");
-  expect(api.mock.calls.at(-1)?.[0]).not.toContain("endsOn=");
+  expect(filter).toHaveProperty("value", "all");
+  // Returning to a fresh filter reads its cache without another API request.
+  expect(api.mock.calls.some(([path]) => path.includes("view=bills") && !path.includes("startsOn="))).toBe(true);
 });
 
 it("applies a custom range from a dialog and keeps draft dates out of the filters", async () => {
@@ -525,7 +526,7 @@ it("offers separate prepaid forms for positive credits and corrections with a re
   expect(within(history.getByRole("row", { name: /Manual credit/ })).getAllByRole("cell")[2].textContent).toBe("3");
   expect(adjustment.getByText("Net adjustments -1")).toBeTruthy();
   const overview = within(screen.getByRole("table", { name: "Prepaid enrollments" }));
-  expect(overview.getByText("Low balance")).toBeTruthy();
+  expect(await overview.findByText("Low balance")).toBeTruthy();
 });
 
 it("paginates enrollments independently, filters balances, and preserves the page on drawer dismissal", async () => {

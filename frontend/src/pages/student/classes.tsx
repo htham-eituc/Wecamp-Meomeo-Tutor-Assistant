@@ -1,5 +1,7 @@
+import { useStudentClasses, useStudentSessions } from "../../features/student-portal/queries";
+import { useServerAction } from "../../hooks/use-server-query";
 import { fuzzySearch } from "@wecamp/search";
-import { useEffect, useMemo, useState, type SyntheticEvent } from "react";
+import { useMemo, useState, type SyntheticEvent } from "react";
 import { useNavigate } from "react-router-dom";
 
 import defaultCover from "../../assets/class-cover-default.webp";
@@ -23,11 +25,8 @@ import { JoinCodeDialog } from "../../features/student-portal/join-code-dialog";
 import {
   enrollInClass,
   enrollmentStatusOf,
-  listStudentClasses,
-  listStudentSessions,
   nextLessonByClass,
   type StudentClassItem,
-  type StudentLessonItem,
 } from "../../features/student-portal/student-portal-service";
 import { formatDMY, parseISO, toISO } from "../../lib/date";
 import { formatVND } from "../../lib/format";
@@ -52,53 +51,31 @@ function cardBadge(item: StudentClassItem): { label: string; tone: BadgeTone } {
 
 export function StudentClassesPage() {
   const navigate = useNavigate();
-  const [classes, setClasses] = useState<StudentClassItem[]>([]);
-  const [nextLessons, setNextLessons] = useState<Map<string, StudentLessonItem>>(new Map());
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const classesQuery = useStudentClasses();
+  const classes = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
+  const setClasses = classesQuery.setData;
+  const status = classesQuery.data ? "ready" : classesQuery.isError ? "error" : "loading";
+  const mutate = useServerAction([["student-link"], ["student-sessions"], ["student-bills"], ["availability"]]);
   const [tab, setTab] = useState("enrolled");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<StudentClassItem | null>(null);
   const [joinOpen, setJoinOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  useEffect(() => {
-    let cancelled = false;
-    listStudentClasses()
-      .then((items) => {
-        if (cancelled) return;
-        setClasses(items);
-        const classId = new URLSearchParams(window.location.search).get("classId");
-        if (classId) {
-          const item = items.find(row => row.id === classId);
-          if (item) setSelected(item);
-          else setToasts([{ id: "notification-missing", tone: "danger", title: "This class is no longer available." }]);
-        }
-        setStatus("ready");
-      })
-      .catch(() => {
-        if (!cancelled) setStatus("error");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const enrolledClasses = useMemo(() => classes.filter((c) => c.enrollment !== null), [classes]);
+  const [openedInitial, setOpenedInitial] = useState(false);
+  if (classesQuery.data && !openedInitial) {
+    setOpenedInitial(true);
+    const classId = new URLSearchParams(window.location.search).get("classId");
+    if (classId) {
+      const item = classesQuery.data.find(row => row.id === classId);
+      if (item) setSelected(item);
+      else setToasts([{ id: "notification-missing", tone: "danger", title: "This class is no longer available." }]);
+    }
+  }
+  const enrolledClasses = useMemo(() => classes.filter(c => c.enrollment !== null), [classes]);
   const enrolledCount = enrolledClasses.length;
-
-  // Extra detail on the cards, so a failure here must not hide the classes.
-  useEffect(() => {
-    if (enrolledCount === 0) return;
-    let cancelled = false;
-    listStudentSessions(undefined, toISO(new Date()))
-      .then((lessons) => {
-        if (!cancelled) setNextLessons(nextLessonByClass(lessons));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [enrolledCount]);
+  const sessionsQuery = useStudentSessions(undefined, toISO(new Date()), enrolledCount > 0);
+  const nextLessons = nextLessonByClass(sessionsQuery.data ?? []);
 
   const openClasses = useMemo(
     () => classes.filter((c) => c.enrollment === null && c.selfEnrollmentEnabled),
@@ -118,9 +95,9 @@ export function StudentClassesPage() {
   }
 
   async function handleEnroll(classId: string) {
-    const updated = await enrollInClass(classId);
+    const updated = await mutate(() => enrollInClass(classId));
     // A class found by code may belong to a new tutor, so it is not in the list yet.
-    setClasses((current) =>
+    setClasses((current = []) =>
       current.some((c) => c.id === updated.id)
         ? current.map((c) => (c.id === updated.id ? updated : c))
         : [updated, ...current],

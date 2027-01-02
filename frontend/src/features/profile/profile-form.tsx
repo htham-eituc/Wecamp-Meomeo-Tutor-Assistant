@@ -1,3 +1,4 @@
+import { useServerAction } from "../../hooks/use-server-query";
 import { useRef, useState, type FormEvent } from "react";
 
 import { useAuth } from "../../auth/auth-context";
@@ -37,7 +38,9 @@ async function discard(paths: string[]) {
 
 /** The signed-in tutor or student edits their own profile. Role and sign-in stay elsewhere. */
 export function ProfileForm() {
-  const { profile, retry } = useAuth();
+  const { profile } = useAuth();
+  const mutate = useServerAction([["me"]]);
+  const uploadImage = useServerAction([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   // undefined means "unchanged"; null means the picture was removed.
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
@@ -64,7 +67,7 @@ export function ProfileForm() {
     setErrors({});
     setSaved(false);
     try {
-      const { path } = await uploadFile("avatars", file);
+      const { path } = await uploadImage(() => uploadFile("avatars", file));
       if (picked) orphans.current.push(picked);
       setPicked(path);
     } catch (cause) {
@@ -110,14 +113,13 @@ export function ProfileForm() {
     setSaving(true);
     setErrors({});
     try {
-      await updateMyProfile(payload);
+      await mutate(() => updateMyProfile(payload));
       if (payload.avatarPath !== undefined && profile.avatarPath) orphans.current.push(profile.avatarPath);
       void discard(orphans.current.splice(0));
       setDraft(null);
       setPicked(undefined);
       setSaved(true);
       // Reloads /api/me so the new name and picture appear everywhere at once.
-      retry();
     } catch (cause) {
       const fields = (cause as { fields?: Record<string, string> }).fields;
       setErrors(fields ?? { _form: cause instanceof Error ? cause.message : "Could not save your profile." });

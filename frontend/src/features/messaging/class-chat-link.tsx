@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useConversations } from "./queries";
 import { Link } from "react-router-dom";
 
 import { useAuth } from "../../auth/auth-context";
@@ -19,25 +19,13 @@ function useOptionalProfile() {
 /** A "Messages" link from a class to its group thread, with the unread count as text. */
 export function ClassChatLink({ classId, iconOnly = false }: { classId: string; iconOnly?: boolean }) {
   const profile = useOptionalProfile();
-  const [unread, setUnread] = useState(0);
   const userId = profile?.id;
   const userName = profile?.fullName;
   const role = profile?.role;
 
-  useEffect(() => {
-    if (!userId || !userName || !role) return;
-    let cancelled = false;
-    getMessagingService({ id: userId, name: userName, role })
-      .listConversations()
-      .then((conversations) => {
-        const chat = conversations.find((conversation) => conversation.classId === classId);
-        if (!cancelled) setUnread(chat?.unreadCount ?? 0);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [userId, userName, role, classId]);
+  const service = userId && userName && role ? getMessagingService({ id: userId, name: userName, role }) : null;
+  const query = useConversations(service);
+  const unread = query.data?.find(conversation => conversation.classId === classId)?.unreadCount ?? 0;
 
   if (!role) return null;
   return (

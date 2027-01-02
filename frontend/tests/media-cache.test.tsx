@@ -1,18 +1,24 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from './test-utils';
 import { MediaGrid } from '../src/features/messaging/media-grid';
-import { loadImageUrl, loadMedia } from '../src/features/messaging/media-cache';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createQueryClient, queryKeys } from '../src/lib/query-client';
+import { chatServiceId } from '../src/features/messaging/queries';
+const client = createQueryClient();
+const loadMedia = (api: MessagingService, id: string, version: string) => client.fetchQuery({ queryKey: queryKeys.resource('anonymous', 'chat', 'media', chatServiceId(api), id, version), queryFn: () => api.listMediaForConversation(id), staleTime: 60_000 });
+const loadImageUrl = (api: MessagingService, id: string, force = false) => client.fetchQuery({ queryKey: queryKeys.resource('anonymous', 'chat', 'image', chatServiceId(api), id), queryFn: () => api.getAttachmentUrl(id), staleTime: force ? 0 : 240_000 });
 import type { MessagingService } from '../src/features/messaging/messaging-service';
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); client.clear(); vi.restoreAllMocks(); });
 function service() {
   return { listMediaForConversation: vi.fn().mockResolvedValue([{ messageId: 'm', senderName: 'Student', createdAt: '', attachment: { id: 'a', fileName: 'question.png', mimeType: 'image/png' } }]), getAttachmentUrl: vi.fn().mockResolvedValue('https://example.test/image') } as unknown as MessagingService;
 }
 it('reopens media immediately without refetching the list or image URLs', async () => {
   const api = service();
-  const first = render(<MediaGrid service={api} conversationId="c" version="v1" />);
+  const first = render(<QueryClientProvider client={client}><MediaGrid service={api} conversationId="c" version="v1" /></QueryClientProvider>);
   await screen.findByRole('button', { name: 'Open question.png' });
+  await screen.findByRole('presentation');
   first.unmount();
-  render(<MediaGrid service={api} conversationId="c" version="v1" />);
+  render(<QueryClientProvider client={client}><MediaGrid service={api} conversationId="c" version="v1" /></QueryClientProvider>);
   expect(screen.queryByText('Loading media...')).toBeNull();
   expect(screen.queryByText('Loading image...')).toBeNull();
   await screen.findByRole('button', { name: 'Open question.png' });

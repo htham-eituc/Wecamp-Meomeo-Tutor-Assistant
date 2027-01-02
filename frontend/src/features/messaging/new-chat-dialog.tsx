@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { chatServiceId } from "./queries";
+import { useServerQuery, useServerAction } from "../../hooks/use-server-query";
+import { useState } from "react";
 
 import { Banner, Button, Dialog, TextField } from "../../components/ui";
 import type { MessagingService } from "./messaging-service";
 import { chatModeFor, startChatLabel } from "./new-chat";
 import { StudentPicker } from "./student-picker";
-import type { Conversation, SelectableStudent } from "./types";
+import type { Conversation } from "./types";
 
 type Props = {
   service: MessagingService;
@@ -13,30 +15,14 @@ type Props = {
 };
 
 export function NewChatDialog({ service, onClose, onStarted }: Props) {
-  const [students, setStudents] = useState<SelectableStudent[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [attempt, setAttempt] = useState(0);
+  const query = useServerQuery(["chat", "students", chatServiceId(service)], () => service.listSelectableStudents());
+  const students = query.data ?? [];
+  const status = query.isError ? "error" : query.isPending ? "loading" : "ready";
+  const mutate = useServerAction([["chat", "conversations"], ["chat", "unread", chatServiceId(service)]]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [groupName, setGroupName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    service
-      .listSelectableStudents()
-      .then((data) => {
-        if (cancelled) return;
-        setStudents(data);
-        setStatus("ready");
-      })
-      .catch(() => {
-        if (!cancelled) setStatus("error");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [service, attempt]);
 
   const mode = chatModeFor(selectedIds.length);
 
@@ -48,7 +34,7 @@ export function NewChatDialog({ service, onClose, onStarted }: Props) {
     setBusy(true);
     setError("");
     try {
-      onStarted(await service.createConversation({ studentIds: selectedIds, name: mode === "GROUP" ? groupName : "" }));
+      onStarted(await mutate(() => service.createConversation({ studentIds: selectedIds, name: mode === "GROUP" ? groupName : "" })));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not start the chat.");
       setBusy(false);
@@ -83,8 +69,8 @@ export function NewChatDialog({ service, onClose, onStarted }: Props) {
                 variant="secondary"
                 size="sm"
                 onClick={() => {
-                  setStatus("loading");
-                  setAttempt((value) => value + 1);
+
+                  void query.refetch();
                 }}
               >
                 Retry

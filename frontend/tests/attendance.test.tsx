@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "./test-utils";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { Attendance } from "../src/pages/tutor/attendance";
@@ -170,7 +170,8 @@ it("recovers a load failure and navigates dates", async () => {
     </MemoryRouter>,
   );
   await user.click(await screen.findByText("Retry"));
-  await user.selectOptions(await screen.findByLabelText("Class"), "club");
+  await screen.findByRole("option", { name: "Conversation club" });
+  await user.selectOptions(screen.getByLabelText("Class"), "club");
   await user.click(screen.getByLabelText("Next period"));
   expect(screen.queryByText("Mark attendance")).toBeNull();
   await user.click(screen.getByLabelText("Next period"));
@@ -185,7 +186,8 @@ it("retains saved attendance across filtered overview and detail navigation", as
       <Attendance service={service} />
     </MemoryRouter>,
   );
-  await user.selectOptions(await screen.findByLabelText("Class"), "club");
+  await screen.findByRole("option", { name: "Conversation club" });
+  await user.selectOptions(screen.getByLabelText("Class"), "club");
   await user.click(screen.getByRole("button", { name: /Mark · Conversation/ }));
   await user.click(screen.getByText("Mark remaining students present"));
   await user.click(screen.getByText("Save attendance"));

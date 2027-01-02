@@ -1,4 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useServerQuery } from "../hooks/use-server-query";
+import type { Profile } from "./auth-context";
+import { cacheTimes } from "../lib/query-client";
+import { useState, type ReactNode } from 'react';
 import { useAuth } from './auth-context';
 import { apiRequest, ApiError } from '../services/api';
 import { MfaSecurity } from '../components/common/mfa-security';
@@ -12,23 +15,12 @@ import './mfa-gate.css';
 export function MfaGate({ children }: { children: ReactNode }) {
   const { session, initialized, signOut } = useAuth();
   const token = session?.access_token;
-  const [state, setState] = useState<{ token?: string; required: boolean; error?: string }>({ required: false });
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let active = true;
-    if (!token) return;
-    // The backend uses the stored role, never editable browser/user metadata.
-    void apiRequest('/api/me', { headers: { Authorization: `Bearer ${token}` } }).then(() => {
-      if (active) setState({ token, required: false });
-    }).catch((error: unknown) => {
-      if (!active) return;
-      if (error instanceof ApiError && error.code === 'MFA_REQUIRED') setState({ token, required: true });
-      else if (error instanceof ApiError && [401, 403, 404, 422].includes(error.status)) setState({ token, required: false }); // Existing auth/onboarding guards handle denial.
-      else setState({ token, required: true, error: 'Unable to verify MFA status. Please retry.' });
-    });
-    return () => { active = false; };
-  }, [token, attempt]);
-  if (!initialized || token && state.token !== token) return <LogoLoader fullScreen />;
+  const [signoutError, setSignoutError] = useState("");
+  const query = useServerQuery(["me"], signal => apiRequest<{ profile: Profile }>("/api/me", { signal, headers: { Authorization: `Bearer ${token}` } }), { enabled: Boolean(initialized && token), staleTime: cacheTimes.reference });
+  const denied = query.error instanceof ApiError && [401, 403, 404, 422].includes(query.error.status);
+  const required = Boolean(query.error && (!denied || query.error instanceof ApiError && query.error.code === "MFA_REQUIRED"));
+  const state = { required, error: signoutError || (required && !(query.error instanceof ApiError && query.error.code === "MFA_REQUIRED") ? "Unable to verify MFA status. Please retry." : "") };
+  if (!initialized || token && query.isPending) return <LogoLoader fullScreen />;
   if (!token || !state.required) return children;
   return <main className="mfa-gate">
     <div className="mfa-gate__content">
@@ -39,11 +31,11 @@ export function MfaGate({ children }: { children: ReactNode }) {
       {state.error ? <Card className="mfa-gate__error" padding="lg">
         <h1 className="heading">Verify your identity</h1>
         <Banner tone="danger">{state.error}</Banner>
-        <Button onClick={() => setAttempt(n => n + 1)}>Retry</Button>
-      </Card> : <MfaSecurity login onSuccess={() => setAttempt(n => n + 1)} />}
+        <Button onClick={() => void query.refetch()}>Retry</Button>
+      </Card> : <MfaSecurity login onSuccess={() => void query.refetch()} />}
       <footer className="mfa-gate__footer">
         <p>Want to use a different account?</p>
-        <Button variant="ghost" onClick={() => { void signOut('local').catch(() => setState({ token, required: true, error: 'Unable to sign out. Retry.' })); }}>Sign out</Button>
+        <Button variant="ghost" onClick={() => { void signOut('local').catch(() => setSignoutError('Unable to sign out. Retry.')); }}>Sign out</Button>
       </footer>
     </div>
   </main>;

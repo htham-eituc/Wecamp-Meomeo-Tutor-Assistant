@@ -1,14 +1,8 @@
-import { useState } from 'react';
+import { useStore } from "zustand";
+import { appearanceStore } from "../stores/appearance-store";
 
-const KEY = 'meodesk.sidebar.collapsed';
 export function useSidebarCollapse() {
-  const [collapsed, setCollapsed] = useState(() => {
-    try { return localStorage.getItem(KEY) === 'true'; } catch { return false; }
-  });
-  const toggle = () => setCollapsed(previous => {
-    const next = !previous;
-    try { localStorage.setItem(KEY, String(next)); } catch { /* Works without browser storage. */ }
-    return next;
-  });
+  const collapsed = useStore(appearanceStore, state => state.sidebarCollapsed);
+  const toggle = useStore(appearanceStore, state => state.toggleSidebar);
   return { collapsed, toggle };
 }

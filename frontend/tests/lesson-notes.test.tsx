@@ -3,7 +3,7 @@ import { TutorFeedback } from "../src/features/lesson-notes/tutor-feedback";
 import { reconcileFeedback, remapDraft } from "../src/features/lesson-notes/attendance-feedback";
 import { LessonDetails } from "../src/features/scheduling/lesson-details";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "./test-utils";
 import { createRef } from "react";
 import { LessonNotes, type NoteGuard } from "../src/features/lesson-notes/lesson-notes";
 import { LessonDetail } from "../src/features/attendance/lesson-detail";

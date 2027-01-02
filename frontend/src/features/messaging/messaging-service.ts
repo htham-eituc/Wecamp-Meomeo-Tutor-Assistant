@@ -24,6 +24,7 @@ import type {
  * Rejections carry a message that is safe to show to the user.
  */
 export interface MessagingService {
+  dispose?(): void;
   hasUnreadMessages?(): Promise<boolean>;
   generateReply?(options: ReplyOptions, signal?: AbortSignal): Promise<Reply>;
   subscribe?(id: string, listener: () => void): () => void;
@@ -77,6 +78,11 @@ async function loadDirectory(user: CurrentUser): Promise<Directory> {
 }
 
 const services = new Map<string, MessagingService>();
+
+export function resetMessagingServices() {
+  services.forEach(service => service.dispose?.());
+  services.clear();
+}
 
 /**
  * The one place that chooses the implementation.

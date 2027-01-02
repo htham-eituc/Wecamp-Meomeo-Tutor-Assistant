@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from './test-utils';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { StudentClassDetailPage } from '../src/pages/student/class-detail';
 vi.mock('../src/services/storage-service', () => ({ getImageSources: () => ({ src: '/avatar-100.webp', srcSet: '/avatar-100.webp 100w, /avatar-200.webp 200w' }) }));

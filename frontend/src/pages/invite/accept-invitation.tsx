@@ -1,3 +1,4 @@
+import { useServerQuery, useServerAction } from "../../hooks/use-server-query";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -9,7 +10,6 @@ import {
   openInvitation,
   requestCorrection,
   type InvitationState,
-  type InvitationView,
 } from "../../features/students/invitation-service";
 
 const PROBLEMS: Record<
@@ -54,8 +54,10 @@ const ACTIONS: CSSProperties = {
 export function AcceptInvitationPage() {
   const { token = "" } = useParams();
   const { session, profile, loading, initialized } = useAuth();
-  const [state, setState] = useState<InvitationState | "loading" | "error">("loading");
-  const [invitation, setInvitation] = useState<InvitationView | null>(null);
+  const query = useServerQuery(["invitation", token], () => openInvitation(token), { enabled: initialized && !loading && profile?.role === "STUDENT", staleTime: 0, gcTime: 0 });
+  const invitation = query.data?.invitation ?? null;
+  const state = query.isError ? "error" : query.data?.state ?? "loading";
+  const mutate = useServerAction([["student-link"], ["student-classes"], ["student-sessions"], ["student-bills"], ["availability"]]);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [correcting, setCorrecting] = useState(false);
@@ -73,21 +75,14 @@ export function AcceptInvitationPage() {
     }
     if (!isStudent) return;
     forgetInvite();
-    openInvitation(token)
-      .then((result) => {
-        setInvitation(result.invitation);
-        setState(result.state);
-      })
-      .catch(() => setState("error"));
   }, [token, session, isStudent, initialized, loading]);
 
   async function accept() {
     setSaving(true);
     setSaveError("");
     try {
-      const result = await acceptInvitation(token);
-      setInvitation(result.invitation ?? invitation);
-      setState(result.state);
+      const result = await mutate(() => acceptInvitation(token));
+      query.setData({ ...result, invitation: result.invitation ?? invitation });
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Check your connection and try again.");
     } finally {
@@ -108,7 +103,8 @@ export function AcceptInvitationPage() {
     setSaving(true);
     setSaveError("");
     try {
-      setState(await requestCorrection(token, text));
+      const state = await mutate(() => requestCorrection(token, text));
+      query.setData(previous => previous && ({ ...previous, state }));
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Check your connection and try again.");
     } finally {

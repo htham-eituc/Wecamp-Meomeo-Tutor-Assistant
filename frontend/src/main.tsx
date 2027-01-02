@@ -3,17 +3,20 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 
 import App from "./App";
-import { applyTheme, getStoredTheme } from "./lib/theme";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "./lib/query-client";
+import { applyTheme } from "./lib/theme";
+import { appearanceStore } from "./stores/appearance-store";
 import "./styles/tokens.css";
 import "./styles/components.css";
 import "./styles/global.css";
 
-applyTheme(getStoredTheme());
+applyTheme(appearanceStore.getState().themeChoice ?? "light");
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <BrowserRouter>
+    <QueryClientProvider client={queryClient}><BrowserRouter>
       <App />
-    </BrowserRouter>
+    </BrowserRouter></QueryClientProvider>
   </StrictMode>,
 );

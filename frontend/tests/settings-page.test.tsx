@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "./test-utils";
 import userEvent from "@testing-library/user-event";
 
 import { SettingsPage } from "../src/pages/tutor/settings";
@@ -10,7 +10,7 @@ vi.mock("../src/features/profile/profile-form", () => ({
 vi.mock("../src/components/common/change-password", () => ({
   ChangePassword: () => <div>Password form content</div>,
 }));
-vi.mock("../src/auth/auth-context", () => ({
+vi.mock("../src/auth/auth-context", async importOriginal => ({ ...await importOriginal<typeof import("../src/auth/auth-context")>(),
   useAuth: () => ({ profile: { role: "TUTOR" } }),
 }));
 

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "./test-utils";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { TextField } from "../src/components/ui/text-field";

@@ -1,32 +1,16 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { PageHeader } from "../components/common/page-header";
 import { Banner } from "../components/ui/banner";
 import { checkBackendHealth } from "../services/health-service";
 
-type ConnectionState = "loading" | "connected" | "error";
-
 export function StatusPage() {
-  const [connectionState, setConnectionState] =
-    useState<ConnectionState>("loading");
-
-  useEffect(() => {
-    async function verifyBackendHealth() {
-      try {
-        const health = await checkBackendHealth();
-
-        if (health.status !== "ok" || health.database !== "connected") {
-          throw new Error("Backend returned an unhealthy status.");
-        }
-
-        setConnectionState("connected");
-      } catch {
-        setConnectionState("error");
-      }
-    }
-
-    void verifyBackendHealth();
-  }, []);
+  const query = useQuery({ queryKey: ["health"], queryFn: async () => {
+    const health = await checkBackendHealth();
+    if (health.status !== "ok" || health.database !== "connected") throw new Error("Backend returned an unhealthy status.");
+    return health;
+  }, staleTime: 30_000, gcTime: 60_000 });
+  const connectionState = query.isPending ? "loading" : query.isError ? "error" : "connected";
 
   return (
     <>

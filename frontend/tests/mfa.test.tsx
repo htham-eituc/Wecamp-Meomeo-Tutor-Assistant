@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor } from './test-utils';
 import { MfaSecurity } from '../src/components/common/mfa-security';
 import { MfaGate } from '../src/auth/mfa-gate';
 import { SettingsPage } from '../src/pages/tutor/settings';
@@ -11,7 +11,7 @@ const mock = vi.hoisted(() => ({
   factors: [] as { id: string; status: string }[],
   enroll: vi.fn(), challenge: vi.fn(), verify: vi.fn(), unenroll: vi.fn(),
 }));
-vi.mock('../src/auth/auth-context', () => ({ useAuth: () => ({ session: { access_token: 'token' }, profile: { role: mock.role }, initialized: true, signOut: vi.fn() }) }));
+vi.mock('../src/auth/auth-context', async importOriginal => ({ ...await importOriginal<typeof import("../src/auth/auth-context")>(), useAuth: () => ({ session: { access_token: 'token' }, profile: { role: mock.role }, initialized: true, signOut: vi.fn() }) }));
 vi.mock('../src/components/common/change-password', () => ({ ChangePassword: () => <p>Password settings</p> }));
 vi.mock('../src/lib/supabase', () => ({ authClient: () => ({ auth: { mfa: {
   listFactors: async () => ({ data: { totp: mock.factors }, error: null }),

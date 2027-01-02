@@ -1,3 +1,5 @@
+import { useServerAction } from "../../hooks/use-server-query";
+import { useSaveClass } from "./class-list";
 import { expandSlots } from "../scheduling/schedule-model";
 import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { ClassScheduleFields, type ScheduleChange } from "./class-schedule-fields";
@@ -93,6 +95,9 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
   onClose: () => void;
   onSaved: (saved: ClassItem) => void;
 }) {
+  const mutate = useServerAction([["class-detail"], ["class-members"], ["enrollment-options"], ["calendar"], ["upcoming-lessons"], ["attendance"], ["billing", "options"], ["dashboard"], ["search"], ["chat", "conversations"]]);
+  const upload = useServerAction([]);
+  const saveClass = useSaveClass();
   const [form, setForm] = useState(() => editingClass ? formForClass(editingClass) : INITIAL_FORM);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -164,7 +169,7 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
       let saved: ClassItem;
       if (editingClass) {
         const isPrivateEdit = editingClass.classType === "FIXED_PRIVATE" || editingClass.classType === "FLEXIBLE_PRIVATE";
-        saved = await updateClass(editingClass.id, {
+        saved = await mutate(() => updateClass(editingClass!.id, {
           ...timing,
           name: form.name.trim(),
           subject: form.subject.trim() || null,
@@ -173,9 +178,9 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
           ...(priceChanged ? { tuitionAmount: amount, ...(pending ? { replacePendingPriceId: pending.id } : {}) } : {}),
           ...(isPrivateEdit ? {} : { capacity: form.capacity ? Number(form.capacity) : null }),
           selfEnrollmentEnabled: form.selfEnrollmentEnabled,
-        });
+        }));
       } else {
-        saved = await createClass({
+        saved = await mutate(() => createClass({
           ...timing,
           name: form.name.trim(),
           subject: form.subject.trim() || undefined,
@@ -187,8 +192,9 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
           capacity: form.capacity ? Number(form.capacity) : null,
           totalSessions: form.totalSessions ? Number(form.totalSessions) : null,
           selfEnrollmentEnabled: form.selfEnrollmentEnabled,
-        });
+        }));
       }
+      saveClass(saved);
       if (editingClass?.coverImagePath && editingClass.coverImagePath !== form.coverImagePath) {
         void deleteFile("class-covers", editingClass.coverImagePath).catch(() => {});
       }
@@ -224,7 +230,7 @@ export function ClassFormDialog({ editingClass, onClose, onSaved }: {
       return next;
     });
     try {
-      const { path, publicUrl } = await uploadFile("class-covers", file);
+      const { path, publicUrl } = await upload(() => uploadFile("class-covers", file));
       if (generation !== coverGeneration.current) {
         void deleteFile("class-covers", path).catch(() => {});
         return;
