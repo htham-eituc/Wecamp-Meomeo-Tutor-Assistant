@@ -19,6 +19,21 @@ vi.mock("../src/features/dashboard/dashboard-service", async (importOriginal) =>
   };
 });
 
+// The page reads the dashboard API. The fixtures stand in for it so the page can be tested without a backend.
+vi.mock("../src/services/authed", async () => {
+  const fixtures = await import("../src/features/dashboard/fixtures");
+  return {
+    authedRequest: vi.fn(async (path: string) => {
+      const now = new Date();
+      if (path === "/api/dashboard/stats") return fixtures.MOCK_STATS;
+      if (path === "/api/dashboard/lessons") return fixtures.mockLessons(now);
+      if (path === "/api/dashboard/unpaid-bills") return fixtures.mockUnpaidBills(now);
+      if (path === "/api/dashboard/trends") return fixtures.mockTrends(now);
+      throw new Error("Unexpected request " + path);
+    }),
+  };
+});
+
 const real = await vi.importActual<typeof import("../src/features/dashboard/dashboard-service")>("../src/features/dashboard/dashboard-service");
 
 beforeEach(() => {

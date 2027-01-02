@@ -8,6 +8,7 @@ import type { NavItem } from "./nav-items";
 
 type SidebarProps = {
   items: NavItem[];
+  onIntent?: (path: string) => void;
   brandTo?: string;
   isOpen: boolean;
   onClose: () => void;
@@ -18,6 +19,7 @@ type SidebarProps = {
 
 export function Sidebar({
   items,
+  onIntent,
   brandTo = "/tutor/dashboard",
   isOpen,
   onClose,
@@ -42,6 +44,8 @@ export function Sidebar({
               <li key={item.to}>
                 <NavLink
                   to={item.to}
+                  onPointerEnter={() => onIntent?.(item.to)}
+                  onFocus={() => onIntent?.(item.to)}
                   title={collapsed ? item.label : undefined}
                   aria-label={`${item.label}${hasUnreadMessages && item.to.endsWith('/messages') ? ', unread messages' : ''}`}
                   className={({ isActive }) =>

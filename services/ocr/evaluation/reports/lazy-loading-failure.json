@@ -1,0 +1,9 @@
+{
+  "python": "3.12.3",
+  "machine": "x86_64",
+  "model_executed": false,
+  "error_type": "RuntimeError",
+  "error": "(PreconditionNotMet) Tensor's dimension is out of bound.Tensor's dimension must be equal or less than the size of its memory.But received Tensor's dimension is 10485760, memory's size is 0.\n  [Hint: Expected numel() * SizeOf(dtype()) <= memory_size(), but received numel() * SizeOf(dtype()):10485760 > memory_size():0.] (at /paddle/paddle/phi/core/dense_tensor_impl.cc:48)\n",
+  "elapsed_ms": 40846.355528,
+  "peak_rss_bytes": 775921664
+}

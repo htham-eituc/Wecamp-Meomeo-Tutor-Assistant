@@ -4,6 +4,9 @@ import { prisma } from '../config/prisma.js';
 import { createChatService } from './chat-service.js';
 import { ServiceError } from './service-error.js';
 import { configuredReplyProvider, type EducationalContext, type ReplyProvider } from './ai-reply-provider.js';
+import { createOcrService, type OcrService, type OcrOutcome } from './ocr-service.js';
+
+export type ProcessingEvent = { event: 'ai_reply_processing'; mode: 'text_only' | 'multimodal_only' | 'ocr_enhanced' | 'multimodal_fallback'; ocrDurationMs: number; cacheHits: number; fallbacks: number };
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
 export function validateReplyOptions(input: unknown): ReplyOptions {
@@ -63,10 +66,11 @@ export function replyTimeoutMs(value = process.env.AI_REPLY_TIMEOUT_MS): number 
 }
 
 export function createAiReplyService({ db = prisma, member = createChatService(db).member, provider = configuredReplyProvider,
-  download, limit = createReplyLimiter(), timeoutMs }: {
+  download, limit = createReplyLimiter(), timeoutMs, ocr = createOcrService(), log = (event: ProcessingEvent) => console.info(JSON.stringify(event)) }: {
   db?: typeof prisma; member?: (user: string, conversation: string) => Promise<unknown>;
   provider?: () => ReplyProvider; download: (path: string, signal: AbortSignal) => Promise<Uint8Array>;
   limit?: (user: string) => () => void; timeoutMs?: number;
+  ocr?: OcrService; log?: (event: ProcessingEvent) => void;
 }) {
   return async (userId: string, input: unknown, externalSignal?: AbortSignal) => {
     const options = validateReplyOptions(input);
@@ -89,6 +93,9 @@ export function createAiReplyService({ db = prisma, member = createChatService(d
       const history = await withinSignal(db.message.findMany({ where: { conversationId: options.conversationId, OR: [{ sentAt: { lt: selected.sentAt } }, { sentAt: selected.sentAt, id: { lt: selected.id } }] }, orderBy: [{ sentAt: 'desc' }, { id: 'desc' }], take: 10, include }), signal);
       const context: EducationalContext = { selectedMessageId: selected.id, messages: [] };
       let remaining = 24000, images = 0, imageBytes = 0;
+      // Text-only selected questions never call OCR, even if history contains images.
+      const useOcr = ocr.enabled && selected.attachments.length > 0;
+      let ocrRemaining = 12000, enriched = 0, ocrDurationMs = 0, cacheHits = 0, fallbacks = 0;
       // Start with selected content so it can never be dropped by the history budget.
       for (const message of [selected, ...history]) {
         const text = contextText(message.body ?? '');
@@ -102,7 +109,23 @@ export function createAiReplyService({ db = prisma, member = createChatService(d
           signal.throwIfAborted();
           const bytes = await withinSignal(download(attachment.storagePath, signal), signal);
           if (bytes.length !== Number(attachment.sizeBytes) || imageMime(bytes) !== attachment.contentType) throw new ServiceError(400, 'AI_ATTACHMENT', 'A question image is invalid or unavailable.');
-          item.images.push({ mimeType: attachment.contentType, data: Buffer.from(bytes).toString('base64'), source: 'original' });
+          const image: EducationalContext['messages'][number]['images'][number] = { mimeType: attachment.contentType, data: Buffer.from(bytes).toString('base64'), source: 'original' };
+          if (useOcr) {
+            let extraction: OcrOutcome;
+            const ocrStarted = Date.now();
+            try { extraction = await withinSignal(ocr.extract(bytes, attachment.contentType, `${userId}:${options.conversationId}:${attachment.id}`, signal), signal); }
+            catch { extraction = { cacheHit: false, durationMs: Date.now() - ocrStarted, fallbackReason: 'unexpected_failure' }; }
+            signal.throwIfAborted();
+            ocrDurationMs += extraction.durationMs;
+            if (extraction.cacheHit) cacheHits++;
+            if (extraction.result) {
+              const data = { source: 'paddleocr-vl' as const, model: extraction.result.model, blocks: extraction.result.blocks, markdown: extraction.result.markdown, latex: extraction.result.latex };
+              const length = JSON.stringify(data).length;
+              if (length <= ocrRemaining) { image.ocr = data; ocrRemaining -= length; enriched++; }
+              else fallbacks++;
+            } else fallbacks++;
+          }
+          item.images.push(image);
           images++;
           imageBytes += bytes.length;
         }
@@ -110,6 +133,7 @@ export function createAiReplyService({ db = prisma, member = createChatService(d
       }
       context.messages = [...context.messages.slice(1).reverse(), context.messages[0]];
       signal.throwIfAborted();
+      log({ event: 'ai_reply_processing', mode: enriched ? 'ocr_enhanced' : fallbacks ? 'multimodal_fallback' : images ? 'multimodal_only' : 'text_only', ocrDurationMs, cacheHits, fallbacks });
       const reply = validateReply(await withinSignal(model.generate(context, options, signal), signal));
       signal.throwIfAborted();
       // Do not return student context or generated content after access has been revoked.

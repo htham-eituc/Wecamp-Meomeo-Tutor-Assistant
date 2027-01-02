@@ -1,0 +1,7 @@
+services:
+  ocr:
+    build:
+      dockerfile: Dockerfile.gpu
+    environment:
+      OCR_DEVICE: gpu:0
+    gpus: all

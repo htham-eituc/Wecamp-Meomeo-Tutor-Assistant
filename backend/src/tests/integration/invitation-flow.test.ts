@@ -16,6 +16,7 @@ process.env.CLIENT_ORIGIN = "http://localhost:5173";
 const TUTOR_ID = "11111111-1111-4111-8111-111111111111";
 const STUDENT_USER_ID = "22222222-2222-4222-8222-222222222222";
 const OTHER_USER_ID = "33333333-3333-4333-8333-333333333333";
+const OTHER_TUTOR_ID = "55555555-5555-4555-8555-555555555555";
 
 function user(id: string, email: string, fullName: string, role: "TUTOR" | "STUDENT"): User {
   return {
@@ -29,6 +30,7 @@ const USERS: Record<string, User> = {
   tutor: user(TUTOR_ID, "tutor@example.com", "Cô Lan", "TUTOR"),
   student: user(STUDENT_USER_ID, "minhanh@example.com", "Minh Anh", "STUDENT"),
   stranger: user(OTHER_USER_ID, "someone-else@example.com", "Người Lạ", "STUDENT"),
+  otherTutor: user(OTHER_TUTOR_ID, "other-tutor@example.com", "Other Tutor", "TUTOR"),
 };
 
 const isoDay = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
@@ -112,9 +114,59 @@ async function call(as: keyof typeof USERS, method: string, path: string, body?:
   return { status: response.status, body: text ? JSON.parse(text) : null };
 }
 
+test("class members shows enrollment history only to the owning tutor", async () => {
+  const originalStudents = tables.student;
+  const originalEnrollments = tables.enrollment;
+  const originalLessons = tables.lessonSession;
+  const { pricingDay } = await import("../../services/pricing-service.js");
+  const today = pricingDay();
+  const next = new Date(+today + 86_400_000);
+  const previous = new Date(+today - 86_400_000);
+  tables.student = [
+    { id: "an", tutorId: TUTOR_ID, fullName: "An", status: "ACTIVE", phone: "0901234567", email: "private@example.com" },
+    { id: "binh", tutorId: TUTOR_ID, fullName: "Binh", status: "ACTIVE" },
+  ];
+  tables.enrollment = [
+    { id: "old", classId: MATH, studentId: "an", startsOn: previous, endsOn: previous },
+    { id: "current", classId: MATH, studentId: "an", startsOn: today, endsOn: today },
+    { id: "future", classId: MATH, studentId: "binh", startsOn: next, endsOn: null },
+    { id: "cancelled", classId: MATH, studentId: "binh", startsOn: next, endsOn: null, cancelledAt: today },
+    { id: "cutoff", classId: MATH, studentId: "binh", startsOn: previous, endsOn: today, participationEndsAt: previous },
+    { id: "elsewhere", classId: ENGLISH, studentId: "binh", startsOn: today, endsOn: null },
+  ];
+  tables.lessonSession = [
+    { classId: MATH, status: "SCHEDULED", endsAt: new Date(Date.now() + 86_400_000), recurringScheduleId: null },
+    { classId: MATH, status: "SCHEDULED", endsAt: previous },
+    { classId: MATH, status: "CANCELLED", endsAt: new Date(Date.now() + 86_400_000) },
+    { classId: ENGLISH, status: "SCHEDULED", endsAt: new Date(Date.now() + 86_400_000) },
+  ];
+  try {
+    const path = `/api/classes/${MATH}/enrollments`;
+    const result = await call("tutor", "GET", path);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.class.activeStudentCount, 1);
+    assert.equal(result.body.class.scheduledLessonCount, 1);
+    assert.deepEqual(Object.fromEntries(result.body.items.map((row: { id: string; status: string }) => [row.id, row.status])),
+      { old: "ended", current: "active", future: "upcoming", cancelled: "cancelled", cutoff: "ended" });
+    assert.deepEqual(result.body.items.find((row: { id: string }) => row.id === "current").student,
+      { id: "an", fullName: "An", phone: "0901234567", avatarPath: null, linked: false, inviteState: "none", canInvite: true });
+    assert.equal(result.body.items.find((row: { id: string }) => row.id === "cancelled").canEdit, false);
+    const classes = await call("tutor", "GET", "/api/classes");
+    assert.equal(classes.status, 200);
+    assert.equal(classes.body.items.find((row: { id: string }) => row.id === MATH).enrollmentCount, 2);
+    assert.equal((await call("otherTutor", "GET", path)).status, 404);
+    assert.equal((await call("student", "GET", path)).status, 403);
+  } finally {
+    tables.student = originalStudents ?? [];
+    tables.enrollment = originalEnrollments ?? [];
+    tables.lessonSession = originalLessons ?? [];
+  }
+});
+
 async function newEnrolledStudent(fullName: string, email: string) {
   const created = await call("tutor", "POST", "/api/students", { fullName, phone: "0901 234 567", email });
   assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.canInvite, false);
   for (const classId of [MATH, ENGLISH]) {
     const enrolled = await call("tutor", "POST", `/api/students/${created.body.id}/enrollments`, {
       classId, startsOn: isoDay(-10), endsOn: null,
@@ -153,6 +205,15 @@ describe("tutor invites an enrolled student, who accepts", () => {
     assert.equal(overlap.body.error.code, "ENROLLMENT_OVERLAP");
     assert.ok(overlap.body.error.fields.classId, "the dialog can show the overlap under the class field");
 
+    (tables.invitation ??= []).push({
+      id: "old-expired-invite", studentId: student.id, status: "EXPIRED",
+      createdAt: new Date("2000-01-01"), expiresAt: new Date("2000-01-08"),
+    });
+    const expired = (await call("tutor", "GET", "/api/students")).body.items
+      .find((s: { id: string }) => s.id === student.id);
+    assert.equal(expired.inviteState, "expired");
+    assert.equal(expired.canInvite, true);
+
     const invite = await call("tutor", "POST", `/api/students/${student.id}/invitations`, {
       recipientEmail: "minhanh@example.com",
     });
@@ -161,6 +222,11 @@ describe("tutor invites an enrolled student, who accepts", () => {
     const token = invite.body.token as string;
 
     assert.equal((await call("tutor", "GET", `/api/students/${student.id}/invitation`)).body.state, "pending");
+    const pending = (await call("tutor", "GET", "/api/students")).body.items
+      .find((s: { id: string }) => s.id === student.id);
+    assert.equal(pending.inviteState, "pending");
+    assert.equal(pending.canInvite, true);
+    assert.equal("invitations" in pending, false);
 
     // The wrong account sees that the link is not for them, and cannot take it.
     assert.equal((await call("stranger", "GET", `/api/invitations/${token}`)).body.state, "email-mismatch");
@@ -180,7 +246,10 @@ describe("tutor invites an enrolled student, who accepts", () => {
     // Single use, and the tutor now sees the profile as linked.
     assert.equal((await call("student", "POST", `/api/invitations/${token}/accept`)).status, 409);
     const list = await call("tutor", "GET", "/api/students");
-    assert.equal(list.body.items.find((s: { id: string }) => s.id === student.id).linked, true);
+    const linked = list.body.items.find((s: { id: string }) => s.id === student.id);
+    assert.equal(linked.linked, true);
+    assert.equal(linked.canInvite, false);
+    assert.equal(linked.inviteState, "none");
     const again = await call("tutor", "POST", `/api/students/${student.id}/invitations`, { recipientEmail: "minhanh@example.com" });
     assert.equal(again.status, 409);
     assert.equal(again.body.error.code, "ALREADY_LINKED");

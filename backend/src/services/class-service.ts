@@ -5,12 +5,28 @@ import { ALLOWED_POLICIES } from "../constants/class-rules.js";
 import { createPublicCode } from "./public-code.js";
 import { nextPriceDay, pricingDay, resolvePrice } from "./pricing-service.js";
 import { fromDbDate } from "./enrollment-rules.js";
+import { tutorInviteState } from "./invitation-rules.js";
 
 const defaultPriceTerms = (day: Date) => ({
   where: { enrollmentId: null, OR: [{ effectiveTo: null }, { effectiveTo: { gte: day } }] },
   orderBy: { effectiveFrom: "asc" as const },
   select: { id: true, enrollmentId: true, amount: true, effectiveFrom: true, effectiveTo: true },
 });
+
+const classPriceInfo = (day: Date) => ({
+  pricingTerms: defaultPriceTerms(day),
+  enrollments: { where: openMemberships(day), select: { id: true } },
+  _count: { select: { enrollments: true, lessonSessions: true } },
+});
+
+function priceChangeDay(cls: {
+  status: ClassStatus;
+  tuitionPolicy: TuitionPolicy;
+  _count?: { enrollments: number; lessonSessions?: number };
+}, day: Date, pendingDay?: Date): Date {
+  if (cls.status === ClassStatus.DRAFT && cls._count?.enrollments === 0 && cls._count.lessonSessions === 0) return day;
+  return pendingDay ?? nextPriceDay(cls.tuitionPolicy, day);
+}
 
 export class ClassError extends Error {
   constructor(public status: number, public code: string, message: string, public fields?: Record<string, string>) {
@@ -97,7 +113,8 @@ function validateCreateInput(input: CreateClassInput): void {
 }
 
 export function resolveCapacity(classType: ClassType, capacity: number | null | undefined): number | null {
-  if (classType === ClassType.FIXED_PRIVATE || classType === ClassType.FLEXIBLE_PRIVATE) return 1;
+  if (classType === ClassType.FIXED_PRIVATE) return 1;
+  if (classType === ClassType.FLEXIBLE_PRIVATE) return null;
   return capacity ?? null;
 }
 
@@ -107,7 +124,7 @@ export async function createClass(tutorId: string, input: CreateClassInput, db: 
 
   const day = pricingDay();
   return db.class.create({
-    include: { pricingTerms: defaultPriceTerms(day) },
+    include: classPriceInfo(day),
     data: {
       tutorId,
       name: input.name.trim(),
@@ -135,14 +152,18 @@ async function hasHistory(classId: string): Promise<boolean> {
 
 export async function updateClass(tutorId: string, classId: string, input: UpdateClassInput, db: Pick<typeof prisma, "$transaction"> = prisma) {
   return db.$transaction(async tx => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${classId}, 1))`;
     return updateOwnedClass(tx, tutorId, classId, input);
   });
 }
 
-async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, classId: string, input: UpdateClassInput) {
+export async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, classId: string, input: UpdateClassInput) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${classId}, 1))`;
+  if (input.tuitionAmount !== undefined) {
+    // Serialize price changes with lesson writes after taking the shared class advisory lock.
+    await tx.$executeRaw`SELECT id FROM public.classes WHERE id = ${classId}::uuid AND tutor_id = ${tutorId}::uuid FOR UPDATE`;
+  }
   const day = pricingDay();
-  const include = { pricingTerms: defaultPriceTerms(day) };
+  const include = classPriceInfo(day);
   const existing = await tx.class.findFirst({ where: { id: classId, tutorId }, include });
   if (!existing) throw new ClassError(404, "NOT_FOUND", "Class not found.");
   // An archived class accepts one change only: being restored. Everything else
@@ -183,7 +204,11 @@ async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, c
   }
 
   if (input.capacity !== undefined) {
-    if (existing.classType === ClassType.FIXED_PRIVATE || existing.classType === ClassType.FLEXIBLE_PRIVATE) {
+    if (existing.classType === ClassType.FLEXIBLE_PRIVATE) {
+      if (input.capacity !== null && input.capacity !== 1) {
+        fields.capacity = "Flexible Private has no class-wide capacity.";
+      }
+    } else if (existing.classType === ClassType.FIXED_PRIVATE) {
       if (input.capacity !== 1) {
         fields.capacity = "Private class capacity is always 1.";
       } else if (existing.capacity !== 1) {
@@ -222,12 +247,16 @@ async function updateOwnedClass(tx: Prisma.TransactionClient, tutorId: string, c
       if (pending && pending.id !== input.replacePendingPriceId) {
         throw new ClassError(409, "PRICE_ALREADY_SCHEDULED", "Confirm replacement of the scheduled price.");
       }
-      const effectiveFrom = pending?.effectiveFrom ?? nextPriceDay(existing.tuitionPolicy, day);
+      const effectiveFrom = priceChangeDay(existing, day, pending?.effectiveFrom);
       if (pending) {
         await tx.pricingTerm.delete({ where: { id: pending.id } });
-      } else {
+      }
+      if (!pending || effectiveFrom < pending.effectiveFrom) {
         const previous = existing.pricingTerms.find(term => term.effectiveFrom <= day && (!term.effectiveTo || term.effectiveTo >= effectiveFrom));
-        if (previous) {
+        if (previous?.effectiveFrom.getTime() === effectiveFrom.getTime()) {
+          // The amount is immutable. An unused draft can replace its same-day term.
+          await tx.pricingTerm.delete({ where: { id: previous.id } });
+        } else if (previous) {
           const effectiveTo = new Date(effectiveFrom);
           effectiveTo.setUTCDate(effectiveTo.getUTCDate() - 1);
           await tx.pricingTerm.update({ where: { id: previous.id }, data: { effectiveTo } });
@@ -269,7 +298,7 @@ function validateStatusTransition(current: ClassStatus, target: ClassStatus, dat
 }
 
 export async function archiveClass(tutorId: string, classId: string) {
-  const include = { pricingTerms: defaultPriceTerms(pricingDay()) };
+  const include = classPriceInfo(pricingDay());
   const existing = await prisma.class.findFirst({ where: { id: classId, tutorId }, include });
   if (!existing) throw new ClassError(404, "NOT_FOUND", "Class not found.");
   if (existing.status === ClassStatus.ARCHIVED) return existing;
@@ -299,7 +328,7 @@ export async function generatePublicCode(tutorId: string, classId: string) {
       return await prisma.class.update({
         where: { id: classId },
         data: { publicCode: createPublicCode() },
-        include: { pricingTerms: defaultPriceTerms(pricingDay()) },
+        include: classPriceInfo(pricingDay()),
       });
     } catch (error) {
       if ((error as { code?: string }).code !== "P2002" || attempt >= 3) throw error;
@@ -308,17 +337,81 @@ export async function generatePublicCode(tutorId: string, classId: string) {
 }
 
 export async function getClass(tutorId: string, classId: string) {
-  const cls = await prisma.class.findFirst({ where: { id: classId, tutorId }, include: { pricingTerms: defaultPriceTerms(pricingDay()) } });
+  const cls = await prisma.class.findFirst({ where: { id: classId, tutorId }, include: classPriceInfo(pricingDay()) });
   if (!cls) throw new ClassError(404, "NOT_FOUND", "Class not found.");
   return cls;
 }
 
 export async function listClasses(tutorId: string, status?: ClassStatus) {
+  const day = pricingDay();
   return prisma.class.findMany({
     where: { tutorId, ...(status ? { status } : {}) },
     orderBy: [{ updatedAt: "desc" }],
-    include: { _count: { select: { enrollments: { where: openMemberships(pricingDay()) } } }, pricingTerms: defaultPriceTerms(pricingDay()) },
+    include: classPriceInfo(day),
   });
+}
+
+export async function listClassEnrollments(tutorId: string, classId: string) {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(classId)) {
+    throw new ClassError(400, "VALIDATION_ERROR", "Invalid class ID.");
+  }
+  const now = new Date();
+  const day = pricingDay(now);
+  const cls = await prisma.class.findFirst({
+    where: { id: classId, tutorId },
+    select: {
+      id: true, name: true, classType: true, status: true, capacity: true,
+      _count: { select: { lessonSessions: { where: { status: "SCHEDULED", endsAt: { gt: now } } } } },
+      recurringSchedules: {
+        where: { isActive: true }, orderBy: [{ weekday: "asc" }, { startTime: "asc" }],
+        select: { weekday: true, startTime: true, endTime: true },
+      },
+      enrollments: {
+        where: { student: { tutorId } },
+        orderBy: [{ student: { fullName: "asc" } }, { startsOn: "desc" }, { id: "asc" }],
+        select: { id: true, startsOn: true, endsOn: true, cancelledAt: true, participationEndsAt: true,
+          student: { select: {
+            id: true, fullName: true, phone: true, status: true,
+            access: { where: { accessType: "SELF" }, take: 1, select: { user: { select: { avatarPath: true } } } },
+            _count: { select: { access: true, enrollments: { where: { ...openMemberships(day), class: { tutorId } } } } },
+            invitations: {
+              where: { status: { notIn: ["REVOKED", "ACCEPTED"] } },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1,
+              select: { status: true, expiresAt: true },
+            },
+          } } },
+      },
+    },
+  });
+  if (!cls) throw new ClassError(404, "NOT_FOUND", "Class not found.");
+
+  const { enrollments, recurringSchedules, _count, ...classInfo } = cls;
+  const items = enrollments.map(({ startsOn, endsOn, cancelledAt, participationEndsAt, student, id }) => {
+    let status = "active";
+    if (cancelledAt) status = "cancelled";
+    else if ((participationEndsAt && participationEndsAt <= now) || (endsOn && endsOn < day)) status = "ended";
+    else if (startsOn > day) status = "upcoming";
+    const linked = student._count.access > 0;
+    return {
+      id, startsOn: fromDbDate(startsOn), endsOn: endsOn ? fromDbDate(endsOn) : null,
+      status, canEdit: student.status === "ACTIVE" && !cancelledAt && !participationEndsAt,
+      student: {
+        id: student.id, fullName: student.fullName, phone: student.phone, linked,
+        avatarPath: student.access[0]?.user.avatarPath ?? null,
+        inviteState: tutorInviteState(student.invitations, now),
+        canInvite: student.status === "ACTIVE" && !linked && student._count.enrollments > 0,
+      },
+    };
+  });
+  const count = new Set(items.filter(row => row.status === "active").map(row => row.student.id)).size;
+  return {
+    class: { ...classInfo, capacity: resolveCapacity(cls.classType, cls.capacity), activeStudentCount: count,
+      scheduledLessonCount: _count.lessonSessions },
+    items,
+    recurringSchedules: recurringSchedules.map(s => ({
+      weekday: s.weekday, startTime: s.startTime.toISOString().slice(11, 16), endTime: s.endTime.toISOString().slice(11, 16),
+    })),
+  };
 }
 
 export async function canEditField(tutorId: string, classId: string, field: string): Promise<boolean> {
@@ -341,7 +434,8 @@ export function serializeClass(cls: {
   coverImagePath: string | null;
   status: ClassStatus; publishedAt: Date | null; archivedAt: Date | null;
   createdAt: Date; updatedAt: Date;
-  _count?: { enrollments: number };
+  enrollments?: { id: string }[];
+  _count?: { enrollments: number; lessonSessions?: number };
 }) {
   const day = pricingDay();
   const amount = resolvePrice(cls.pricingTerms, day);
@@ -357,11 +451,12 @@ export function serializeClass(cls: {
     tuitionPolicy: cls.tuitionPolicy,
     tuitionAmount: amount === null ? null : Number(amount),
     pendingPrice: pending ? { id: pending.id, amount: Number(pending.amount), effectiveFrom: fromDbDate(pending.effectiveFrom) } : null,
+    nextPriceEffectiveFrom: fromDbDate(priceChangeDay(cls, day, pending?.effectiveFrom)),
     capacity: cls.capacity,
     totalSessions: cls.plannedSessionCount,
     selfEnrollmentEnabled: cls.selfEnrollmentEnabled,
     publicCode: cls.publicCode,
-    enrollmentCount: cls._count?.enrollments ?? 0,
+    enrollmentCount: cls.enrollments?.length ?? cls._count?.enrollments ?? 0,
     status: cls.status,
     publishedAt: cls.publishedAt,
     archivedAt: cls.archivedAt,

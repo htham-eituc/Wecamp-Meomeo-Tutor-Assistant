@@ -206,6 +206,22 @@ for (const correction of ["ABSENT", "NO_SHOW", "PENDING"] as const) {
   });
 }
 
+test("private package attendance consumes available credit without creating a session charge", async () => {
+  for (const startingBalance of [0, 1]) {
+    const { lesson, p, save, entries, state } = fixture();
+    lesson.class.tuitionPolicy = "PREPAID_PACKAGE";
+    lesson.class.pricingTerms = [];
+    p.unitRateSnapshot = null;
+    state.balance = startingBalance;
+
+    const [saved] = (await save("PRESENT")).participants;
+    assert.equal(entries.length, startingBalance);
+    assert.equal(saved.attendanceStatus, "PRESENT");
+    assert.equal(saved.prepaidCovered, startingBalance > 0);
+    assert.equal(saved.billable, false);
+  }
+});
+
 test("unpaid history remains unpaid after later credit, note edit and repeated save", async () => {
   const { state, save, entries } = fixture();
   state.balance = 0;

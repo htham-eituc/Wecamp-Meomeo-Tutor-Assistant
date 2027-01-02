@@ -393,3 +393,113 @@ for (const policy of ['FIXED_MONTHLY', 'PER_SESSION']) test(`UC08 ${policy} incl
   assert.deepEqual(f.writes.map(write => write.kind), ['create', 'notification']);
   assert.equal(f.batches.length, 0);
 });
+
+test('class and weekly lessons share one transaction and retries do not duplicate them', async () => {
+  const f = fixture();
+  const schedule = { date: '2090-01-04', start: '09:00', end: '10:00', weekdays: [1, 3], count: 4, requestId };
+  let saves = 0;
+  const submit = () => f.service.saveClassSchedule(tutor, schedule, { name: 'Math' }, async tx => {
+    assert.equal(tx, f.tx);
+    saves++;
+    return { id: classId };
+  });
+  assert.equal(await submit(), classId);
+  assert.equal(await submit(), classId);
+  assert.equal(saves, 1);
+  assert.equal(f.writes.filter(w => w.kind === 'create').length, 4);
+});
+
+test('editing the class moves the original lesson and rejects stale times', async () => {
+  const f = fixture();
+  const change = { date: '2090-01-04', start: '09:00', end: '10:00', requestId, lessonId,
+    originalStart: f.original.startsAt.toISOString(), originalEnd: f.original.endsAt.toISOString() };
+  const save = async () => ({ id: classId });
+  await assert.rejects(f.service.saveClassSchedule(tutor, { ...change, originalStart: interval.startsAt }, {}, save), /Lesson changed/);
+  assert.equal(f.writes.length, 0);
+  assert.equal(await f.service.saveClassSchedule(tutor, change, {}, save), classId);
+  assert.equal(f.writes.filter(w => w.kind === 'update').length, 1);
+  assert.equal(f.writes.filter(w => w.kind === 'create').length, 0);
+});
+
+test('a conflicting class schedule cannot create lessons or send notifications', async () => {
+  const f = fixture();
+  f.tx.lessonSession.findMany = async () => [{ id: 'busy' }];
+  await assert.rejects(f.service.saveClassSchedule(tutor, {
+    date: '2090-01-04', start: '09:00', end: '10:00', requestId,
+  }, {}, async () => ({ id: classId })), /already has a lesson/);
+  assert.equal(f.writes.length, 0);
+});
+
+test('editing an open class slot moves it in place without adding lessons', async () => {
+  const f = fixture();
+  const slot = { id: lessonId, startsAt: f.original.startsAt, endsAt: f.original.endsAt };
+  let moved: { startsAt: Date } | undefined;
+  Object.assign(f.tx.tutorAvailabilitySlot, {
+    findFirst: async () => slot,
+    update: async ({ data }: { data: { startsAt: Date } }) => { moved = data; return { ...slot, ...data }; },
+  });
+  Object.assign(f.tx.notificationOutbox, {
+    findMany: async () => [{ payload: { classId, result: { kind: 'availability', items: [slot] } } }],
+  });
+  await f.service.saveClassSchedule(tutor, {
+    date: '2090-01-04', start: '09:00', end: '10:00', requestId, availability: true,
+    lessonId, originalStart: slot.startsAt.toISOString(), originalEnd: slot.endsAt.toISOString(),
+  }, {}, async () => ({ id: classId }));
+  assert.equal(moved?.startsAt.toISOString(), '2090-01-04T02:00:00.000Z');
+  assert.equal(f.writes.filter(w => w.kind === 'create').length, 0);
+});
+
+test('empty calendar weeks do not read scheduling history', async () => {
+  const f = fixture();
+  const result = await f.service.list(tutor, '2090-01-01', '2090-01-08');
+  assert.deepEqual(result, { items: [], availability: [] });
+});
+
+test("Flexible Private previews and saves individual slots in time order with a single write", async () => {
+  const f = fixture();
+  f.tx.class.findFirst = async () => ({ id: classId, classType: "FLEXIBLE_PRIVATE", status: "PUBLISHED",
+    tuitionPolicy: "HOURLY", tuitionAmount: 100000n, plannedSessionCount: 12 });
+  const input = { date: "2090-01-09", start: "08:00", end: "10:00", requestId, additionalSlots: [
+    { date: "2090-01-04", start: "19:00", end: "19:45" },
+    { date: "2090-01-09", start: "10:00", end: "11:30" },
+  ] };
+  const preview = await f.service.preview(tutor, classId, input);
+  assert.deepEqual(preview.items.map(i => (+i.endsAt - +i.startsAt) / 60000), [45, 120, 90]);
+  await f.service.create(tutor, classId, input);
+  assert.equal(f.batches.length, 1);
+  assert.equal(f.batches[0].kind, "slots");
+  assert.equal(f.batches[0].data.length, 3);
+});
+
+test("rejects overlapping, malformed or excessive slots before writing any availability", async () => {
+  const f = fixture();
+  const input = { date: "2090-01-04", start: "09:00", end: "10:00", requestId,
+    additionalSlots: [{ date: "2090-01-04", start: "09:30", end: "11:00" }] };
+  await assert.rejects(f.service.create(tutor, classId, input), { status: 400 });
+  f.tx.class.findFirst = async () => ({ id: classId, classType: "FLEXIBLE_PRIVATE", status: "PUBLISHED",
+    tuitionPolicy: "HOURLY", tuitionAmount: 100000n, plannedSessionCount: 12 });
+  await assert.rejects(f.service.create(tutor, classId, input), { status: 409 });
+  await assert.rejects(f.service.create(tutor, classId, { ...input, weekdays: [1], count: 104 }), { status: 400 });
+  await assert.rejects(f.service.create(tutor, classId, { ...input, additionalSlots: [
+    { date: "2090-01-05", start: "12:00", end: "11:00" },
+  ] }), { status: 400 });
+  assert.equal(f.batches.length, 0);
+});
+
+test("weekly and one-time slots share one batch and reject later conflicts", async () => {
+  const f = fixture();
+  f.tx.class.findFirst = async () => ({ id: classId, classType: "FLEXIBLE_PRIVATE", status: "PUBLISHED",
+    tuitionPolicy: "HOURLY", tuitionAmount: 100000n, plannedSessionCount: 12 });
+  const input = { date: "2090-01-01", start: "08:00", end: "09:00", weekdays: [1], count: 3, requestId,
+    additionalSlots: [
+      { date: "2090-01-01", start: "14:00", end: "15:30", weekdays: [2], until: "2090-01-14" },
+      { date: "2090-01-18", start: "08:00", end: "09:00" },
+    ] };
+  const weekly = await f.service.preview(tutor, classId, { ...input, additionalSlots: [] });
+  input.additionalSlots[1].date = weekly.items[1].startsAt.toISOString().slice(0, 10);
+  await assert.rejects(f.service.create(tutor, classId, input), { status: 409 });
+  assert.equal(f.batches.length, 0);
+  input.additionalSlots[1].date = "2090-02-01";
+  await f.service.create(tutor, classId, input);
+  assert.equal(f.batches[0].data.length, 6);
+});

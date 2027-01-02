@@ -151,16 +151,7 @@ The class page loads the student's classes first, then the lessons and bills of 
 
 ## Student private-slot booking
 
-Not implemented yet. The booking button stays hidden while `BOOKING_AVAILABLE` is `false` in [student-portal-service.ts](../frontend/src/features/student-portal/student-portal-service.ts); the functions below still use mock data.
-
-| Service function | Endpoint | Request / response |
-| --- | --- | --- |
-| `listBookableSlots` | `GET /api/student/availability?from=...&to=...` | Date range; returns slot days with available time ranges and class context |
-| `bookPrivateSlot` | `POST /api/student/bookings` | `{ slotId, classId, requestId }`; returns the saved booking/session state |
-
-Access: `STUDENT`. The backend must validate enrollment, class type, slot availability, and tutor conflicts. Booking must reserve the slot and create the corresponding persisted record atomically.
-
-Load available slots for the visible date range. Submit the selected slot with its class and request ID. After a successful response, reload sessions and slots, navigate to the booked date, and display the status returned by the server. Preserve the selection and display the error if booking fails.
+[Schedule](../frontend/src/pages/student/schedule.tsx) uses [the student portal API](../frontend/src/features/student-portal/student-portal-api.ts) for [UC18](api-contract.md#5-student-private-booking-uc18). Fetch availability independently of lessons. Show Book slot for eligible classes, review the selected time and tuition, then confirm directly. Reload both lists after confirmation or cancellation. After a conflict, refresh the choices and require a new selection.
 
 ## Tutor attendance and feedback
 

@@ -26,7 +26,10 @@ test("class edits preserve the current price and require confirmation to replace
   const effectiveFrom = nextPriceDay(TuitionPolicy.FIXED_MONTHLY, day);
   const current = { id: "current", enrollmentId: null, amount: 200000n, effectiveFrom: day, effectiveTo: null };
   const pending = { id: "pending", enrollmentId: null, amount: 250000n, effectiveFrom, effectiveTo: null };
-  const saved = { status: ClassStatus.DRAFT, tuitionPolicy: TuitionPolicy.FIXED_MONTHLY, pricingTerms: [current] };
+  const saved = {
+    status: ClassStatus.DRAFT, tuitionPolicy: TuitionPolicy.FIXED_MONTHLY, pricingTerms: [current],
+    _count: { enrollments: 0, lessonSessions: 1 },
+  };
   const writes: unknown[] = [];
   const tx = {
     $executeRaw: async () => {},
@@ -58,6 +61,15 @@ test("class edits preserve the current price and require confirmation to replace
     { where: { id: "pending" } },
     { data: { classId: "class", amount: 230000n, effectiveFrom, effectiveTo: null, createdByUserId: "tutor" } },
   ]);
+
+  writes.length = 0;
+  saved._count.lessonSessions = 0;
+  await updateClass("tutor", "class", { tuitionAmount: 240000, replacePendingPriceId: "pending" }, db);
+  assert.deepEqual(writes, [
+    { where: { id: "pending" } },
+    { where: { id: "current" } },
+    { data: { classId: "class", amount: 240000n, effectiveFrom: day, effectiveTo: null, createdByUserId: "tutor" } },
+  ]);
 });
 
 test("price selection uses Vietnam dates, inclusive boundaries and only the matching enrollment override", () => {
@@ -88,6 +100,25 @@ test("every policy in ALLOWED_POLICIES is a valid TuitionPolicy enum value", () 
       assert.ok(TUITION_POLICIES.includes(p), `Invalid policy ${p} in ${ct}`);
     }
   }
+});
+
+test("fixed group has the three tuition policies defined in the use case", () => {
+  assert.deepEqual(ALLOWED_POLICIES[ClassType.FIXED_GROUP], [
+    TuitionPolicy.FIXED_MONTHLY,
+    TuitionPolicy.PER_SCHEDULED_SESSION,
+    TuitionPolicy.PER_ATTENDED_SESSION,
+  ]);
+});
+
+test("prepaid package is available only for private class types", () => {
+  assert.deepEqual(CLASS_TYPES.filter(type => ALLOWED_POLICIES[type].includes(TuitionPolicy.PREPAID_PACKAGE)), [
+    ClassType.FIXED_PRIVATE,
+    ClassType.FLEXIBLE_PRIVATE,
+  ]);
+  assert.deepEqual(ALLOWED_POLICIES[ClassType.COURSE], [
+    TuitionPolicy.FIXED_COURSE_FEE,
+    TuitionPolicy.PER_SCHEDULED_SESSION,
+  ]);
 });
 
 test("workshop allows only ONE_TIME_WORKSHOP_FEE", () => {
@@ -191,13 +222,26 @@ test("serializeClass includes coverImagePath", () => {
   assert.equal(serialized.enrollmentCount, 3);
 });
 
-test("resolveCapacity defaults both private class types to 1", () => {
+test("resolveCapacity limits Fixed Private to one and leaves Flexible Private without a class-wide limit", () => {
   assert.equal(resolveCapacity(ClassType.FIXED_PRIVATE, null), 1);
   assert.equal(resolveCapacity(ClassType.FIXED_PRIVATE, undefined), 1);
-  assert.equal(resolveCapacity(ClassType.FLEXIBLE_PRIVATE, null), 1);
-  assert.equal(resolveCapacity(ClassType.FLEXIBLE_PRIVATE, undefined), 1);
+  assert.equal(resolveCapacity(ClassType.FLEXIBLE_PRIVATE, null), null);
+  assert.equal(resolveCapacity(ClassType.FLEXIBLE_PRIVATE, undefined), null);
+  assert.equal(resolveCapacity(ClassType.FLEXIBLE_PRIVATE, 1), null);
   assert.equal(resolveCapacity(ClassType.FIXED_GROUP, null), null);
   assert.equal(resolveCapacity(ClassType.FIXED_GROUP, 12), 12);
+});
+
+test("creating a Flexible Private class persists a null capacity for legacy capacity input", async t => {
+  const create = t.mock.fn(async ({ data }: { data: { capacity: number | null } }) => data);
+  const db = { class: { create } } as unknown as Pick<typeof prisma, "class">;
+
+  await createClass("tutor", {
+    name: "Speaking", classType: ClassType.FLEXIBLE_PRIVATE, tuitionPolicy: TuitionPolicy.HOURLY,
+    tuitionAmount: 200000, capacity: 1,
+  }, db);
+
+  assert.equal(create.mock.calls[0].arguments[0].data.capacity, null);
 });
 
 function archivedClassDb() {

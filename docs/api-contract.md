@@ -103,7 +103,11 @@ Implemented. Student role only.
 
 Tutor role: `POST /api/classes/:id/public-code` creates the class code, or replaces it so the old one stops working. It returns the class with `publicCode` (8 characters, without look-alikes such as `0`/`O`). `409 INVALID_STATE` for a completed or archived class. Students can use the code only while the class is published and allows self-enrollment.
 
+`GET /api/classes/:id/enrollments` returns `{ class, items, recurringSchedules }` to the tutor who owns the class. The class includes its name, type, status, capacity, `activeStudentCount` and `scheduledLessonCount` (scheduled sessions that have not ended). Each item contains an enrollment ID, start and end dates, an `active`, `upcoming`, `ended` or `cancelled` status and `canEdit`. Student summaries contain the ID, name, student phone, linked account avatar path, account linkage, invitation state and profile-level `canInvite`. They exclude other contact details and tokens. Active recurring schedule rows contain weekday and local start/end times. Date boundaries are inclusive and evaluated in Vietnam time. An exact participation cutoff ends membership at that time. The class list's `enrollmentCount` counts open enrollments, including future reservations. A tutor accessing another tutor's class receives `404`.
+
 Class status moves along `DRAFT -> PUBLISHED`, `PUBLISHED -> DRAFT | ARCHIVED`, and `COMPLETED -> ARCHIVED`. An archived class can be restored with `PATCH /api/classes/:id` setting `status` to `DRAFT` or `PUBLISHED`; that clears `archivedAt`. While a class is archived `status` is the only field it accepts, so any other edit returns `409 INVALID_STATE` ("Restore this class before editing it."). Any other move returns `409 INVALID_STATE`.
+
+Tutor class responses include the active `tuitionAmount`, any `pendingPrice`, and `nextPriceEffectiveFrom` (a Vietnam calendar date in `YYYY-MM-DD`). For an unused Draft with no enrollments or lessons, a price correction is effective today. Otherwise, changes start the next day, or the first of the next month for `FIXED_MONTHLY`. Replacing a pending price requires its `replacePendingPriceId` and keeps its effective date unless the Draft qualifies for immediate correction. Price edits leave frozen lesson rates and enrollment fees intact.
 
 Enrollment errors: `404 NOT_FOUND` (missing or not published), `403 SELF_ENROLLMENT_CLOSED`, `409 ALREADY_ENROLLED`, `409 CLASS_FULL`. The write is serialised per tutor and account, then per class. It reuses the Student profile the account is linked to under that tutor, or creates one with SELF access; it never matches by name.
 ### Implemented: student profiles, enrollments and invitations
@@ -114,7 +118,7 @@ These endpoints replace the planned `/students` shapes above where they differ (
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/students?status=` | List students. Each has `linked` (an account is connected) and `correctionNote` (what the student asked to fix on their invitation; `null` once a new link is sent). |
+| `GET /api/students?status=` | List the tutor's students. Each has `linked`, `inviteState` (`none`, `pending`, `expired` or `correction-requested`), `correctionNote` (when a correction is pending), and `canInvite` (active profile, no linked account and an eligible enrollment). |
 | `POST /api/students` | Create. `fullName` required (2-100, with a letter); `phone`, `parentPhone` up to 30 and a Vietnamese number (`0` + 9 digits or `+84` + 9 digits; spaces, `.` and `-` allowed), **at least one of the two is required**; `email`, `parentEmail` valid, up to 254; `parentName` up to 100; `notes`. A `PATCH` that changes the phones must leave at least one. Errors come back per field. |
 | `GET /api/students/:id`, `PATCH /api/students/:id` | Read; edit fields or set `status` to archive or restore. |
 | `DELETE /api/students/:id` | `204`. `409 RECORD_IN_USE` if the student has any enrollment, invitation or linked account: archive instead. |
@@ -207,32 +211,19 @@ Example. An eligible absence on January 28 under a January 1–31 enrollment can
 
 Hard deletion is restricted to scheduled sessions without attendance, booking, or make-up references. Preserve other sessions through cancellation/history. Weekly and monthly views use the same range endpoint. Recurring scheduling and group classes are later extensions.
 
-## 5. Availability and booking requests
+## 5. Student private booking (UC18)
+
+The verified student account must have an active enrollment in a published Flexible Private class. The lesson date must also fall within the enrollment. All display times use Vietnam time.
 
 | Method | Path | Input | Response |
 | --- | --- | --- | --- |
-| GET | /availability | Required `from`, `to` | 200 list of Slot |
-| POST | /availability | `{ startsAt, endsAt }` | 201 Slot |
-| DELETE | /availability/:id | Slot ID | 204 |
-| GET | /bookings | Optional `studentId`, `status` | 200 list of Booking |
-| POST | /bookings | `{ studentId, slotId }`; tutor or linked portal user | 201 Booking |
-| PATCH | /bookings/:id | `{ status: "approved" \| "rejected" }` | 200 Booking |
+| GET | /student/availability | None | 200 eligible classes with tutor, policy and future open slots |
+| POST | /student/bookings | `{ classId, slotId, revision }` | 200 `{ id }` of the confirmed lesson |
+| DELETE | /student/bookings/:id | Lesson ID | 200 `{ id }` of the cancelled lesson |
 
-```ts
-type Slot = { id: string; startsAt: string; endsAt: string };
-type Booking = {
-  id: string;
-  studentId: string;
-  slotId: string;
-  status: "pending" | "approved" | "rejected";
-  sessionId: string | null;
-  createdAt: string;
-};
-```
+Each slot supplies its ID, date, time, end, duration in minutes, rate in VND and revision. Echo the revision to confirm the reviewed terms. A change of time, price, enrollment or policy requires a new selection. Confirmation checks both calendars, reserves one slot and creates one lesson and participant with the applicable rate. A retry by the same learner returns the existing booking. A competing learner receives 409. No bill or prepaid deduction is created.
 
-The tutor publishes discrete future slots. Reject overlaps between slots or with existing noncancelled sessions. GET returns only future, unoccupied slots inside the requested range. Reject new requests for unavailable slots or duplicate pending requests from the same student with 409.
-
-Approval rechecks availability and student status, creates a session with the current student rate, and marks the booking approved in one transaction. Reject other pending requests for the same slot in that transaction. Repeating an identical decision returns the existing Booking; changing a decided booking returns `409 INVALID_STATE`. Deleting a referenced slot returns `409 RECORD_IN_USE`. Booking lists sort by createdAt then ID. Portal users never see another student's requests.
+Student lessons expose `cancelBy` for scheduled bookings. Cancellation through this inclusive deadline (two hours before start) preserves history and publishes a replacement slot. A late attempt returns 409 and leaves attendance for the tutor to mark. Both actions queue a tutor notification.
 
 ## 6. Tutor attendance (WM-54)
 
@@ -350,9 +341,9 @@ Deployment notes
 
 - The repository includes `20261227000000_align_tuition_billing_policies` for private prepaid policies, PER_SESSION, snapshots and billing. Deployment has not been verified. Older guards may cause 409 DATABASE_RULE_CONFLICT. Missing applicable PricingTerm returns 409 NO_PRICING. An existing snapshot (including zero) takes precedence, followed by an enrollment term, then the class default for the lesson day.
 
-### Shared prepaid synchronization deferred
+### Prepaid attendance
 
-WM-54 still writes LESSON_CONSUMPTION and REVERSAL entries directly inside its Serializable attendance transaction. WM-55 displays the coverage, balance, billability and mark locks returned by WM-54. The Billing helper `syncPrepaidAttendance` is available but is not called by Attendance. Replacing the existing writer and coordinating enrollment locks with Billing are separate follow-up work. Never run both writers for the same transition.
+WM-54 writes LESSON_CONSUMPTION and REVERSAL entries inside its Serializable attendance transaction. WM-55 displays the resulting coverage, balance, billability and mark locks. Paying a package bill credits sessions through the payment transaction.
 
 Rollback and concurrency have been exercised on disposable PostgreSQL with synthetic fixtures. The opt-in test first checks uncommitted lesson, participant and ledger writes, forces a failure, then compares a fresh database read with the original rows and balance before running the committing races. The separate integration/attendance-concurrency.ts script requires an already prepared disposable local attendance_test database, two past scheduled Flexible Private hourly/booked lessons with one pending participant each on the same enrollment and exactly one credit. Set ATTENDANCE_TEST_MODE=disposable-local, ATTENDANCE_TEST_URL (127.0.0.1 only), ATTENDANCE_TEST_TUTOR, ATTENDANCE_TEST_FIRST and ATTENDANCE_TEST_SECOND, then run `../node_modules/.bin/tsx src/tests/integration/attendance-concurrency.ts` from backend. It commits fixture changes. Never target shared data.
 
@@ -453,15 +444,18 @@ All routes in this section require a Tutor session and scope records to that tut
 | GET | /api/billing/bills/:id | Bill ID | 200 bill with items, adjustments and payment |
 | POST | /api/billing/bills/:id/void | reason (required) | 200 voided bill |
 | POST | /api/billing/bills/:id/payment | amount, paidAt, method, optional note | 201 paid bill |
-| GET | /api/billing/enrollments/:id/prepaid | Enrollment ID | 200 ledger with credited, used and remaining sessions |
+| GET | /api/billing/payments | Optional classId, studentId, month, search, sort, direction, page, pageSize | 200 with one paginated list of payments, including paid package bills |
+| GET | /api/billing/enrollments/:id/prepaid | Enrollment ID | 200 ledger with credited, used, remaining and the linked bill item ID on package credits |
 | POST | /api/billing/enrollments/:id/prepaid | reason, deltaSessions, optional description | 201 updated ledger |
 
 - Billing selection includes classId and optional studentId. Use month (YYYY-MM) for monthly tuition, startsOn/endsOn (inclusive YYYY-MM-DD in Vietnam time) for lesson/hourly tuition, or optional enrollmentId for fixed course or workshop fees.
 - An adjustment contains enrollmentId, signed amountDelta and a nonblank description. Submit the latest revision when issuing. A changed preview returns 409 and must be refreshed.
-- The preview returns `attendancePending` for the selected class, students or enrollments, and billing period. This flag is true when a past, non-canceled lesson in that scope has Pending attendance. When issuing, the server rechecks attendance and returns `409 ATTENDANCE_PENDING` before creating any bills. This applies to all policies. Preview totals for fixed fees are independent of attendance.
+- The preview returns `attendancePending` for the selected class, students or enrollments, and billing period. This flag is true when a past, non-canceled lesson in that scope has Pending attendance. When issuing, the server rechecks attendance and returns `409 ATTENDANCE_PENDING` before creating any bills. Package previews and issuance skip this check. Preview totals for fixed fees are independent of attendance.
 - Bill list status is UNPAID, PAID or VOID. view=payments lists recorded payments and filters month by payment date. The default bill view filters month by bill period and preserves unpaid bills for ended or archived students.
 - A payment requires the full bill total, a nonfuture paidAt and a method of CASH or BANK_TRANSFER. Use YYYY-MM-DD in Vietnam time or an ISO timestamp with an offset. An already paid or void bill returns 409. Paid bills and payments are immutable in P0.
-- Manual prepaid reasons are OPENING_BALANCE, MANUAL_CREDIT and MANUAL_ADJUSTMENT. A manual adjustment requires a description. WM-54 retains its own attendance ledger writer pending shared prepaid integration (§6).
+- Manual prepaid reasons are OPENING_BALANCE, MANUAL_CREDIT and MANUAL_ADJUSTMENT. A manual adjustment requires a description. WM-54 records attendance deductions and reversals (§6).
+- For PREPAID_PACKAGE, preview and issue take classId, enrollmentId, packageSessions (positive integer), and optional packageAmount (whole VND). The server uses the effective PricingTerm if packageAmount is omitted. The bill date is the local issue date. A package bill may be issued for a current or upcoming enrollment in a published class. Only one unpaid package bill per enrollment can be issued at a time. Payment and the linked PACKAGE_PURCHASE credit commit together.
+- Payment History uses the receipt date in Vietnam time and shows each bill payment once. Package payments are labeled with their session count. Totals include package bills. Manual credit and adjustment entries affect the session balance only.
 
 ## 8. Dashboard, search, reports, and portal
 
@@ -492,24 +486,23 @@ type Dashboard = {
   todaySessions: Session[];
   pendingFees: { studentId: string; balance: number }[];
   recentActivity: { kind: "attendance" | "payment" | "booking"; recordId: string; occurredAt: string }[];
-  urgentItems: { kind: "unmarked_attendance" | "pending_booking"; recordId: string }[];
+  urgentItems: { kind: "unmarked_attendance"; recordId: string }[];
 };
 type Portal = {
   students: Student[];
   sessions: Session[];
   attendance: Attendance[];
   fees: MonthlyFees[];
-  bookings: Booking[];
 };
 ```
 
-Dashboard todaySessions uses the requested local day, excluding cancelled sessions. Pending fees include each student's positive closing balance for that date's month. Recent activity returns the latest 10 changes, newest first. Urgent items include scheduled sessions ending before the requested day's end without attendance, and pending bookings at request time. These are read-only summaries, not stored duplicate totals.
+Dashboard todaySessions uses the requested local day, excluding cancelled sessions. Pending fees include each student's positive closing balance for that date's month. Recent activity returns the latest 10 changes, newest first. Urgent items include scheduled sessions ending before the requested day's end without attendance. These are read-only summaries, not stored duplicate totals.
 
 The tutor-only endpoint `GET /api/search?q=...` returns up to 10 matches per group, with empty arrays for unmatched groups. Students match student or parent names and phone numbers. Classes match name or subject, including classes without sessions. Sessions match class name, topic, participant name or participant note. Notes match the note text. Optional `studentId` (UUID) restricts all four groups to that student and their enrolled classes within the signed-in tutor's records.
 
 Reports use the shared attendance and fee calculations; progress notes are visible session feedback, not AI-generated content. The type selects the report displayed in the web interface; the JSON response contains the same month-specific source data. Reports are generated on request, so publishing is immediate; there is no separate draft workflow.
 
-Portal returns linked students' data for the selected month and their booking requests. It does not return other students' contacts, activity, or balances. Calendar and booking screens can also use the corresponding authorized endpoints directly.
+Portal returns linked students' data for the selected month including confirmed lessons. It does not return other students' contacts, activity, or balances. Calendar and booking screens can also use the corresponding authorized endpoints directly.
 
 ## 9. Atomic writes and implementation handoffs
 
@@ -519,7 +512,7 @@ Portal returns linked students' data for the selected month and their booking re
 | Token refresh | Rotate the refresh token and invalidate its predecessor together |
 | Invitation acceptance | Consume token and attach student access together |
 | Session creation/rescheduling | Check conflicts and write while preventing concurrent overlaps |
-| Booking approval | Lock request/slot, recheck schedule, create session, and resolve competing requests together |
+| Booking confirmation | Recheck access and conflicts, create one participant and lesson, close the slot and queue the notification together |
 | Attendance update | Save marks, completion and prepaid entries together. Append one history event per changed participant in the same transaction |
 | Payment creation/correction | Save payment state and audit entry together |
 

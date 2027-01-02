@@ -10,7 +10,7 @@ import { billable, conflict, filters, needsRate, submission, supportsPrepaid, uu
 type Tx = Prisma.TransactionClient;
 const student = { id: true, fullName: true, status: true, tutorId: true } as const;
 const enrollment = { id: true, classId: true, ...participationSelect, createdAt: true, student: { select: student } } as const;
-const include = {
+export const include = {
   class: { select: {
     tutorId: true, name: true, classType: true, tuitionPolicy: true, status: true,
     enrollments: { select: enrollment, orderBy: { id: "asc" } },
@@ -41,7 +41,7 @@ function hasHistory(p: Participant, start: Date) {
     p.makeUpForParticipantId !== null || p._count.billItems > 0 || p._count.ledgerEntries > 0 || p._count.makeUps > 0;
 }
 
-function roster(lesson: Lesson, now: Date, valid: Set<string>) {
+export function roster(lesson: Lesson, now: Date, valid: Set<string>) {
   const cls = lesson.class;
   const rows: { member: Member; participant?: Participant }[] = [];
   const existing = new Set<string>();

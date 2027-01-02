@@ -15,6 +15,9 @@ export function authenticate(verifyUser: (token: string) => Promise<{ data: { us
     try {
       const { data, error } = await verifyUser(match[1]);
       if (error) {
+        if ((error as { name?: string }).name === 'MfaRequiredError') {
+          res.status(401).json({ error: { code: 'MFA_REQUIRED', message: 'Verify your authenticator code to continue.' } }); return;
+        }
         const failure = error as { status?: number; name?: string };
         const temporary = failure.name === "AuthRetryableFetchError" || failure.status === 0 || failure.status === 408 || failure.status === 429 || (typeof failure.status === "number" && failure.status >= 500);
         if (temporary) { res.status(503).json({ error: "Authentication service is temporarily unavailable. Please retry." }); return; }

@@ -30,7 +30,7 @@ test('rich text sanitization preserves formatting and strips active content', ()
   assert.throws(() => chatBody('a'.repeat(32001)));
 });
 
-test('real socket transport authenticates once, enforces rooms, waits for persistence, and revokes membership', async () => {
+test('real socket transport authenticates requests, enforces rooms, waits for persistence, and revokes membership', async () => {
   let checks = 0, saved = false;
   const active = new Set(['alice','bob']);
   const messages = new Map<string, {conversationId: string; id: string}>();
@@ -59,7 +59,7 @@ test('real socket transport authenticates once, enforces rooms, waits for persis
     const result = await alice.emitWithAck('chat:send',{conversationId:'room',clientRequestId:'one'});
     assert.equal(saved,true); assert.equal(result.data.id,'one'); await received;
     await alice.emitWithAck('chat:send',{conversationId:'room',clientRequestId:'one'});
-    assert.equal(messages.size,1); assert.equal(checks,2);
+    assert.equal(messages.size,1); assert.ok(checks > 2);
     const revoked = new Promise(resolve => bob.once('chat:revoked', resolve));
     active.delete('bob'); chatEvents.emit('membership','room','bob'); await revoked;
     assert.ok((await bob.emitWithAck('chat:send', {conversationId:'room',clientRequestId:'two'})).error);

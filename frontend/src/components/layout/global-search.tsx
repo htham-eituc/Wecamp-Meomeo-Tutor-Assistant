@@ -48,7 +48,7 @@ function ResultsList({ query, group, close }: { query: string; group: string; cl
     </section>}
     {classes.length > 0 && <section>
       <h3>Classes</h3>
-      {classes.map(c => <Link key={c.id} to="/tutor/classes" state={{ classId: c.id }} onClick={close}>
+      {classes.map(c => <Link key={c.id} to={`/tutor/classes/${c.id}`} onClick={close}>
         {c.name}<small>{[c.subject, c.status].filter(Boolean).join(" - ")}</small>
       </Link>)}
     </section>}

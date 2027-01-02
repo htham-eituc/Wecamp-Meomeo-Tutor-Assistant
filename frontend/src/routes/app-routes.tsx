@@ -17,6 +17,7 @@ import { StatusPage } from "../pages/status-page";
 import { AttendancePage } from "../pages/tutor/attendance";
 import { CalendarPage } from "../pages/tutor/calendar";
 import { ClassesPage } from "../pages/tutor/classes";
+import { TutorClassMembersPage } from "../pages/tutor/class-members";
 import { DashboardPage } from "../pages/tutor/dashboard";
 import { MessagesPage } from "../pages/tutor/messages";
 import { ProfilePage } from "../pages/tutor/profile";
@@ -53,6 +54,7 @@ export function AppRoutes() {
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="classes" element={<ClassesPage key={location.key} initialClassId={location.state?.classId} />} />
+        <Route path="classes/:classId" element={<TutorClassMembersPage key={location.pathname} />} />
         <Route path="students" element={<StudentsPage key={location.key} initialStudentId={location.state?.studentId ?? new URLSearchParams(location.search).get("studentId") ?? undefined} />} />
         <Route path="calendar" element={<CalendarPage key={location.key} initialLessonId={location.state?.lessonId ?? new URLSearchParams(location.search).get("lessonId") ?? undefined} />} />
         <Route path="attendance" element={<AttendancePage />} />

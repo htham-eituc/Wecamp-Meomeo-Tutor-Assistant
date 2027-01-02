@@ -970,3 +970,43 @@ test("legacy notes and historical attendance alone cannot publish via Student Po
   assert.equal((await portal())?.tutorNote, null);
   await assert.rejects(feedback.studentFeedback(f.userId, original.id), { status: 404 });
 });
+
+test("UC18 competing students reserve one slot and only the winner can release it", async () => {
+  const { studentBookingService: booking } = await import("../../services/student-booking-service.js");
+  const f = await fixture("FLEXIBLE_PRIVATE", "PER_BOOKED_SESSION");
+  await f.price();
+  await f.enroll();
+  const second = await actor("STUDENT");
+  const student = await db.student.create({ data: { tutorId: f.tutorId, fullName: "Mai",
+    access: { create: { userId: second, accessType: "SELF" } } } });
+  await createEnrollment(f.tutorId, student.id, { classId: f.classId, startsOn: iso(0) });
+  await schedulingService.create(f.tutorId, f.classId, {
+    date: iso(3), start: "10:00", end: "11:00", requestId: randomUUID(),
+  });
+  const users = [f.userId, second];
+  const requests = await Promise.all(users.map(async user => {
+    const [course] = await booking.list(user);
+    const [slot] = course.slots;
+    return { classId: course.classId, slotId: slot.id, revision: slot.revision };
+  }));
+  const results = await Promise.allSettled(users.map((user, i) => booking.book(user, requests[i])));
+  assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
+  const winner = results.findIndex(r => r.status === "fulfilled");
+  const loser = 1 - winner;
+  const failure = results[loser];
+  assert.ok(failure.status === "rejected" && failure.reason.status === 409);
+  const { id } = await booking.book(users[winner], requests[winner]);
+  const lessons = await db.lessonSession.findMany({ where: { classId: f.classId }, include: { participants: true } });
+  assert.equal(lessons.length, 1);
+  assert.equal(lessons[0].participants.length, 1);
+  assert.equal(lessons[0].participants[0].unitRateSnapshot, 100000n);
+  const where = { lessonParticipantId: lessons[0].participants[0].id };
+  assert.equal(await db.prepaidSessionLedger.count({ where }), 0);
+  assert.equal(await db.billItem.count({ where }), 0);
+  await assert.rejects(booking.cancel(users[loser], id), { status: 404 });
+  await booking.cancel(users[winner], id);
+  const [course] = await booking.list(users[loser]);
+  assert.equal(course.slots.length, 1);
+  assert.notEqual(course.slots[0].id, requests[0].slotId);
+  assert.equal(course.slots[0].time, "10:00");
+});

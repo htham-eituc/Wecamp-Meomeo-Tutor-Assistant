@@ -5,6 +5,7 @@ import { authenticate, requireRole } from "../middleware/auth.js";
 import { billingInputError } from "../services/billing-rules.js";
 import { billingJson, billingService } from "../services/billing-service.js";
 import { prepaidService } from "../services/prepaid-service.js";
+import { listPaymentHistory } from "../services/payment-history.js";
 import { ServiceError } from "../services/service-error.js";
 
 type Request = Parameters<RequestHandler>[0];
@@ -43,6 +44,7 @@ export function createBillingRouter(
   router.post("/api/billing/preview", handle((id, request) => service.preview(id, request.body)));
   router.post("/api/billing/bills", handle((id, request) => service.issue(id, request.body), 201));
   router.get("/api/billing/bills", handle((id, request) => service.list(id, request.query)));
+  router.get("/api/billing/payments", handle((id, request) => listPaymentHistory(id, request.query)));
   router.get("/api/billing/bills/:id", handle((id, request) => service.detail(id, request.params.id as string)));
   router.post("/api/billing/bills/:id/void", handle((id, request) => service.void(id, request.params.id as string, request.body)));
   router.post("/api/billing/bills/:id/payment", handle((id, request) => service.recordPayment(id, request.params.id as string, request.body), 201));

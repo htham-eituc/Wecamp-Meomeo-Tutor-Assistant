@@ -6,7 +6,7 @@ import { acceptInvitation, requestCorrection } from '../services/invitation-serv
 for (const action of ['accept', 'correction'] as const) {
   test(`invitation ${action} validates access sequentially on its transaction connection`, async t => {
     let active = false, counts = 0, linked = false;
-    const invitation = { id: 'invitation', studentId: 'student', status: 'PENDING', recipientEmail: 'student@example.test', expiresAt: new Date('2099-01-01'), student: { tutorId: 'tutor', fullName: 'Student', tutor: { fullName: 'Teacher' } } };
+    const invitation = { id: 'invitation', studentId: 'student', status: 'PENDING', recipientEmail: 'student@example.test', expiresAt: new Date('2099-01-01'), student: { tutorId: 'tutor', fullName: 'Student', status: 'ACTIVE', tutor: { fullName: 'Teacher' } } };
     const tx = {
       $executeRaw: async () => 0,
       invitation: { findUnique: async () => invitation, updateMany: async () => ({ count: 1 }) },

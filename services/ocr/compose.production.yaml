@@ -1,0 +1,7 @@
+# Pull a separately released image; use `up --no-build` with this override.
+services:
+  ocr:
+    image: ${OCR_IMAGE:?Set a published immutable OCR image tag or digest}
+    environment:
+      OCR_DEVICE: cpu
+      OCR_ALLOW_SWAP: 'false'

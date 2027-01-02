@@ -1,5 +1,7 @@
 import { fuzzySearch } from "@wecamp/search";
-import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
+import { ClassListContext, createClassList } from "../../features/classes/class-list";
+import { useContext, useSyncExternalStore, useEffect, useMemo, useState, type SyntheticEvent } from "react";
+import { Link } from "react-router-dom";
 
 import defaultCover from "../../assets/class-cover-default.webp";
 import { EmptyState } from "../../components/common/empty-state";
@@ -7,29 +9,23 @@ import { PageHeader } from "../../components/common/page-header";
 import { Badge, type BadgeTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
+import { ClassFormDialog } from "../../features/classes/class-form-dialog";
 import { ClassChatLink } from "../../features/messaging/class-chat-link";
-import { ConfirmDialog, Dialog } from "../../components/ui/dialog";
+import { ConfirmDialog } from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
 import { Menu } from "../../components/ui/menu";
 import { Select } from "../../components/ui/select";
-import { Switch } from "../../components/ui/switch";
 import { TextField } from "../../components/ui/text-field";
-import { ClassCodeDialog } from "../../features/classes/class-code-dialog";
 import { formatVND } from "../../lib/format";
-import { deleteFile, getImageSources, getPublicUrl, uploadFile, getAcceptString, getMaxSizeMB } from "../../services/storage-service";
+import { getImageSources } from "../../services/storage-service";
 import {
-  ALLOWED_POLICIES,
   CLASS_TYPE_LABELS,
-  TUITION_POLICY_LABELS,
+  enrollmentLabel,
   TUITION_POLICY_SHORT,
-  createClass,
-  fetchClasses,
   updateClass,
   archiveClass,
   type ClassItem,
   type ClassStatus,
-  type ClassType,
-  type TuitionPolicy,
 } from "../../services/class-service";
 
 const STATUS_BADGE: Record<ClassStatus, { tone: BadgeTone; label: string }> = {
@@ -52,98 +48,26 @@ const TYPE_OPTIONS: { value: string; label: string }[] = [
   ...Object.entries(CLASS_TYPE_LABELS).map(([v, l]) => ({ value: v, label: l })),
 ];
 
-const CLASS_TYPES: ClassType[] = ["FIXED_GROUP", "FIXED_PRIVATE", "FLEXIBLE_PRIVATE", "COURSE", "WORKSHOP"];
-
-type FormState = {
-  name: string;
-  subject: string;
-  description: string;
-  classType: ClassType;
-  tuitionPolicy: TuitionPolicy;
-  tuitionAmount: string;
-  capacity: string;
-  totalSessions: string;
-  selfEnrollmentEnabled: boolean;
-  coverImagePath: string | null;
-  coverPreview: string | null;
-};
-
-const INITIAL_FORM: FormState = {
-  name: "",
-  subject: "",
-  description: "",
-  classType: "FIXED_GROUP",
-  tuitionPolicy: "FIXED_MONTHLY",
-  tuitionAmount: "",
-  capacity: "",
-  totalSessions: "",
-  selfEnrollmentEnabled: false,
-  coverImagePath: null,
-  coverPreview: null,
-};
+const EMPTY_CLASSES: ClassItem[] = [];
 
 export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}) {
   const [focusedId, setFocusedId] = useState(initialClassId);
-  const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const sharedList = useContext(ClassListContext);
+  const [localList] = useState(createClassList);
+  const list = sharedList ?? localList;
+  const snapshot = useSyncExternalStore(list.subscribe, list.getSnapshot);
+  const classes = snapshot.items ?? EMPTY_CLASSES;
+  const loading = !snapshot.items && !snapshot.error;
   const [error, setError] = useState("");
 
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
   const [filterType, setFilterType] = useState("");
 
-  const [showCreate, setShowCreate] = useState(false);
-  const [editingClass, setEditingClass] = useState<ClassItem | null>(null);
+  const [formTarget, setFormTarget] = useState<ClassItem | "new" | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<ClassItem | null>(null);
-  const [codeClassId, setCodeClassId] = useState<string | null>(null);
-  const [form, setForm] = useState<FormState>(INITIAL_FORM);
-  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-  const pendingCovers = useRef(new Set<string>());
-  const coverGeneration = useRef(0);
 
-  function discardCovers() {
-    const paths = [...pendingCovers.current];
-    pendingCovers.current.clear();
-    void Promise.allSettled(paths.map((path) => deleteFile("class-covers", path)));
-  }
-
-  useEffect(() => () => {
-    coverGeneration.current++;
-    const paths = [...pendingCovers.current];
-    pendingCovers.current.clear();
-    void Promise.allSettled(paths.map((path) => deleteFile("class-covers", path)));
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        setLoading(true);
-        setError("");
-        const items = await fetchClasses();
-        if (!cancelled) setClasses(items);
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load classes.");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
-  async function load() {
-    try {
-      setLoading(true);
-      setError("");
-      const items = await fetchClasses();
-      setClasses(items);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load classes.");
-    } finally {
-      setLoading(false);
-    }
-  }
+  useEffect(() => { void list.refresh(); }, [list]);
 
   const filtered = useMemo(() => {
     if (focusedId) return classes.filter(c => c.id === focusedId);
@@ -153,172 +77,41 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
     return result;
   }, [classes, search, filterStatus, filterType, focusedId]);
 
-  function openCreate() {
-    setForm(INITIAL_FORM);
-    setFormErrors({});
-    setShowCreate(true);
-  }
-
-  function openEdit(cls: ClassItem) {
-    setForm({
-      name: cls.name,
-      subject: cls.subject ?? "",
-      description: cls.description ?? "",
-      classType: cls.classType,
-      tuitionPolicy: cls.tuitionPolicy,
-      tuitionAmount: String(cls.pendingPrice?.amount ?? cls.tuitionAmount ?? ""),
-      capacity: cls.capacity != null ? String(cls.capacity) : "",
-      totalSessions: cls.totalSessions != null ? String(cls.totalSessions) : "",
-      selfEnrollmentEnabled: cls.selfEnrollmentEnabled,
-      coverImagePath: cls.coverImagePath,
-      coverPreview: cls.coverImagePath ? getPublicUrl("class-covers", cls.coverImagePath) : null,
-    });
-    setFormErrors({});
-    setEditingClass(cls);
-  }
-
-  function closeForm() {
-    coverGeneration.current++;
-    discardCovers();
-    setShowCreate(false);
-    setEditingClass(null);
-  }
-
-  function handleClassTypeChange(ct: ClassType) {
-    const policies = ALLOWED_POLICIES[ct];
-    setForm((prev) => {
-      const wasPrivate = prev.classType === "FIXED_PRIVATE" || prev.classType === "FLEXIBLE_PRIVATE";
-      const isPrivate = ct === "FIXED_PRIVATE" || ct === "FLEXIBLE_PRIVATE";
-      return {
-        ...prev,
-        classType: ct,
-        tuitionPolicy: policies[0],
-        capacity: isPrivate ? "1" : wasPrivate ? "" : prev.capacity,
-      };
-    });
-  }
-
-  async function handleSubmit() {
-    const errors: Record<string, string> = {};
-    if (!form.name.trim()) errors.name = "Name is required.";
-    const amount = Number(form.tuitionAmount);
-    const originalAmount = String(editingClass?.pendingPrice?.amount ?? editingClass?.tuitionAmount ?? "");
-    const priceChanged = !editingClass || form.tuitionAmount !== originalAmount;
-    if (priceChanged && (!Number.isSafeInteger(amount) || amount <= 0)) errors.tuitionAmount = "Enter a positive whole VND amount.";
-    if (form.classType === "COURSE" && (!form.totalSessions || Number(form.totalSessions) <= 0)) {
-      errors.totalSessions = "Required for a course.";
-    }
-    if (Object.keys(errors).length > 0) {
-      setFormErrors(errors);
-      return;
-    }
-    const pending = editingClass?.pendingPrice;
-    if (priceChanged && pending && !window.confirm(`Replace the price scheduled for ${pending.effectiveFrom}?`)) return;
-
-    setSaving(true);
-    setFormErrors({});
-    try {
-      if (editingClass) {
-        const isPrivateEdit = editingClass.classType === "FIXED_PRIVATE" || editingClass.classType === "FLEXIBLE_PRIVATE";
-        await updateClass(editingClass.id, {
-          name: form.name.trim(),
-          subject: form.subject.trim() || null,
-          description: form.description.trim() || null,
-          coverImagePath: form.coverImagePath,
-          ...(priceChanged ? { tuitionAmount: amount, ...(pending ? { replacePendingPriceId: pending.id } : {}) } : {}),
-          ...(isPrivateEdit ? {} : { capacity: form.capacity ? Number(form.capacity) : null }),
-          selfEnrollmentEnabled: form.selfEnrollmentEnabled,
-        });
-      } else {
-        await createClass({
-          name: form.name.trim(),
-          subject: form.subject.trim() || undefined,
-          description: form.description.trim() || undefined,
-          coverImagePath: form.coverImagePath,
-          classType: form.classType,
-          tuitionPolicy: form.tuitionPolicy,
-          tuitionAmount: amount,
-          capacity: form.capacity ? Number(form.capacity) : null,
-          totalSessions: form.totalSessions ? Number(form.totalSessions) : null,
-          selfEnrollmentEnabled: form.selfEnrollmentEnabled,
-        });
-      }
-      if (form.coverImagePath) pendingCovers.current.delete(form.coverImagePath);
-      if (editingClass?.coverImagePath && editingClass.coverImagePath !== form.coverImagePath) {
-        void deleteFile("class-covers", editingClass.coverImagePath).catch(() => {});
-      }
-      closeForm();
-      await load();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Save failed.";
-      setFormErrors({ _form: typeof msg === "string" ? msg : "Save failed." });
-    } finally {
-      setSaving(false);
-    }
-  }
-
   async function handlePublish(cls: ClassItem) {
+    setError("");
     try {
-      await updateClass(cls.id, { status: "PUBLISHED" });
-      await load();
+      list.save(await updateClass(cls.id, { status: "PUBLISHED" }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Publish failed.");
     }
   }
 
   async function handleUnpublish(cls: ClassItem) {
+    setError("");
     try {
-      await updateClass(cls.id, { status: "DRAFT" });
-      await load();
+      list.save(await updateClass(cls.id, { status: "DRAFT" }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unpublish failed.");
     }
   }
 
   async function handleRestore(cls: ClassItem) {
+    setError("");
     try {
-      await updateClass(cls.id, { status: "DRAFT" });
-      await load();
+      list.save(await updateClass(cls.id, { status: "DRAFT" }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Restore failed.");
     }
   }
 
   async function handleArchive() {
+    setError("");
     if (!archiveTarget) return;
     try {
-      await archiveClass(archiveTarget.id);
+      list.save(await archiveClass(archiveTarget.id));
       setArchiveTarget(null);
-      await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Archive failed.");
-    }
-  }
-
-  const coverInputRef = useRef<HTMLInputElement>(null);
-  const [uploadingCover, setUploadingCover] = useState(false);
-
-  async function handleCoverUpload(file: File) {
-    const generation = coverGeneration.current;
-    setUploadingCover(true);
-    setFormErrors((prev) => {
-      if (!prev._form) return prev;
-      const next = { ...prev };
-      delete next._form;
-      return next;
-    });
-    try {
-      const { path, publicUrl } = await uploadFile("class-covers", file);
-      if (generation !== coverGeneration.current) {
-        void deleteFile("class-covers", path).catch(() => {});
-        return;
-      }
-      pendingCovers.current.add(path);
-      setForm((p) => ({ ...p, coverImagePath: path, coverPreview: publicUrl }));
-    } catch (err) {
-      setFormErrors((prev) => ({ ...prev, _form: err instanceof Error ? err.message : "Upload failed." }));
-    } finally {
-      setUploadingCover(false);
     }
   }
 
@@ -329,25 +122,9 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
     e.currentTarget.src = defaultCover;
   }
 
-  function handleCoverRemove() {
-    setForm((p) => ({ ...p, coverImagePath: null, coverPreview: null }));
-  }
-
-  const isEditing = !!editingClass;
-  const dialogOpen = showCreate || isEditing;
-  const allowedPolicies = ALLOWED_POLICIES[form.classType];
-  const showCapacity = form.classType !== "FIXED_PRIVATE" && form.classType !== "FLEXIBLE_PRIVATE";
-  const showTotalSessions = form.classType === "COURSE";
-
-  const codeClass = classes.find((c) => c.id === codeClassId);
-  const canHaveCode = (cls: ClassItem) => cls.status === "DRAFT" || cls.status === "PUBLISHED";
-
   function cardMenu(cls: ClassItem) {
     const items = [
-      { label: "Edit", icon: "edit" as const, onSelect: () => openEdit(cls), disabled: cls.status === "ARCHIVED" },
-      ...(canHaveCode(cls)
-        ? [{ label: "Class code", icon: "link" as const, onSelect: () => setCodeClassId(cls.id) }]
-        : []),
+      { label: "Edit", icon: "edit" as const, onSelect: () => setFormTarget(cls), disabled: cls.status === "ARCHIVED" },
       ...(cls.status === "DRAFT"
         ? [{ label: "Publish", icon: "check-circle" as const, onSelect: () => handlePublish(cls) }]
         : []),
@@ -369,22 +146,23 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
       <PageHeader
         title="Classes"
         description="Create classes and set their fee rules."
-        actions={<Button icon="plus" onClick={openCreate}>New class</Button>}
+        actions={<Button icon="plus" onClick={() => setFormTarget("new")}>New class</Button>}
       />
 
-      {error && (
+      {(error || snapshot.error) && (
         <Card tone="sunken" padding="sm" className="mb-4">
-          <p style={{ color: "var(--danger)" }}>{error}</p>
+          <p style={{ color: "var(--danger)" }}>{error || snapshot.error}</p>
+          {snapshot.error && <Button variant="ghost" onClick={() => { setError(""); void list.refresh(); }}>Retry</Button>}
         </Card>
       )}
 
-      {!loading && focusedId && (
+      {focusedId && (
         <Button variant="secondary" onClick={() => setFocusedId(undefined)}>Show all classes</Button>
       )}
-      {!loading && !focusedId && classes.length > 0 && (
+      {!focusedId && (
         <div className="classes-toolbar">
           <TextField
-            label=""
+            aria-label="Search classes"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name or subject…"
@@ -392,14 +170,14 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
             className="classes-toolbar__search"
           />
           <Select
-            label=""
+            aria-label="Class status"
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
             options={STATUS_OPTIONS}
             className="classes-toolbar__filter"
           />
           <Select
-            label=""
+            aria-label="Class type"
             value={filterType}
             onChange={(e) => setFilterType(e.target.value)}
             options={TYPE_OPTIONS}
@@ -409,12 +187,14 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
       )}
 
       {loading ? (
-        <Card padding="lg"><p>Loading…</p></Card>
+        <Card padding="lg"><p role="status">Loading classes…</p></Card>
+      ) : error && classes.length === 0 ? (
+        <Card padding="lg"><p role="alert">{error}</p></Card>
       ) : classes.length === 0 ? (
         <EmptyState
           title="No classes yet"
           body="Create your first class to start managing tuition and schedules."
-          action={<Button icon="plus" onClick={openCreate}>New class</Button>}
+          action={<Button icon="plus" onClick={() => setFormTarget("new")}>New class</Button>}
         />
       ) : filtered.length === 0 ? (
         <Card padding="lg" tone="sunken">
@@ -424,8 +204,8 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
         <div className="classes-grid">
           {filtered.map((cls) => {
             const badge = STATUS_BADGE[cls.status];
-            const isPrivate = cls.classType === "FIXED_PRIVATE" || cls.classType === "FLEXIBLE_PRIVATE";
-            const capacity = cls.capacity != null ? String(cls.capacity) : isPrivate ? "1" : "∞";
+            // Flexible classes and groups without a limit have no seats to count against.
+            const capacity = cls.capacity ?? (cls.classType === "FIXED_PRIVATE" ? 1 : null);
             return (
               <Card key={cls.id} padding="none" className="class-card">
                 <div className="class-card__cover">
@@ -448,51 +228,28 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
                   <div className="class-card__menu">{cardMenu(cls)}</div>
                 </div>
                 <div
-                  className="class-card__body"
-                  onClick={() => cls.status !== "ARCHIVED" && openEdit(cls)}
-                  role={cls.status !== "ARCHIVED" ? "button" : undefined}
-                  tabIndex={cls.status !== "ARCHIVED" ? 0 : undefined}
-                  onKeyDown={(e) => {
-                    if (cls.status !== "ARCHIVED" && (e.key === "Enter" || e.key === " ")) {
-                      e.preventDefault();
-                      openEdit(cls);
-                    }
-                  }}
+                  className="class-card__body class-card__body--details"
                 >
-                  <h3 className="class-card__name">{cls.name}</h3>
+                  <h3 className="class-card__name">
+                    <Link className="class-card__name-link" to={`/tutor/classes/${cls.id}`}>{cls.name}</Link>
+                  </h3>
                   {cls.subject && <span className="class-card__subject-tag">{cls.subject}</span>}
                   {cls.description && <p className="class-card__desc">{cls.description}</p>}
                 </div>
                 <div className="class-card__footer">
-                  <div className="class-card__meta">
+                  <div className="class-card__meta class-card__meta--tutor">
                     <span className="class-card__stat">
                       <Icon name="wallet" size={14} />
                       {cls.tuitionAmount === null ? "Price not set" : formatVND(cls.tuitionAmount)}
                       <span className="class-card__policy">{TUITION_POLICY_SHORT[cls.tuitionPolicy]}</span>
                     </span>
-                    <span className="class-card__stat">
+                    <span className="class-card__stat class-card__stat--subtle">
                       <Icon name="users" size={14} />
-                      {cls.enrollmentCount} / {capacity}
+                      {cls.classType === "FLEXIBLE_PRIVATE" ? enrollmentLabel(cls) : capacity === null
+                        ? `${cls.enrollmentCount} ${cls.enrollmentCount === 1 ? "student" : "students"}`
+                        : `${cls.enrollmentCount} / ${capacity} seats taken`}
                     </span>
                   </div>
-                  {cls.selfEnrollmentEnabled &&
-                    (canHaveCode(cls) ? (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        icon="link"
-                        className="class-card__code"
-                        aria-label={`Class code for ${cls.name}${cls.publicCode ? `: ${cls.publicCode}` : ""}`}
-                        onClick={() => setCodeClassId(cls.id)}
-                      >
-                        {cls.publicCode ? `Code: ${cls.publicCode}` : "Get code"}
-                      </Button>
-                    ) : (
-                      <span className="class-card__enroll-tag">
-                        <Icon name="link" size={12} />
-                        Open
-                      </span>
-                    ))}
                 </div>
               </Card>
             );
@@ -500,146 +257,9 @@ export function ClassesPage({ initialClassId }: { initialClassId?: string } = {}
         </div>
       )}
 
-      <Dialog
-        open={dialogOpen}
-        title={isEditing ? "Edit class" : "New class"}
-        size="md"
-        onClose={closeForm}
-        footer={
-          <>
-            <Button variant="secondary" onClick={closeForm}>Cancel</Button>
-            <Button loading={saving} disabled={uploadingCover} onClick={handleSubmit}>{isEditing ? "Save" : "Create"}</Button>
-          </>
-        }
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-          {formErrors._form && <p style={{ color: "var(--danger)", font: "var(--text-body-sm)" }}>{formErrors._form}</p>}
-          <div className="cover-upload">
-            <img
-              src={form.coverPreview ?? defaultCover}
-              alt="Cover preview"
-              className="cover-upload__preview"
-              onError={handleCoverImgError}
-            />
-            <div className="cover-upload__actions">
-              <input
-                ref={coverInputRef}
-                type="file"
-                accept={getAcceptString("class-covers")}
-                className="pw-visually-hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handleCoverUpload(file);
-                  e.target.value = "";
-                }}
-              />
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="upload"
-                loading={uploadingCover}
-                onClick={() => coverInputRef.current?.click()}
-              >
-                {form.coverImagePath ? "Change cover" : "Upload cover"}
-              </Button>
-              {form.coverImagePath && (
-                <Button variant="secondary" size="sm" icon="trash" onClick={handleCoverRemove}>Remove</Button>
-              )}
-              <span style={{ font: "var(--text-caption)", color: "var(--ink-muted)" }}>
-                Max {getMaxSizeMB("class-covers")} MB
-              </span>
-            </div>
-          </div>
-          <TextField
-            label="Class name"
-            value={form.name}
-            error={formErrors.name}
-            onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-            placeholder="e.g. IELTS Speaking Group A"
-          />
-          <TextField
-            label="Subject (optional)"
-            value={form.subject}
-            onChange={(e) => setForm((p) => ({ ...p, subject: e.target.value }))}
-            placeholder="e.g. IELTS, Math, Piano"
-          />
-          <TextField
-            label="Description (optional)"
-            value={form.description}
-            onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-            placeholder="A short description of the class"
-            multiline
-          />
-          {!isEditing && (
-            <Select
-              label="Class type"
-              value={form.classType}
-              onChange={(e) => handleClassTypeChange(e.target.value as ClassType)}
-              options={CLASS_TYPES.map((ct) => ({ value: ct, label: CLASS_TYPE_LABELS[ct] }))}
-            />
-          )}
-          {!isEditing && (
-            <Select
-              label="Tuition policy"
-              value={form.tuitionPolicy}
-              onChange={(e) => setForm((p) => ({ ...p, tuitionPolicy: e.target.value as TuitionPolicy }))}
-              options={allowedPolicies.map((p) => ({ value: p, label: TUITION_POLICY_LABELS[p] }))}
-            />
-          )}
-          <TextField
-            label="Tuition amount (₫)"
-            type="number"
-            value={form.tuitionAmount}
-            error={formErrors.tuitionAmount}
-            onChange={(e) => setForm((p) => ({ ...p, tuitionAmount: e.target.value }))}
-            placeholder="e.g. 500000"
-            hint={editingClass?.pendingPrice
-              ? `Scheduled price effective ${editingClass.pendingPrice.effectiveFrom}.`
-              : editingClass ? (form.tuitionPolicy === "FIXED_MONTHLY" ? "A new price starts on the first day of next month." : "A new price starts tomorrow.") : undefined}
-          />
-          {showCapacity && (
-            <TextField
-              label="Capacity (optional)"
-              type="number"
-              value={form.capacity}
-              onChange={(e) => setForm((p) => ({ ...p, capacity: e.target.value }))}
-              placeholder="Leave empty for unlimited"
-              disabled={isEditing && (editingClass?.classType === "FIXED_PRIVATE" || editingClass?.classType === "FLEXIBLE_PRIVATE")}
-            />
-          )}
-          {showTotalSessions && !isEditing && (
-            <TextField
-              label="Total sessions"
-              type="number"
-              value={form.totalSessions}
-              error={formErrors.totalSessions}
-              onChange={(e) => setForm((p) => ({ ...p, totalSessions: e.target.value }))}
-              placeholder="Number of sessions in the course"
-            />
-          )}
-          <div style={{ borderTop: "1px solid var(--line)", paddingTop: "var(--space-4)" }}>
-            <Switch
-              label="Allow self-enrollment"
-              hint="Students can join this class using its class code."
-              checked={form.selfEnrollmentEnabled}
-              onChange={(e) => setForm((p) => ({ ...p, selfEnrollmentEnabled: e.target.checked }))}
-            />
-          </div>
-        </div>
-      </Dialog>
-
-      {codeClass && (
-        <ClassCodeDialog
-          cls={codeClass}
-          onChange={(updated) =>
-            setClasses((current) =>
-              // These responses carry no enrollment count, so the known one is kept.
-              current.map((c) => (c.id === updated.id ? { ...updated, enrollmentCount: c.enrollmentCount } : c)),
-            )
-          }
-          onClose={() => setCodeClassId(null)}
-        />
-      )}
+      {formTarget && <ClassFormDialog editingClass={formTarget === "new" ? null : formTarget}
+        onClose={() => setFormTarget(null)}
+        onSaved={saved => { list.save(saved); setFormTarget(null); }} />}
 
       <ConfirmDialog
         open={!!archiveTarget}

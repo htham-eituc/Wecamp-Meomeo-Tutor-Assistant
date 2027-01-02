@@ -7,6 +7,8 @@ import { randomUUID } from "node:crypto";
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
 type Tables = Record<string, Row[]>;
+type SortFields = Record<string, "asc" | "desc">;
+type OrderBy = SortFields | SortFields[];
 
 /** relation name -> [table, foreign key on this row] for each model. */
 const RELATIONS: Record<string, Record<string, [string, string]>> = {
@@ -19,14 +21,15 @@ const RELATIONS: Record<string, Record<string, [string, string]>> = {
 
 /** _count relations: child table and the child's key pointing back at this row. */
 const COUNTS: Record<string, Record<string, [string, string]>> = {
-  student: { access: ["studentAccess", "studentId"] },
-  class: { enrollments: ["enrollment", "classId"] },
+  student: { access: ["studentAccess", "studentId"], enrollments: ["enrollment", "studentId"] },
+  class: { enrollments: ["enrollment", "classId"], lessonSessions: ["lessonSession", "classId"] },
 };
 
 /** List relations: child table and the child's key pointing back at this row. */
 const LISTS: Record<string, Record<string, [string, string]>> = {
   student: { access: ["studentAccess", "studentId"], invitations: ["invitation", "studentId"] },
   class: {
+    enrollments: ["enrollment", "classId"],
     recurringSchedules: ["recurringSchedule", "classId"],
     pricingTerms: ["pricingTerm", "classId"],
   },
@@ -66,6 +69,7 @@ export function createFakePrisma(tables: Tables) {
       }
       return Object.entries(ops).every(([op, value]) => {
         if (op === "in") return (value as unknown[]).includes(actual);
+        if (op === "notIn") return !(value as unknown[]).includes(actual);
         if (op === "not") return !matchValue(actual, value);
         if (op === "equals") return matchValue(actual, value);
         if (actual === null || actual === undefined) return false;
@@ -100,14 +104,16 @@ export function createFakePrisma(tables: Tables) {
       if (!value) continue;
       if (key === "_count") {
         const counts: Row = {};
-        for (const name of Object.keys((value as { select: Row }).select)) {
+        for (const [name, selection] of Object.entries((value as { select: Row }).select)) {
+          if (!selection) continue;
           const [child, fk] = COUNTS[model]![name]!;
-          counts[name] = table(child).filter((r) => r[fk] === row.id).length;
+          const where = (selection as { where?: Where }).where;
+          counts[name] = table(child).filter((r) => r[fk] === row.id && matches(child, r, where)).length;
         }
         out._count = counts;
       } else if (LISTS[model]?.[key]) {
         const [child, fk] = LISTS[model][key];
-        const query = value as { where?: Where; orderBy?: Record<string, "asc" | "desc">; take?: number; select?: Row };
+        const query = value as { where?: Where; orderBy?: OrderBy; take?: number; select?: Row };
         const rows = table(child).filter((r) => r[fk] === row.id && matches(child, r, query.where));
         out[key] = order(rows, query.orderBy).slice(0, query.take).map((r) => shape(child, r, { select: query.select }));
       } else if (RELATIONS[model]?.[key]) {
@@ -121,19 +127,27 @@ export function createFakePrisma(tables: Tables) {
     return out;
   }
 
-  function order(rows: Row[], orderBy?: Record<string, "asc" | "desc">) {
+  function order(rows: Row[], orderBy?: OrderBy) {
     if (!orderBy) return rows;
-    const [[key, dir]] = Object.entries(orderBy);
-    const sign = dir === "desc" ? -1 : 1;
-    return [...rows].sort((a, b) => (comparable(a[key!]) > comparable(b[key!]) ? sign : comparable(a[key!]) < comparable(b[key!]) ? -sign : 0));
+    const fields = (Array.isArray(orderBy) ? orderBy : [orderBy]).flatMap(field => Object.entries(field));
+    return [...rows].sort((a, b) => {
+      for (const [key, direction] of fields) {
+        const left = comparable(a[key]);
+        const right = comparable(b[key]);
+        const sign = direction === "desc" ? -1 : 1;
+        if (left > right) return sign;
+        if (left < right) return -sign;
+      }
+      return 0;
+    });
   }
 
   function delegate(model: string) {
     const find = (where?: Where) => table(model).filter((row) => matches(model, row, where));
     return {
-      findMany: async (args: { where?: Where; orderBy?: Record<string, "asc" | "desc">; include?: Row; select?: Row } = {}) =>
+      findMany: async (args: { where?: Where; orderBy?: OrderBy; include?: Row; select?: Row } = {}) =>
         order(find(args.where), args.orderBy).map((row) => shape(model, row, args)),
-      findFirst: async (args: { where?: Where; orderBy?: Record<string, "asc" | "desc">; include?: Row; select?: Row } = {}) => {
+      findFirst: async (args: { where?: Where; orderBy?: OrderBy; include?: Row; select?: Row } = {}) => {
         const row = order(find(args.where), args.orderBy)[0];
         return row ? shape(model, row, args) : null;
       },

@@ -54,9 +54,9 @@ Source changes and their notification intent/history commit together. Each linke
 - UC08 permits make-ups for Fixed Private and Flexible Private only, with one learner. The UI now hides the make-up action for non-Private classes and limits selection to one learner. Preview and API validation also reject group/multiple-learner requests.
 - The checked-in `check_participant` SQL trigger requires unit_rate_snapshot only for PER_SCHEDULED_SESSION, PER_ATTENDED_SESSION, HOURLY and PER_BOOKED_SESSION. The later PER_SESSION migration never updated that trigger. A PER_SESSION fixed schedule cannot safely freeze its rate; this API returns 409 DATABASE_RULE_CONFLICT. Flexible availability remains valid because it creates no participants.
 - The same trigger forbids storing an additional make-up rate for FIXED_MONTHLY/PER_SESSION. By the user decision, make-ups for those policies are included-only: Charge separately is disabled with an explanation, frontend preview rejects additional fees, and the backend returns 409 INVALID_STATE for a forged additional-fee request. Included make-ups store a null rate and billabilityOverride=false. No trigger or schema change is required for these make-ups.
-- Availability slots are tutor-owned, not class-linked in the current schema. The create endpoint validates the Flexible Private class, but persisted availability remains shared tutor availability. A class-specific booking flow needs a product/schema decision.
+- Student booking uses scheduling events to map tutor-owned slots to their Flexible Private class. Unverified slots stay hidden.
 - `docs/api-contract.md` still describes an older single-student model and calls group/recurring/notifications future work. This document describes the implemented scheduling endpoints; UC07/UC08 are the behavior reference for this change.
-- Student calendar reads, availability booking/cancellation (UC18), attendance entry and tuition calculation are separate integration work. The backend cannot infer source absence or enrollments from the UI's sample names. Existing database fixtures must supply real IDs and attendance.
+- See the student booking API for UC18. The backend cannot infer source absence or enrollments from the UI's sample names. Existing database fixtures must supply real IDs and attendance.
 
 ## Validation
 
@@ -71,3 +71,21 @@ Run `npm run test:scheduling:db -w backend` to execute `backend/src/tests/schedu
 A further UI fix separates a completed lesson from an archived/completed class: a completed private lesson with a recorded absence still offers Make-up, while Reschedule and Cancel remain unavailable. The earlier [unexecuted trigger proposal](scheduling-pricing-proposal.md) is superseded for make-up fees. PER_SESSION fixed lesson creation still has the independent rate-snapshot limitation described above; making make-ups included-only does not change that rule.
 
 Calendar navigation now preserves its selected date and week/month/year mode in the URL (`calendarDate`, `calendarView`), so reload does not jump back to today and hide a newly scheduled future lesson. These parameters store view preferences only; lessons are still loaded from the backend/database. A read-only inspection of Calculus 1A confirmed 16 persisted sessions: 2 scheduled and 14 cancelled at inspection time. Cancelled lessons remain in the agenda but are intentionally omitted from the weekly teaching grid.
+
+## Flexible Private availability
+
+In Classes or Calendar, add a row for each time and turn on Repeat weekly independently for any row. Each repeating row has its own weekdays and either an occurrence count or an inclusive end date. Class capacity is null because each slot independently accepts one booking. Creating availability leaves the roster empty.
+
+The first row uses the top-level date, start, end and optional recurrence fields. Send other slots in the same request to create or preview a schedule. The same fields work inside a class save's schedule object.
+
+```json
+{
+  "date": "2030-05-04", "start": "09:00", "end": "10:30",
+  "additionalSlots": [
+    { "date": "2030-05-04", "start": "14:00", "end": "15:00", "weekdays": [6], "count": 4 },
+    { "date": "2030-05-12", "start": "18:00", "end": "18:45" }
+  ]
+}
+```
+
+Include a requestId for writes. The maximum is 104 slots per request after expanding all rows. Times are in Vietnam time. Adjacent slots are valid. Overlaps within the batch or with the tutor's existing schedule prevent the entire write. Omit additionalSlots when moving one existing slot.

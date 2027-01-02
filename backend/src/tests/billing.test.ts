@@ -70,9 +70,10 @@ function billingFixture(policy: TuitionPolicy, { includeClassmate = false } = {}
     ? [enrolled, { ...enrolled, id: otherEnrollmentId, student: { id: otherStudentId, fullName: "Binh" } }]
     : [enrolled];
   let writes = 0;
+  let packageClaim: { id: string } | null = null;
   const db = {
     class: { findFirst: async ({ where }: { where: { tutorId: string } }) => where.tutorId === tutorId ? { id: classId, name: "Math", tuitionPolicy: policy } : null },
-    enrollment: { findMany: async ({ where }: { where: { studentId?: string; id?: string } }) => enrollments.filter((row) =>
+    enrollment: { findFirst: async () => enrolled, findMany: async ({ where }: { where: { studentId?: string; id?: string } }) => enrollments.filter((row) =>
       (!where.studentId || row.student.id === where.studentId) && (!where.id || row.id === where.id)) },
     lessonParticipant: { findMany: async ({ where }: { where: { enrollmentId: { in: string[] } } }) =>
       where.enrollmentId.in.filter((id) => pendingEnrollments.has(id)).map((id) => ({
@@ -86,12 +87,17 @@ function billingFixture(policy: TuitionPolicy, { includeClassmate = false } = {}
       findFirst: async ({ where }: { where: { enrollment: { class: { tutorId: string } } } }) => where.enrollment.class.tutorId === tutorId ? bill : null,
       create: async ({ data }: { data: { totalAmount: bigint; items: { create: typeof enrolled.billItems } } }) => {
         writes += 1;
+        if (data.items.create.some(item => item.itemType === "PREPAID_PACKAGE")) {
+          packageClaim = { id: "package-item" };
+          bill.totalAmount = data.totalAmount;
+        }
         enrolled.billItems.push(...data.items.create);
         return { ...bill, totalAmount: data.totalAmount };
       },
       update: async ({ data }: { data: { status: string } }) => Object.assign(bill, data),
     },
     billItem: {
+      findFirst: async ({ where }: { where: { bill?: object } }) => where.bill && bill.payment ? null : packageClaim,
       findMany: async () => enrolled.billItems.map((item) => ({ ...item, enrollmentId })),
       updateMany: async () => { enrolled.billItems.length = 0; },
     },
@@ -194,4 +200,28 @@ test("HTTP billing uses the verified tutor and returns whole VND strings", async
       server.close((error) => error ? reject(error) : resolve());
     });
   }
+});
+
+test("package billing skips attendance, applies the enrollment price or an override, and rejects replay", async () => {
+  const { service, pendingEnrollments, writes } = billingFixture("PREPAID_PACKAGE");
+  pendingEnrollments.add(enrollmentId);
+  const selection = { classId, enrollmentId, packageSessions: 12 };
+  const draft = await service.preview(tutorId, selection);
+  assert.equal(draft.attendancePending, false);
+  assert.deepEqual(draft.rows[0].lessons, []);
+  assert.equal(draft.rows[0].subtotal, 850000n);
+  assert.equal(draft.rows[0].items[0].packageSessions, 12);
+  await assert.rejects(service.preview(tutorId, { ...selection, packageSessions: 1.5 }), /positive whole/);
+  await assert.rejects(service.preview(tutorId, { ...selection, packageAmount: "0" }), /positive package amount/);
+
+  const override = { ...selection, packageAmount: "2500000" };
+  const revised = await service.preview(tutorId, override);
+  const input = { ...override, revision: revised.revision };
+  const issued = await service.issue(tutorId, input);
+  assert.equal(issued.bills[0].totalAmount, 2500000n);
+  assert.equal(issued.bills[0].paymentStatus, "UNPAID");
+  await assert.rejects(service.issue(tutorId, input), /already has an unpaid package/);
+  await service.recordPayment(tutorId, billId, { method: "CASH", paidAt: "2026-12-25", amount: "2500000" });
+  await assert.rejects(service.issue(tutorId, input), /Preview them again/);
+  assert.equal(writes(), 2);
 });

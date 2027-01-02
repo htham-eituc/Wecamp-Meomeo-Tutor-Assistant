@@ -19,6 +19,23 @@ const client = createClient("https://test.supabase.co", "test-key", {
 });
 const verifyClaims = (token: string) => client.auth.getClaims(token, { jwks });
 
+test('MFA enrollment requires a signed aal2 claim and is rechecked for existing aal1 sessions', async () => {
+  let enrolled = false;
+  let role: 'TUTOR' | 'STUDENT' = 'TUTOR';
+  const verify = createSessionVerifier(verifyClaims, async () => ({ user, profile: { id: userId, fullName: 'Test', role, avatarPath: null, bio: null, credentialSummary: null, timeZone: 'Asia/Ho_Chi_Minh' }, hasVerifiedMfa: enrolled }), issuer);
+  const firstFactor = token({ aal: 'aal1' });
+  assert.equal((await verify(firstFactor)).data.user, user);
+  enrolled = true;
+  assert.equal((await verify(firstFactor)).data.user, null);
+  assert.equal((await verify(token())).data.user, null);
+  assert.equal((await verify(token({ aal: 'aal2' }))).data.user, user);
+  const forged = token({ aal: 'aal2' }).split('.');
+  forged[1] = Buffer.from(JSON.stringify({ aal: 'aal2' })).toString('base64url');
+  assert.equal((await verify(forged.join('.'))).data.user, null);
+  role = 'STUDENT';
+  assert.equal((await verify(firstFactor)).data.user, user);
+});
+
 function token(overrides: Record<string, unknown> = {}, key = privateKey) {
   const header = Buffer.from(JSON.stringify({ alg: "ES256", kid: "test-key", typ: "JWT" })).toString("base64url");
   const payload = Buffer.from(JSON.stringify({ iss: issuer, sub: userId, aud: "authenticated",

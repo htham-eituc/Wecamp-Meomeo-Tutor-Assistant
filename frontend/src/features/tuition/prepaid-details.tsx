@@ -7,6 +7,7 @@ import { billingError, prepaidHistory, useBillingQuery, vietnamDay, type Ledger,
 const reasons = {
   OPENING_BALANCE: "Opening balance",
   MANUAL_CREDIT: "Manual credit",
+  PACKAGE_PURCHASE: "Package purchase",
   MANUAL_ADJUSTMENT: "Manual adjustment",
   LESSON_CONSUMPTION: "Lesson consumption",
   REVERSAL: "Reversal",
@@ -142,7 +143,7 @@ export function PrepaidDetails({ enrollmentId, student, className, onClose, onBa
           </Card>
         ) : (
           <div className="tuition-prepaid-actions" ref={actionButtons}>
-            <Button icon="plus" onClick={() => startEntry("MANUAL_CREDIT")}>{actions.MANUAL_CREDIT}</Button>
+            <Button variant="secondary" icon="plus" onClick={() => startEntry("MANUAL_CREDIT")}>{actions.MANUAL_CREDIT}</Button>
             <Button variant="secondary" onClick={() => startEntry("MANUAL_ADJUSTMENT")}>{actions.MANUAL_ADJUSTMENT}</Button>
             {!ledger.entries.some((entry) => entry.reason === "OPENING_BALANCE") && (
               <Button variant="ghost" onClick={() => startEntry("OPENING_BALANCE")}>{actions.OPENING_BALANCE}</Button>

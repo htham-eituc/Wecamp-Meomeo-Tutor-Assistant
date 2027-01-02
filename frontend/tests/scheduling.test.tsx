@@ -1,4 +1,7 @@
-import { addDays, formatDMY, mondayOf, parseISO } from "../src/lib/date";
+import { MonthGrid, StatusBadge } from "../src/components/ui";
+import { fetchClasses } from "../src/services/class-service";
+import { fetchCalendar } from "../src/services/scheduling-service";
+import { addDays, formatDMY, mondayOf, parseISO, toISO } from "../src/lib/date";
 import { DatePicker } from "../src/components/ui/date-picker";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -401,4 +404,85 @@ for (const policy of ["FIXED_MONTHLY", "PER_SESSION"] as const) it(`allows only 
 it("allows separate make-up fees only for supported rate policies", () => {
   for (const policy of ["PER_SCHEDULED_SESSION", "PER_ATTENDED_SESSION", "HOURLY", "PER_BOOKED_SESSION"] as const) expect(canChargeMakeupSeparately(policy)).toBe(true);
   for (const policy of ["FIXED_MONTHLY", "PER_SESSION", "FIXED_COURSE_FEE", "ONE_TIME_WORKSHOP_FEE", undefined] as const) expect(canChargeMakeupSeparately(policy)).toBe(false);
+});
+
+it("starts the visible week before the class list resolves and reuses classes on navigation", async () => {
+  vi.mocked(fetchClasses).mockClear();
+  vi.mocked(fetchCalendar).mockClear();
+  let release!: () => void;
+  vi.mocked(fetchClasses).mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve([]);
+  }));
+  const monday = mondayOf(new Date());
+  render(<CalendarPage />);
+  expect(vi.mocked(fetchCalendar).mock.calls[0].slice(0, 2)).toEqual([toISO(monday), toISO(addDays(monday, 7))]);
+  release();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Schedule lessons" }).hasAttribute("disabled")).toBe(false));
+  await userEvent.setup().click(screen.getByRole("button", { name: "Next period" }));
+  expect(vi.mocked(fetchCalendar).mock.calls.at(-1)?.slice(0, 2)).toEqual([toISO(addDays(monday, 7)), toISO(addDays(monday, 14))]);
+  expect(fetchClasses).toHaveBeenCalledTimes(1);
+});
+
+it("distinguishes lesson statuses in the agenda and month grid", () => {
+  const tones = { completed: "success", scheduled: "accent", cancelled: "danger" } as const;
+  const rows = (Object.keys(tones) as Array<keyof typeof tones>).map(status => ({
+    id: status, status, student: status, start: "09:00", end: "10:00", date: "2090-01-20",
+  }));
+  const { container } = render(<>
+    {rows.map(row => <StatusBadge key={row.id} status={row.status} />)}
+    <MonthGrid year={2090} month={0} sessions={rows} />
+  </>);
+  for (const { status } of rows) {
+    const badge = container.querySelector(".pw-badge--" + tones[status]);
+    expect(badge?.textContent?.toLowerCase()).toBe(status);
+    expect(badge?.querySelector("svg")).toBeTruthy();
+    expect(container.querySelector(".pw-mchip--" + status + " svg")).toBeTruthy();
+  }
+});
+
+it("previews independent private times in date order and identifies overlapping rows", () => {
+  const classes = [{ id: "flex", classType: "FLEXIBLE_PRIVATE" as const, name: "Piano", students: [] }];
+  const draft = { ...initialDraft("2030-01-08", undefined, classes), additionalSlots: [
+    { ...initialDraft("2030-01-03"), start: "08:00", end: "08:45" },
+    { ...initialDraft("2030-01-08"), start: "17:30", end: "19:00" },
+  ] };
+  const preview = buildPreview(draft, "create", [], undefined, classes);
+  expect(preview.lessons.map(row => [row.date, row.start, row.end])).toEqual([
+    ["2030-01-03", "08:00", "08:45"],
+    ["2030-01-08", "16:00", "17:30"],
+    ["2030-01-08", "17:30", "19:00"],
+  ]);
+  draft.additionalSlots[1].start = "17:15";
+  expect(buildPreview(draft, "create", [], undefined, classes).error).toMatch(/Slots 1 and 3 overlap/);
+});
+
+it("checks later occurrences of each weekly slot against individual dates", () => {
+  const classes = [{ id: "flex", classType: "FLEXIBLE_PRIVATE" as const, name: "Piano", students: [] }];
+  const draft = { ...initialDraft("2030-01-15", undefined, classes), additionalSlots: [
+    { ...initialDraft("2030-01-08"), repeat: true, count: 3 },
+    { ...initialDraft("2030-01-09"), repeat: true, ending: "date", until: "2030-01-16" },
+  ] };
+  expect(buildPreview(draft, "create", [], undefined, classes).error).toMatch(/Slots 1 and 2 overlap on 2030-01-15/);
+  draft.date = "2030-01-17";
+  expect(buildPreview(draft, "create", [], undefined, classes).lessons.map(row => row.date))
+    .toEqual(["2030-01-08", "2030-01-09", "2030-01-15", "2030-01-16", "2030-01-17", "2030-01-22"]);
+});
+
+it("hides open private slots from the tutor grid and agenda while showing confirmed bookings", async () => {
+  const fixed = calendarStore.lessons[0];
+  const privateTime = calendarStore.lessons.find(lesson => lesson.classId === "english")!;
+  const open = { ...privateTime, classType: "FLEXIBLE_PRIVATE" as const, availability: true,
+    subject: "Available slot", status: "pending" as const };
+  calendarStore.lessons = [fixed, open];
+  await renderCalendar();
+  const grid = screen.getByRole("group", { name: "Week schedule" });
+  const agenda = screen.getByRole("table", { name: "Lesson agenda" });
+  expect(within(grid).queryByRole("button", { name: /English 7/ })).toBeNull();
+  expect(within(agenda).queryByText("English 7")).toBeNull();
+
+  calendarStore.lessons = [fixed, { ...privateTime, classType: "FLEXIBLE_PRIVATE", bookedSlot: true }];
+  cleanup();
+  await renderCalendar();
+  expect(within(screen.getByRole("group", { name: "Week schedule" })).getByRole("button", { name: /English 7/ })).toBeTruthy();
+  expect(within(screen.getByRole("table", { name: "Lesson agenda" })).getByText("English 7")).toBeTruthy();
 });

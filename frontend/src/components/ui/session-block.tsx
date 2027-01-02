@@ -5,7 +5,7 @@ import type { SessionStatus } from "./calendar-types";
 import { Icon, type IconName } from "./icon";
 
 const SESSION_ICON: Record<SessionStatus, IconName | null> = {
-  scheduled: null,
+  scheduled: "clock",
   completed: "check",
   present: "check",
   absent: "x",
@@ -52,6 +52,7 @@ export function SessionBlock({
   ...rest
 }: SessionBlockProps) {
   const icon = SESSION_ICON[status];
+  const [start, end] = time.split(" – ");
 
   return (
     <button
@@ -71,7 +72,7 @@ export function SessionBlock({
     >
       <span className="pw-session__time pw-num">
         {icon && <Icon name={icon} size={14} />}
-        <span>{time}</span>
+        <span>{start}{end && <span className="pw-session__end"> – {end}</span>}</span>
         {conflict && (
           <span className="pw-session__conflict">
             <Icon name="alert" size={14} />
