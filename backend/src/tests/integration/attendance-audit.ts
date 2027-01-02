@@ -161,8 +161,9 @@ test("database rejects mismatched lessons, wrong owners, no-ops and mutations", 
     changedByUserId: other.tutorId } }), /Invalid attendance audit context/);
   await assert.rejects(db.attendanceAuditEvent.create({ data: { ...data, changedByUserId: other.tutorId } }), /Invalid attendance audit context/);
   await assert.rejects(db.attendanceAuditEvent.create({ data: { ...data, previousAttendanceStatus: "PRESENT" } }), /attendance_audit_status_changed|23514/);
-  await assert.rejects(db.attendanceAuditEvent.update({ where: { id: event.id }, data: { changedAt: day } }), /immutable/);
-  await assert.rejects(db.attendanceAuditEvent.delete({ where: { id: event.id } }), /immutable/);
+  const key = { id_changedAt: { id: event.id, changedAt: event.changedAt } };
+  await assert.rejects(db.attendanceAuditEvent.update({ where: key, data: { changedAt: day } }), /immutable/);
+  await assert.rejects(db.attendanceAuditEvent.delete({ where: key }), /immutable/);
   assert.deepEqual(await f.history(), [event]);
   for (const role of ["anon", "authenticated"]) {
     const [access] = await db.$queryRaw<{ secured: boolean }[]>`

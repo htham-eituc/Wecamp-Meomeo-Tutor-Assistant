@@ -15,6 +15,7 @@
     "db:deploy": "prisma migrate deploy --config prisma.config.ts",
     "db:deploy:production": "node ../scripts/migrate-production.mjs",
     "db:status": "prisma migrate status --config prisma.config.ts",
+    "db:partitions:ensure": "node ../scripts/maintain-audit-partitions.mjs",
     "test": "tsx --test \"src/tests/**/*.test.ts\"",
     "test:scheduling:db": "tsx src/tests/scheduling-db-smoke.ts"
   },
@@ -32,6 +33,7 @@
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.4.3",
     "@eslint/js": "^10.0.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",

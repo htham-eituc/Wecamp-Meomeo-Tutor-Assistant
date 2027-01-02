@@ -402,7 +402,7 @@ model LessonParticipant {
 }
 
 model AttendanceAuditEvent {
-  id                       String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                       String           @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   lessonSessionId          String           @map("lesson_session_id") @db.Uuid
   lessonParticipantId      String           @map("lesson_participant_id") @db.Uuid
   changedByUserId          String           @map("changed_by_user_id") @db.Uuid
@@ -414,6 +414,8 @@ model AttendanceAuditEvent {
   lessonParticipant LessonParticipant @relation(fields: [lessonParticipantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   changedBy         AppUser           @relation(fields: [changedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
+  // PostgreSQL range partitions require the partition key in the primary key.
+  @@id([id, changedAt])
   @@index([lessonParticipantId, changedAt], map: "attendance_audit_participant_history")
   @@index([lessonSessionId, changedAt], map: "attendance_audit_lesson_history")
   @@map("attendance_audit_events")
@@ -465,6 +467,7 @@ model Bill {
   payment     Payment?
 
   @@index([enrollmentId, periodStartsOn, periodEndsOn])
+  @@index([enrollmentId, issuedAt(sort: Desc), id(sort: Desc)], map: "bills_enrollment_issue_history")
   @@map("bills")
 }
 
@@ -493,6 +496,8 @@ model BillItem {
   packageCredit     PrepaidSessionLedger?
 
   // Active source claims use partial unique indexes in SQL migration.
+  // SQL-only bill_items_latest_prepaid_package: (enrollment_id, created_at DESC, id DESC)
+  // WHERE item_type = 'PREPAID_PACKAGE'. Keep alongside the existing claim indexes.
   @@map("bill_items")
 }
 
@@ -636,5 +641,7 @@ model Notification {
 
   @@unique([outboxId, recipientUserId])
   @@index([recipientUserId, readAt, createdAt])
+  // SQL-only notifications_active_history: (recipient_user_id, created_at DESC, id DESC)
+  // WHERE deleted_at IS NULL. Partial indexes stay in reviewed SQL, as above.
   @@map("notifications")
 }

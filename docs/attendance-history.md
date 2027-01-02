@@ -1,5 +1,9 @@
 # WM-54 attendance history and integration checks
 
+## Monthly audit storage (2027-01-03 migration)
+
+The pending monthly partition migration preserves existing events and keeps the status-validation and immutable-row triggers. Audit storage uses UTC `changed_at` month ranges, a DEFAULT fallback, and composite `(id, changed_at)` identity. The owner-only maintenance command creates future partitions and safely redistributes fallback records; there is no automatic history deletion. See [indexes and audit partition rollout](deployment/indexes-and-audit-partitions.md) for the deployment lock window, permissions, Prisma selectors, maintenance and verification. This is a repository migration proposal, not confirmation that the deployed database has been changed.
+
 ## Write boundary
 
 The authenticated tutor route passes the server profile ID to Attendance. Inside each Serializable save attempt, the service reads the owned lesson and roster, checks the submitted revision and validates all rows. It captures the persisted status before writing, with PENDING for virtual rows. After resolving participant IDs and writing prepaid consumption or reversals, the service inserts all changed statuses in one batch using the same transaction client. An aborted attempt leaves no events. A retry rebuilds the batch from a new read with the original request revision. Identical transitions can legitimately recur.
