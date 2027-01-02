@@ -2,7 +2,7 @@ import { eligibleParticipant, validMakeUps, participationSelect, writeConflict }
 import { createHash } from "node:crypto";
 import { prisma } from "../config/prisma.js";
 import { Prisma, type BillItemType } from "../generated/prisma/client.js";
-import { billingId, billingInputError, billingMoney, billingMonth, billingPaymentInput, billingScope, billingText, sessionCharge, vietnamMidnight } from "./billing-rules.js";
+import { billingId, billingInputError, billingListPeriod, billingMoney, billingPaymentInput, billingScope, billingText, sessionCharge, vietnamMidnight } from "./billing-rules.js";
 import { activePriceOn, pricingDay, requirePrice, resolvePrice } from "./pricing-service.js";
 import { ServiceError } from "./service-error.js";
 
@@ -316,7 +316,7 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
       const classes = await db.class.findMany({ where: { tutorId }, orderBy: [{ name: "asc" }, { id: "asc" }],
         select: { id: true, name: true, classType: true, tuitionPolicy: true } });
       const students = await db.student.findMany({ where: { tutorId }, orderBy: [{ fullName: "asc" }, { id: "asc" }],
-        select: { id: true, fullName: true } });
+        select: { id: true, fullName: true, phone: true } });
       return { classes, students };
     },
     async enrollments(tutorId: string, rawId: string, packageOnly = false, input: Input = {}) {
@@ -392,7 +392,7 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
     async list(tutorId: string, input: Input) {
       const classId = input.classId === undefined ? undefined : billingId(input.classId);
       const studentId = input.studentId === undefined ? undefined : billingId(input.studentId);
-      const month = input.month === undefined ? null : billingMonth(input.month);
+      const period = billingListPeriod(input);
       const status = input.status;
       if (status !== undefined && status !== "UNPAID" && status !== "PAID" && status !== "VOID") billingInputError("Choose a valid bill status.");
       const view = input.view ?? "bills";
@@ -411,22 +411,28 @@ export function createBillingService(db = prisma, clock = () => new Date()) {
         : payment ? { payment: { paidAt: direction } } : { issuedAt: direction };
       const search = input.search === undefined ? "" : billingText(input.search, "Search", false) ?? "";
       const prefix = search.replace(/^BILL-/i, "");
-      const references = /^[a-f0-9-]{1,36}$/i.test(prefix) ? await db.$queryRaw<{ id: string }[]>`
+      const matchesEveryReference = Boolean(search) && "bill-".includes(search.toLowerCase());
+      const idPrefix = /^[a-f0-9-]{1,36}$/i.test(prefix) ? prefix.toLowerCase() : null;
+      const referenceText = /^[a-f0-9bil-]{1,13}$/i.test(search) ? search : null;
+      const references = !matchesEveryReference && (idPrefix || referenceText) ? await db.$queryRaw<{ id: string }[]>`
         SELECT b.id FROM public.bills b
         JOIN public.enrollments e ON e.id = b.enrollment_id JOIN public.classes c ON c.id = e.class_id
-        WHERE c.tutor_id = ${tutorId}::uuid AND b.id::text LIKE ${prefix.toLowerCase() + '%'}
+        WHERE c.tutor_id = ${tutorId}::uuid AND (
+          ('BILL-' || upper(left(b.id::text, 8))) ILIKE ${referenceText && `%${referenceText}%`}
+          OR b.id::text LIKE ${idPrefix && `${idPrefix}%`}
+        )
       ` : [];
       const where: Prisma.BillWhereInput = {
         enrollment: { studentId, classId, class: { tutorId } },
-        ...(search ? { OR: [
+        ...(search && !matchesEveryReference ? { OR: [
           { enrollment: { student: { fullName: { contains: search.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" } } } },
           { id: { in: references.map(({ id }) => id) } },
         ] } : {}),
         ...(status === "VOID" ? { status: "VOID" } : status ? { status: "ISSUED" } : {}),
         ...(status === "UNPAID" ? { payment: { is: null } } : payment || status === "PAID" ? {
-          payment: { is: payment && month ? { paidAt: { gte: vietnamMidnight(month.start), lt: vietnamMidnight(month.next) } } : {} },
+          payment: { is: payment && period ? { paidAt: { gte: vietnamMidnight(period.start), lt: vietnamMidnight(period.next) } } : {} },
         } : {}),
-        ...(!payment && month ? { periodStartsOn: { lte: month.end }, periodEndsOn: { gte: month.start } } : {}),
+        ...(!payment && period ? { periodStartsOn: { lte: period.end }, periodEndsOn: { gte: period.start } } : {}),
         ...(payment && status === "UNPAID" ? { id: { in: [] } } : {}),
       };
       const [bills, total, billed, unpaid] = await db.$transaction([

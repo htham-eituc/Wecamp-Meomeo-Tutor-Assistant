@@ -622,8 +622,8 @@
 .class-student-picker__result > :first-child { flex-shrink: 0; }
 .class-student-picker__result > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .class-student-picker__result small { display: block; color: var(--ink-muted); font: var(--text-body-sm); }
-.class-student-picker__result:hover, .class-student-picker__result[aria-selected="true"] { background: var(--accent-soft); }
-.class-student-picker__result[aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.class-student-picker__result:hover, .class-student-picker .class-student-picker__result[aria-selected="true"] { background: var(--accent-soft); }
+.class-student-picker .class-student-picker__result[aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .class-detail__table .student-directory__identity > :first-child { flex-shrink: 0; }
 .class-detail__mobile-enrollment { display: none; }
 .class-detail__date-range {

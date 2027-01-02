@@ -1,6 +1,6 @@
 import { prisma } from "../config/prisma.js";
 import { Prisma, type PaymentMethod } from "../generated/prisma/client.js";
-import { billingId, billingInputError, billingMonth, billingText, vietnamMidnight } from "./billing-rules.js";
+import { billingId, billingInputError, billingListPeriod, billingText, vietnamMidnight } from "./billing-rules.js";
 
 type Receipt = {
   id: string;
@@ -18,7 +18,7 @@ type Receipt = {
 export async function listPaymentHistory(tutorId: string, input: Record<string, unknown>, db = prisma) {
   const classId = input.classId === undefined ? undefined : billingId(input.classId);
   const studentId = input.studentId === undefined ? undefined : billingId(input.studentId);
-  const month = input.month === undefined ? undefined : billingMonth(input.month);
+  const period = billingListPeriod(input);
   const page = input.page === undefined ? 1 : Number(input.page);
   const pageSize = input.pageSize === undefined ? 25 : Number(input.pageSize);
   if (!Number.isInteger(page) || page < 1 || page > 100000 || ![10, 20, 25, 50].includes(pageSize)) {
@@ -57,7 +57,7 @@ export async function listPaymentHistory(tutorId: string, input: Record<string, 
       WHERE b.status = 'ISSUED'
     ), filtered AS (
       SELECT * FROM receipts WHERE true
-        ${month ? Prisma.sql`AND "paidAt" >= ${vietnamMidnight(month.start)} AND "paidAt" < ${vietnamMidnight(month.next)}` : Prisma.empty}
+        ${period ? Prisma.sql`AND "paidAt" >= ${vietnamMidnight(period.start)} AND "paidAt" < ${vietnamMidnight(period.next)}` : Prisma.empty}
         ${pattern ? Prisma.sql`AND (student ILIKE ${pattern} OR reference ILIKE ${pattern} ${matchesId})` : Prisma.empty}
     ), paged AS (
       SELECT * FROM filtered ORDER BY ${order}

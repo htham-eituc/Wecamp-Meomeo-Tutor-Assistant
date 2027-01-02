@@ -25,6 +25,20 @@ export function billingMonth(value: unknown) {
   return { start, end: new Date(+next - 86400000), next };
 }
 
+function billingDateRange(startsOn: unknown, endsOn: unknown) {
+  const start = billingDate(startsOn);
+  const end = billingDate(endsOn);
+  if (end < start) return billingInputError("The end date cannot be before the start date.");
+  return { start, end, next: new Date(+end + 86400000) };
+}
+
+export function billingListPeriod(input: Record<string, unknown>) {
+  const hasRange = input.startsOn !== undefined || input.endsOn !== undefined;
+  if (hasRange && input.month !== undefined) return billingInputError("Choose a month or a date range.");
+  if (hasRange) return billingDateRange(input.startsOn, input.endsOn);
+  return input.month === undefined ? null : billingMonth(input.month);
+}
+
 export function billingText(value: unknown, label: string, required = true): string | null {
   if (!required && (value === undefined || value === null || value === "")) return null;
   if (typeof value !== "string" || !value.trim() || value.trim().length > 500) {
@@ -60,10 +74,7 @@ export function billingPaymentInput(input: Record<string, unknown>, now: Date): 
 export function billingScope(policy: TuitionPolicy, input: Record<string, unknown>) {
   if (policy === "FIXED_MONTHLY") return billingMonth(input.month);
   if (policy === "FIXED_COURSE_FEE" || policy === "ONE_TIME_WORKSHOP_FEE") return null;
-  const start = billingDate(input.startsOn);
-  const end = billingDate(input.endsOn);
-  if (end < start) return billingInputError("The end date cannot be before the start date.");
-  return { start, end, next: new Date(+end + 86400000) };
+  return billingDateRange(input.startsOn, input.endsOn);
 }
 
 export function sessionCharge(policy: TuitionPolicy, input: {

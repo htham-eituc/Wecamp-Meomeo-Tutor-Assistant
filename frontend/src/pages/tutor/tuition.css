@@ -48,6 +48,20 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
 }
 
+.tuition-custom-period {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+}
+
+.tuition-results-meta, .tuition-custom-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.tuition-results-meta { justify-content: space-between; }
+.tuition-custom-selection { margin-inline-start: auto; color: var(--ink-muted); font: var(--text-body-sm); }
+
 .tuition-prepaid-actions {
   display: flex;
   flex-wrap: wrap;
@@ -167,20 +181,11 @@ html:has(.tuition-prepaid) {
 }
 
 .tuition-summary dl > div,
-.tuition-pagination,
-.tuition-period-filter {
+.tuition-pagination {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   justify-content: space-between;
-}
-
-.tuition-period-filter {
-  align-items: end;
-}
-
-.tuition-period-filter > .pw-field {
-  flex: 1;
 }
 
 .tuition-summary-total {
@@ -205,6 +210,20 @@ html:has(.tuition-prepaid) {
   min-width: 0;
 }
 
+.billing-picker--clearable {
+  position: relative;
+}
+
+.billing-picker--clearable .pw-input {
+  padding-inline-end: calc(var(--control-sm) + var(--space-2));
+}
+
+.billing-picker__clear {
+  position: absolute;
+  inset-inline-end: var(--space-1);
+  inset-block-end: calc((var(--control-md) - var(--control-sm)) / 2);
+}
+
 .billing-picker__panel {
   position: fixed;
   z-index: 50;
@@ -226,7 +245,7 @@ html:has(.tuition-prepaid) {
   flex-shrink: 1;
 }
 
-.billing-picker__panel [data-active="true"] {
+.billing-picker__panel [data-highlighted="true"] {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
   background: var(--accent-soft);

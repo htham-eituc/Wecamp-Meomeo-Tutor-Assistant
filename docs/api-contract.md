@@ -440,18 +440,18 @@ All routes in this section require a Tutor session and scope records to that tut
 | GET | /api/billing/classes/:id/enrollments | Class ID, optional `purpose=package`, `month` or `startsOn`/`endsOn` | 200 with enrollment options and dates |
 | POST | /api/billing/preview | Billing selection | 200 with revision and one breakdown per enrollment |
 | POST | /api/billing/bills | Billing selection, revision, optional adjustments | 201 with issued bills |
-| GET | /api/billing/bills | Optional classId, studentId, month, status, view, search, sort, direction, page, pageSize | 200 with bill summaries, matching count, pagination and tutor totals |
+| GET | /api/billing/bills | Optional classId, studentId, month or startsOn/endsOn, status, view, search, sort, direction, page, pageSize | 200 with bill summaries, matching count, pagination and tutor totals |
 | GET | /api/billing/bills/:id | Bill ID | 200 bill with items, adjustments and payment |
 | POST | /api/billing/bills/:id/void | reason (required) | 200 voided bill |
 | POST | /api/billing/bills/:id/payment | amount, paidAt, method, optional note | 201 paid bill |
-| GET | /api/billing/payments | Optional classId, studentId, month, search, sort, direction, page, pageSize | 200 with one paginated list of payments, including paid package bills |
+| GET | /api/billing/payments | Optional classId, studentId, month or startsOn/endsOn, search, sort, direction, page, pageSize | 200 with one paginated list of payments, including paid package bills |
 | GET | /api/billing/enrollments/:id/prepaid | Enrollment ID | 200 ledger with credited, used, remaining and the linked bill item ID on package credits |
 | POST | /api/billing/enrollments/:id/prepaid | reason, deltaSessions, optional description | 201 updated ledger |
 
 - Billing selection includes classId and optional studentId. Use month (YYYY-MM) for monthly tuition, startsOn/endsOn (inclusive YYYY-MM-DD in Vietnam time) for lesson/hourly tuition, or optional enrollmentId for fixed course or workshop fees.
 - An adjustment contains enrollmentId, signed amountDelta and a nonblank description. Submit the latest revision when issuing. A changed preview returns 409 and must be refreshed.
 - The preview returns `attendancePending` for the selected class, students or enrollments, and billing period. This flag is true when a past, non-canceled lesson in that scope has Pending attendance. When issuing, the server rechecks attendance and returns `409 ATTENDANCE_PENDING` before creating any bills. Package previews and issuance skip this check. Preview totals for fixed fees are independent of attendance.
-- Bill list status is UNPAID, PAID or VOID. view=payments lists recorded payments and filters month by payment date. The default bill view filters month by bill period and preserves unpaid bills for ended or archived students.
+- Bill list status is UNPAID, PAID or VOID. The default bill view filters by overlap with the bill period and preserves unpaid bills for ended or archived students. The payment history and `view=payments` filter by payment date in Vietnam time. Pass both `startsOn` and `endsOn` in `YYYY-MM-DD` format for an inclusive range, or pass `month` alone for a whole month.
 - A payment requires the full bill total, a nonfuture paidAt and a method of CASH or BANK_TRANSFER. Use YYYY-MM-DD in Vietnam time or an ISO timestamp with an offset. An already paid or void bill returns 409. Paid bills and payments are immutable in P0.
 - Manual prepaid reasons are OPENING_BALANCE, MANUAL_CREDIT and MANUAL_ADJUSTMENT. A manual adjustment requires a description. WM-54 records attendance deductions and reversals (§6).
 - For PREPAID_PACKAGE, preview and issue take classId, enrollmentId, packageSessions (positive integer), and optional packageAmount (whole VND). The server uses the effective PricingTerm if packageAmount is omitted. The bill date is the local issue date. A package bill may be issued for a current or upcoming enrollment in a published class. Only one unpaid package bill per enrollment can be issued at a time. Payment and the linked PACKAGE_PURCHASE credit commit together.

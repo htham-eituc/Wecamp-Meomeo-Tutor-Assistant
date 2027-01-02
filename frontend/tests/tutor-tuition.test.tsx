@@ -109,7 +109,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 function renderTuition() {
   render(<MemoryRouter><TuitionPage /></MemoryRouter>);
@@ -123,11 +123,12 @@ async function openGenerate() {
   return dialog;
 }
 
-async function pick(dialog: ReturnType<typeof within>, label: string, option: string | RegExp) {
-  const input = dialog.getByRole<HTMLInputElement>("combobox", { name: label });
+async function pick(scope: ReturnType<typeof within>, label: string, option: string | RegExp) {
+  const input = scope.getByRole<HTMLInputElement>("combobox", { name: label });
   await waitFor(() => expect(input.disabled).toBe(false));
   fireEvent.click(input);
-  fireEvent.click(await dialog.findByRole("option", { name: option }));
+  const list = within(await screen.findByRole("listbox", { name: `${label} options` }));
+  fireEvent.click(await list.findByRole("option", { name: option }));
 }
 
 async function openBill() {
@@ -247,6 +248,63 @@ it("requires a void reason and shows the saved reason", async () => {
   expect((await openBill()).getByText("Wrong period")).toBeTruthy();
 });
 
+it("uses one search field for exact student filters and reference searches on both tabs", async () => {
+  const defaultRequest = api.getMockImplementation()!;
+  api.mockImplementation(async (path, init) => path === "/api/billing/options"
+    ? { classes, students: [{ ...student, phone: "0901234567" }, { ...student, id: "another", phone: "0902345678" }] }
+    : defaultRequest(path, init));
+  renderTuition();
+  await screen.findByRole("button", { name: /View BILL-01234567/ });
+  const input = screen.getByRole<HTMLInputElement>("combobox", { name: "Search" });
+  expect(input.value).toBe("");
+  expect(screen.queryByLabelText("Student", { selector: "select" })).toBeNull();
+  const classPicker = screen.getByRole<HTMLInputElement>("combobox", { name: "Class" });
+  fireEvent.change(classPicker, { target: { value: "math" } });
+  expect(screen.getByRole("option", { name: "Math" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "English" })).toBeNull();
+  fireEvent.keyDown(classPicker, { key: "Enter" });
+  expect(classPicker.value).toBe("Math");
+
+  const requested = (resource: string, key: string, value: string) => api.mock.calls.some(([path]) => {
+    if (!path.startsWith(`/api/billing/${resource}?`)) return false;
+    const params = new URLSearchParams(path.split("?")[1]);
+    const otherFilter = key === "studentId" ? "search" : "studentId";
+    return params.get("classId") === "monthly" && params.get(key) === value && !params.has(otherFilter);
+  });
+
+  fireEvent.change(input, { target: { value: "minh" } });
+  const allStudents = screen.getByRole("option", { name: "All students" });
+  expect(allStudents.getAttribute("aria-selected")).toBe("true");
+  expect(allStudents.getAttribute("data-highlighted")).toBe("false");
+  expect(screen.getByRole("option", { name: /Minh An.*0901234567/ }).getAttribute("data-highlighted")).toBe("true");
+  expect(screen.getByRole("option", { name: /Minh An.*0902345678/ })).toBeTruthy();
+  expect(requested("bills", "search", "minh")).toBe(false);
+  fireEvent.click(screen.getByRole("option", { name: /Minh An.*0901234567/ }));
+  await waitFor(() => expect(requested("bills", "studentId", student.id)).toBe(true));
+  expect(input.value).toBe("Minh An");
+
+  fireEvent.change(input, { target: { value: "BILL-0123" } });
+  expect(screen.getByRole("option", { name: "Search for BILL-0123" })).toBeTruthy();
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(requested("bills", "search", "BILL-0123")).toBe(true));
+  expect(input.value).toBe("BILL-0123");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Payment history" }));
+  await waitFor(() => expect(requested("payments", "search", "BILL-0123")).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "Clear search filter" }));
+  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Search" }).value).toBe("");
+  await waitFor(() => {
+    const last = api.mock.calls.filter(([path]) => path.startsWith("/api/billing/payments?")).at(-1)?.[0];
+    expect(last).toContain("classId=monthly");
+    expect(last).not.toContain("search=");
+  });
+  await pick(screen, "Class", "English");
+  await waitFor(() => {
+    const last = api.mock.calls.filter(([path]) => path.startsWith("/api/billing/payments?")).at(-1)?.[0];
+    expect(last).toContain("classId=private");
+  });
+});
+
 it("blocks issuing a preview with pending attendance and links to Attendance", async () => {
   renderTuition();
   const dialog = await openGenerate();
@@ -349,20 +407,61 @@ it("records the opening prepaid balance for the selected enrollment", async () =
   } });
 });
 
-it("filters the server bill list by month and clears the filter", async () => {
+it("filters bills by preset ranges in Vietnam time and restores all time", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-31T18:00:00Z"));
   renderTuition();
   await screen.findByRole("button", { name: /View BILL-01234567/ });
-  fireEvent.click(screen.getByLabelText("Billing month"));
-  const picker = within(screen.getByRole("dialog", { name: "Choose month" }));
-  fireEvent.click(picker.getByRole("button", { name: "Next year" }));
-  const months = picker.getByRole("group", { name: /^Months in / });
-  fireEvent.click(within(months).getAllByRole("button")[0]);
-  expect(screen.queryByRole("dialog", { name: "Choose month" })).toBeNull();
+  const filter = screen.getByRole<HTMLSelectElement>("combobox", { name: "Billing period" });
+  expect(filter.value).toBe("all");
+  for (const [value, startsOn, endsOn] of [
+    ["this-month", "2027-01-01", "2027-01-31"],
+    ["last-month", "2026-12-01", "2026-12-31"],
+    ["last-three-months", "2026-11-01", "2027-01-31"],
+    ["this-year", "2027-01-01", "2027-12-31"],
+  ]) {
+    fireEvent.change(filter, { target: { value } });
+    await screen.findByRole("button", { name: /View BILL-01234567/ });
+    expect(api.mock.calls.at(-1)?.[0]).toContain(`startsOn=${startsOn}&endsOn=${endsOn}`);
+  }
+  fireEvent.change(filter, { target: { value: "all" } });
   await screen.findByRole("button", { name: /View BILL-01234567/ });
-  expect(api.mock.calls.some(([path]) => path.startsWith("/api/billing/bills?") && path.includes("month="))).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Clear month filter" }));
+  expect(api.mock.calls.at(-1)?.[0]).not.toContain("startsOn=");
+  expect(api.mock.calls.at(-1)?.[0]).not.toContain("endsOn=");
+});
+
+it("applies a custom range from a dialog and keeps draft dates out of the filters", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2027-01-15T02:00:00Z"));
+  renderTuition();
   await screen.findByRole("button", { name: /View BILL-01234567/ });
-  expect(api.mock.calls.at(-1)?.[0]).not.toContain("month=");
+  const period = screen.getByRole<HTMLSelectElement>("combobox", { name: "Billing period" });
+  fireEvent.change(period, { target: { value: "custom" } });
+  const dialog = within(screen.getByRole("dialog", { name: "Custom range" }));
+  expect(period.value).toBe("all");
+  expect(screen.getByRole("tabpanel", { name: "Bills" }).querySelector(".tuition-custom-period")).toBeNull();
+  const apply = dialog.getByRole<HTMLButtonElement>("button", { name: "Apply" });
+  expect(apply.disabled).toBe(true);
+  fireEvent.click(dialog.getByLabelText("Start date"));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Choose date" })).getByRole("button", { name: "01/01/2027" }));
+  expect(apply.disabled).toBe(true);
+  expect(api.mock.calls.some(([path]) => path.includes("startsOn="))).toBe(false);
+  fireEvent.click(dialog.getByLabelText("End date"));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Choose date" })).getByRole("button", { name: "10/01/2027" }));
+  expect(api.mock.calls.some(([path]) => path.includes("startsOn="))).toBe(false);
+  fireEvent.click(apply);
+  await screen.findByRole("button", { name: /View BILL-01234567/ });
+  expect(period.value).toBe("custom");
+  expect(api.mock.calls.at(-1)?.[0]).toContain("startsOn=2027-01-01&endsOn=2027-01-10");
+  fireEvent.click(screen.getByRole("button", { name: "Edit dates" }));
+  const editor = within(screen.getByRole("dialog", { name: "Custom range" }));
+  expect(editor.getByLabelText("Start date").textContent).toBe("01/01/2027");
+  fireEvent.click(editor.getByRole("button", { name: "Cancel" }));
+  expect(period.value).toBe("custom");
+  fireEvent.click(screen.getByRole("tab", { name: "Payment history" }));
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Payment date" }).value).toBe("custom");
+  await waitFor(() => expect(api.mock.calls.some(([path]) => path.startsWith("/api/billing/payments?")
+    && path.includes("startsOn=2027-01-01&endsOn=2027-01-10"))).toBe(true));
 });
 
 it("selects February by keyboard and shows the leap-year period from the preview", async () => {
@@ -448,15 +547,22 @@ it("paginates enrollments independently, filters balances, and preserves the pag
   const panel = within(await screen.findByRole("tabpanel", { name: "Prepaid sessions" }));
   await panel.findByRole("table", { name: "Prepaid enrollments" });
   expect(panel.getByText("12", { selector: ".pw-stat__value" })).toBeTruthy();
-  fireEvent.change(panel.getByLabelText("Student name"), { target: { value: "Minh An" } });
+  const studentPicker = panel.getByRole<HTMLInputElement>("combobox", { name: "Student" });
+  fireEvent.change(studentPicker, { target: { value: "minh" } });
+  expect(screen.getAllByRole("option", { name: "Minh An" })).toHaveLength(1);
+  fireEvent.keyDown(studentPicker, { key: "Enter" });
   expect(panel.getAllByRole("button", { name: /View prepaid details for Minh An/ })).toHaveLength(2);
   fireEvent.change(panel.getByLabelText("Balance status"), { target: { value: "empty" } });
   expect(panel.getByRole("button", { name: /Minh An in Private English/ })).toBeTruthy();
   expect(api.mock.calls.some(([path]) => path === "/api/billing/classes/private/enrollments")).toBe(false);
   expect(panel.queryByRole("button", { name: /Minh An in IELTS/ })).toBeNull();
-  fireEvent.change(panel.getByLabelText("Student name"), { target: { value: "" } });
+  await pick(panel, "Student", "All students");
   fireEvent.change(panel.getByLabelText("Balance status"), { target: { value: "" } });
-  fireEvent.change(panel.getByLabelText("Class"), { target: { value: "other-class" } });
+  const classPicker = panel.getByRole<HTMLInputElement>("combobox", { name: "Class" });
+  fireEvent.change(classPicker, { target: { value: "iel" } });
+  expect(screen.getByRole("option", { name: "IELTS" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "Math" })).toBeNull();
+  fireEvent.keyDown(classPicker, { key: "Enter" });
   const pager = within(panel.getByRole("navigation", { name: "Prepaid enrollment pages" }));
   fireEvent.click(pager.getByRole("button", { name: "Next page" }));
   const view = panel.getByRole("button", { name: /View prepaid details/ });
@@ -466,5 +572,5 @@ it("paginates enrollments independently, filters balances, and preserves the pag
   fireEvent.keyDown(drawer, { key: "Escape" });
   expect(screen.queryByRole("dialog", { name: "Prepaid details" })).toBeNull();
   expect(pager.getByRole("button", { name: "Page 2" }).getAttribute("aria-current")).toBe("page");
-  expect(panel.getByLabelText<HTMLSelectElement>("Class").value).toBe("other-class");
+  expect(classPicker.value).toBe("IELTS");
 });

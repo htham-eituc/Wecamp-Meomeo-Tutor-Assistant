@@ -1,13 +1,15 @@
 import { fuzzySearch } from "@wecamp/search";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { TextField } from "../../components/ui";
+import { Button, TextField } from "../../components/ui";
 
-type Option = { value: string; label: string; detail?: string; phone?: string | null; kind?: "outside" | "disclosure" };
+type Option = { value: string; label: string; detail?: string; phone?: string | null; kind?: "outside" | "disclosure" | "search" };
 
-export function BillingPicker({ label, hint, error, options, outside = [], value, disabled, onSelect }: {
+export function BillingPicker({
+  label, hint, error, placeholder, options, outside = [], value, searchValue, disabled, onSelect, onSearch,
+}: {
   label: string; hint?: string; error?: string; options: Option[]; outside?: Option[]; value: string; disabled?: boolean;
-  onSelect: (value: string) => void;
+  placeholder?: string; searchValue?: string; onSelect: (value: string) => void; onSearch?: (value: string) => void;
 }) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -19,6 +21,7 @@ export function BillingPicker({ label, hint, error, options, outside = [], value
   const [showOutside, setShowOutside] = useState(false);
   const expanded = open && !disabled;
   const selected = options.find((option) => option.value === value);
+  const selectionLabel = selected?.value === "" && placeholder ? "" : selected?.label ?? "";
   const all = options.find((option) => option.value === "");
   const search = query?.trim() ?? "";
   const match = (items: Option[]) => search
@@ -29,10 +32,12 @@ export function BillingPicker({ label, hint, error, options, outside = [], value
     value: "outside-period", kind: "disclosure",
     label: `${showOutside ? "Hide" : "View"} ${outside.length} ${outside.length === 1 ? "student" : "students"} outside this period`,
   }] : [];
+  const textSearch: Option[] = onSearch && search ? [{ value: search, label: `Search for ${search}`, kind: "search" }] : [];
   const visible = [...(all ? [all] : []), ...matches, ...disclosure,
-    ...(search || showOutside ? excluded.map((option): Option => ({ ...option, kind: "outside" })) : [])];
+    ...(search || showOutside ? excluded.map((option): Option => ({ ...option, kind: "outside" })) : []), ...textSearch];
   const visibleCount = visible.length;
   const optionId = (index: number) => `${id}-option-${index}`;
+  const canClear = Boolean(onSearch && (value || searchValue));
 
   useLayoutEffect(() => {
     const field = root.current;
@@ -97,7 +102,8 @@ export function BillingPicker({ label, hint, error, options, outside = [], value
       setShowOutside((shown) => !shown);
       return;
     }
-    onSelect(option.value);
+    if (option.kind === "search") onSearch?.(option.value);
+    else onSelect(option.value);
     close();
   }
 
@@ -119,11 +125,11 @@ export function BillingPicker({ label, hint, error, options, outside = [], value
     }
   }
 
-  return <div className="billing-picker" ref={root}>
-    <TextField label={label} hint={hint} error={error} placeholder={`Search ${label.toLowerCase()}…`} icon="search"
+  return <div className={canClear ? "billing-picker billing-picker--clearable" : "billing-picker"} ref={root}>
+    <TextField label={label} hint={hint} error={error} placeholder={placeholder ?? `Search ${label.toLowerCase()}…`} icon="search"
       role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={expanded}
       aria-controls={expanded ? id : undefined} aria-activedescendant={expanded && visible[active] ? optionId(active) : undefined}
-      disabled={disabled} value={query ?? selected?.label ?? ""}
+      disabled={disabled} value={query ?? searchValue ?? selectionLabel}
       onFocus={(event) => event.currentTarget.select()}
       onClick={(event) => { if (!expanded) event.currentTarget.select(); show(); }}
       onBlur={close} onKeyDown={handleKeys} onChange={(event) => {
@@ -133,18 +139,27 @@ export function BillingPicker({ label, hint, error, options, outside = [], value
         show();
         setActive(text.trim() && all ? 1 : 0);
       }} />
+    {canClear && <Button className="billing-picker__clear" size="sm" variant="ghost" icon="x" iconOnly
+      aria-label={`Clear ${label.toLowerCase()} filter`} disabled={disabled} onClick={() => {
+        select({ value: "", label: "" });
+        root.current?.querySelector("input")?.focus();
+      }} />}
     {expanded && portalTarget && createPortal(<div className="billing-picker__panel" ref={panel}>
       <ul id={id} role="listbox" aria-label={`${label} options`} className="class-student-picker__results">
-        {visible.map((option, index) => (
-          <li key={option.value} id={optionId(index)} role="option" aria-selected={option.value === value}
-            aria-disabled={option.kind === "outside" || undefined}
-            data-active={active === index} className="class-student-picker__result"
-            onMouseDown={(event) => event.preventDefault()} onClick={() => select(option)}>
-            <span>{option.label}{option.detail && <small>{option.detail}</small>}</span>
-          </li>
-        ))}
+        {visible.map((option, index) => {
+          const isSelected = option.kind === "search" ? option.value === searchValue : !searchValue && option.value === value;
+          return (
+            <li key={`${option.kind ?? "choice"}-${option.value}`} id={optionId(index)} role="option"
+              aria-selected={isSelected} aria-disabled={option.kind === "outside" || undefined}
+              data-highlighted={active === index || (active < 0 && !search && isSelected)}
+              className="class-student-picker__result"
+              onMouseDown={(event) => event.preventDefault()} onClick={() => select(option)}>
+              <span>{option.label}{option.detail && <small>{option.detail}</small>}</span>
+            </li>
+          );
+        })}
       </ul>
-      {!matches.length && (search ? !excluded.length : !outside.length) &&
+      {!matches.length && !textSearch.length && (search ? !excluded.length : !outside.length) &&
         <p role="status" className="tuition-muted">No matching {label.toLowerCase()} options.</p>}
     </div>, portalTarget)}
   </div>;

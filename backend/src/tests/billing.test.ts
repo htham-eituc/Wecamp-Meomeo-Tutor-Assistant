@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import express from "express";
-import { billingMonth, sessionCharge } from "../services/billing-rules.js";
-import type { AttendanceStatus, TuitionPolicy } from "../generated/prisma/client.js";
+import { billingListPeriod, billingMonth, sessionCharge } from "../services/billing-rules.js";
+import type { AttendanceStatus, Prisma, TuitionPolicy } from "../generated/prisma/client.js";
 
 process.env.DATABASE_URL = "postgresql://test:test@127.0.0.1:1/test";
 process.env.SUPABASE_URL = "http://127.0.0.1:1";
@@ -11,6 +11,7 @@ process.env.CLIENT_ORIGIN = "http://localhost:5173";
 process.env.PORT = "4000";
 const { createBillingService } = await import("../services/billing-service.js");
 const { createBillingRouter } = await import("../routes/billing-routes.js");
+const { listPaymentHistory } = await import("../services/payment-history.js");
 
 const now = new Date("2026-12-25T08:00:00Z");
 const lesson = {
@@ -23,6 +24,48 @@ const classId = "22222222-2222-4222-8222-222222222222";
 const enrollmentId = "33333333-3333-4333-8333-333333333333";
 const studentId = "44444444-4444-4444-8444-444444444444";
 const billId = "55555555-5555-4555-8555-555555555555";
+
+test("bill search matches the displayed reference and keeps the other filters", async () => {
+  const whereClauses: Prisma.BillWhereInput[] = [];
+  const referenceQueries: { sql: string; values: unknown[] }[] = [];
+  const bill = { id: billId, status: "ISSUED", totalAmount: 200000n, payment: null };
+  const db = {
+    bill: {
+      findMany: async ({ where }: { where: Prisma.BillWhereInput }) => { whereClauses.push(where); return [bill]; },
+      count: async () => 1,
+      aggregate: async () => ({ _sum: { totalAmount: 200000n } }),
+    },
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      referenceQueries.push({ sql: strings.join("?"), values });
+      return [{ id: billId }];
+    },
+    $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+  };
+  const service = createBillingService(db as unknown as Parameters<typeof createBillingService>[0]);
+  await service.list(tutorId, { search: "bill", classId, status: "UNPAID", startsOn: "2026-11-01", endsOn: "2027-01-31" });
+  assert.equal(referenceQueries.length, 0);
+  assert.deepEqual(whereClauses[0].enrollment, { studentId: undefined, classId, class: { tutorId } });
+  assert.deepEqual(whereClauses[0].payment, { is: null });
+  assert.deepEqual(whereClauses[0].periodStartsOn, { lte: new Date("2027-01-31Z") });
+  assert.deepEqual(whereClauses[0].periodEndsOn, { gte: new Date("2026-11-01Z") });
+  assert.equal(whereClauses[0].OR, undefined);
+
+  await service.list(tutorId, { search: "LL-555", classId });
+  assert.match(referenceQueries[0].sql, /'BILL-' \|\| upper\(left\(b\.id::text, 8\)\)/);
+  assert.deepEqual(referenceQueries[0].values, [tutorId, "%LL-555%", null]);
+  assert.deepEqual(whereClauses[1].OR?.[1], { id: { in: [billId] } });
+});
+
+test("payment history filters through the end of the last Vietnam day", async () => {
+  let sqlParts: unknown[] = [];
+  const db = { $queryRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => { sqlParts = values; return []; } };
+  await listPaymentHistory(tutorId, { startsOn: "2026-12-31", endsOn: "2027-01-01" },
+    db as unknown as Parameters<typeof listPaymentHistory>[2]);
+  const dateFilter = sqlParts.find((part): part is Prisma.Sql =>
+    typeof part === "object" && part !== null && "sql" in part && String(part.sql).includes('"paidAt"'));
+  assert.match(dateFilter?.sql ?? "", /"paidAt" >= .* AND "paidAt" < /);
+  assert.deepEqual(dateFilter?.values, [new Date("2026-12-30T17:00:00Z"), new Date("2027-01-01T17:00:00Z")]);
+});
 
 test("five session policies apply the attendance matrix and exclude Pending from the preview", () => {
   const matrix: [TuitionPolicy, bigint[]][] = [
@@ -50,6 +93,13 @@ test("monthly boundaries include leap day", () => {
   const { start, end } = billingMonth("2024-02");
   assert.equal(start.toISOString().slice(0, 10), "2024-02-01");
   assert.equal(end.toISOString().slice(0, 10), "2024-02-29");
+});
+
+test("billing list ranges require both dates and still accept month-only filters", () => {
+  assert.throws(() => billingListPeriod({ startsOn: "2027-01-01" }), /valid date/);
+  assert.throws(() => billingListPeriod({ startsOn: "2027-02-01", endsOn: "2027-01-31" }), /before the start/);
+  assert.throws(() => billingListPeriod({ month: "2027-01", startsOn: "2027-01-01", endsOn: "2027-01-31" }), /month or a date range/);
+  assert.deepEqual(billingListPeriod({ month: "2024-02" }), billingMonth("2024-02"));
 });
 
 const otherEnrollmentId = "66666666-6666-4666-8666-666666666666";

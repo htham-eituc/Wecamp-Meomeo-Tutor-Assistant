@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { EmptyState } from "../../components/common/empty-state";
 import { PageHeader } from "../../components/common/page-header";
 import { Badge, Banner, Button, Card, DatePicker, Dialog, Pagination, Select, StatCard, StatusBadge, Table, Tabs, TextField } from "../../components/ui";
-import { formatDMY, parseISO } from "../../lib/date";
+import { formatDMY, parseISO, toISO } from "../../lib/date";
 import { ApiError } from "../../services/api";
 import { TUITION_POLICY_LABELS } from "../../services/class-service";
 import { PrepaidSessions } from "../../features/tuition/prepaid-sessions";
@@ -21,6 +21,48 @@ const dateLabel = (day: string) => formatDMY(parseISO(day));
 const monthLabel = (month: string) => new Intl.DateTimeFormat("en", { month: "long", year: "numeric" }).format(parseISO(month + "-01"));
 const enrollmentDateLabel = (day: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(parseISO(day));
 const periodLabel = (bill: { startsOn: string; endsOn: string }) => `${dateLabel(bill.startsOn)} – ${dateLabel(bill.endsOn)}`;
+
+const timeFilters = [
+  { value: "all", label: "All time" },
+  { value: "this-month", label: "This month" },
+  { value: "last-month", label: "Last month" },
+  { value: "last-three-months", label: "Last 3 months" },
+  { value: "this-year", label: "This year" },
+  { value: "custom", label: "Custom range" },
+];
+type TimeFilter = "all" | "this-month" | "last-month" | "last-three-months" | "this-year" | "custom";
+type DateRange = { startsOn: string; endsOn: string };
+
+function presetPeriod(filter: Exclude<TimeFilter, "custom">) {
+  if (filter === "all") return null;
+  const today = parseISO(vietnamDay());
+  const year = today.getFullYear();
+  const month = today.getMonth();
+  if (filter === "this-year") return { startsOn: `${year}-01-01`, endsOn: `${year}-12-31` };
+  const firstMonth = month - (filter === "last-three-months" ? 2 : filter === "last-month" ? 1 : 0);
+  const lastMonth = filter === "last-month" ? firstMonth : month;
+  return { startsOn: toISO(new Date(year, firstMonth, 1)), endsOn: toISO(new Date(year, lastMonth + 1, 0)) };
+}
+
+function CustomPeriodDialog({ value, onClose, onApply }: {
+  value: DateRange | null; onClose: () => void; onApply: (range: DateRange) => void;
+}) {
+  const [startsOn, setStartsOn] = useState(value?.startsOn ?? "");
+  const [endsOn, setEndsOn] = useState(value?.endsOn ?? "");
+  const today = vietnamDay();
+  return (
+    <Dialog open title="Custom range" size="sm" onClose={onClose}
+      footer={<>
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button disabled={!startsOn || !endsOn || endsOn < startsOn} onClick={() => onApply({ startsOn, endsOn })}>Apply</Button>
+      </>}>
+      <div className="tuition-fields tuition-custom-period">
+        <DatePicker label="Start date" today={today} value={startsOn} max={endsOn || undefined} onChange={setStartsOn} />
+        <DatePicker label="End date" today={today} value={endsOn} min={startsOn || undefined} onChange={setEndsOn} />
+      </div>
+    </Dialog>
+  );
+}
 
 function RequestState({ error, loading, onRetry }: { error?: string; loading: string; onRetry: () => void }) {
   return error ? <Banner tone="danger" title={error}><Button size="sm" variant="secondary" onClick={onRetry}>Retry</Button></Banner>
@@ -430,10 +472,11 @@ function BillDetails({ id, onClose, onSave }: { id: string; onClose: () => void;
 export function TuitionPage() {
   const [tab, setTab] = useState("bills");
   const [classId, setClassId] = useState("");
-  const [student, setStudent] = useState("");
-  const [month, setMonth] = useState("");
+  const [recipient, setRecipient] = useState<{ kind: "student" | "search"; value: string }>({ kind: "student", value: "" });
+  const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
+  const [customPeriod, setCustomPeriod] = useState<DateRange | null>(null);
+  const [editingPeriod, setEditingPeriod] = useState(false);
   const [status, setStatus] = useState("");
-  const [search, setSearch] = useState("");
   const [sort, setSort] = useState<{ key: string; direction: "asc" | "desc" }>({ key: "issued", direction: "desc" });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -448,9 +491,12 @@ export function TuitionPage() {
   const query = new URLSearchParams({ view: tab === "payments" ? "payments" : "bills",
     sort: sort.key, direction: sort.direction, page: String(page), pageSize: String(pageSize) });
   if (classId) query.set("classId", classId);
-  if (student) query.set("studentId", student);
-  if (month) query.set("month", month);
-  if (search.trim()) query.set("search", search.trim());
+  if (recipient.value) query.set(recipient.kind === "student" ? "studentId" : "search", recipient.value);
+  const period = timeFilter === "custom" ? customPeriod : presetPeriod(timeFilter);
+  if (period) {
+    query.set("startsOn", period.startsOn);
+    query.set("endsOn", period.endsOn);
+  }
   if (status && tab === "bills") query.set("status", status.toUpperCase());
   const isHistory = tab === "payments";
   const bills = useBillingQuery(tab === "bills" ? query.toString() : "view=bills&pageSize=10", listBills, refresh);
@@ -497,22 +543,35 @@ export function TuitionPage() {
         idPrefix="tutor-tuition" className="tuition-tabs" aria-label="Tuition records" />
       {tab === "prepaid" && !options?.error && <PrepaidSessions classes={options?.data?.classes} />}
       {tab !== "prepaid" && <Card as="section" className="tuition-stack" role="tabpanel" id={`tutor-tuition-panel-${tab}`} aria-labelledby={`tutor-tuition-tab-${tab}`}>
-        <div className="tuition-fields tuition-filters" onChange={() => setPage(1)}>
-          <TextField label="Search" type="search" icon="search" placeholder={isHistory ? "Student or payment reference" : "Student or bill reference"} value={search} onChange={(event) => setSearch(event.target.value)} />
-          <Select label="Class" options={[{ value: "", label: "All classes" }, ...classOptions(classes)]} value={classId} onChange={(event) => setClassId(event.target.value)} />
-          <Select label="Student" options={[{ value: "", label: "All students" }, ...students.map(({ id, fullName }) => ({ value: id, label: fullName }))]} value={student} onChange={(event) => setStudent(event.target.value)} />
-          <div className="tuition-period-filter">
-            <DatePicker label={isHistory ? "Payment month" : "Billing month"} precision="month-grid"
-              placeholder="All months" value={month ? `${month}-01` : ""}
-              onChange={(day) => { setMonth(day.slice(0, 7)); setPage(1); }} />
-            {month && <Button size="sm" variant="ghost" icon="x" iconOnly aria-label="Clear month filter" onClick={() => { setMonth(""); setPage(1); }} />}
-          </div>
+        <div className="tuition-fields tuition-filters">
+          <BillingPicker label="Search" placeholder="Search by student or reference…"
+            options={[{ value: "", label: "All students" }, ...students.map(({ id, fullName, phone }) => ({
+              value: id, label: fullName, phone, detail: phone ?? undefined,
+            }))]}
+            value={recipient.kind === "student" ? recipient.value : ""}
+            searchValue={recipient.kind === "search" ? recipient.value : undefined}
+            onSelect={(value) => { setRecipient({ kind: "student", value }); setPage(1); }}
+            onSearch={(value) => { setRecipient({ kind: "search", value }); setPage(1); }} />
+          <BillingPicker label="Class" options={[{ value: "", label: "All classes" }, ...classOptions(classes)]} value={classId}
+            onSelect={(value) => { setClassId(value); setPage(1); }} />
+          <Select label={isHistory ? "Payment date" : "Billing period"} options={timeFilters} value={timeFilter}
+            onChange={(event) => {
+              const value = event.target.value as TimeFilter;
+              if (value === "custom") setEditingPeriod(true);
+              else { setTimeFilter(value); setPage(1); }
+            }} />
           {!isHistory && <Select label="Status" value={status} options={[
             { value: "", label: "All statuses" }, { value: "unpaid", label: "Unpaid" }, { value: "paid", label: "Paid" }, { value: "void", label: "Void" },
-          ]} onChange={(event) => setStatus(event.target.value)} />}
+          ]} onChange={(event) => { setStatus(event.target.value); setPage(1); }} />}
         </div>
+        {(result?.data || timeFilter === "custom") && <div className="tuition-results-meta">
+          {result?.data && <p className="page-header__desc" role="status">{visible.length ? `${first + 1}–${first + visible.length} of ${total}` : `${total} results`}</p>}
+          {timeFilter === "custom" && customPeriod && <div className="tuition-custom-selection">
+            <span>{periodLabel(customPeriod)}</span>
+            <button type="button" className="class-detail__action" onClick={() => setEditingPeriod(true)}>Edit dates</button>
+          </div>}
+        </div>}
         {!result?.data ? <RequestState error={result?.error} loading="Loading billing records…" onRetry={() => setRefresh(refresh + 1)} /> : <>
-        <p className="page-header__desc" role="status">{visible.length ? `${first + 1}–${first + visible.length} of ${total}` : `${total} results`}</p>
         {isHistory ? <Table<PaymentReceipt> rowKey="id" rows={receipts?.data?.items ?? []} caption="Payment history"
           sortKey={sort.key} sortDir={sort.direction} onSort={sortBy}
           empty={<EmptyState title="No matching payments" body="Try changing the filters." />}
@@ -552,6 +611,12 @@ export function TuitionPage() {
           </div>
         </>}
       </Card>}
+      {editingPeriod && <CustomPeriodDialog value={customPeriod} onClose={() => setEditingPeriod(false)} onApply={(range) => {
+        setCustomPeriod(range);
+        setTimeFilter("custom");
+        setEditingPeriod(false);
+        setPage(1);
+      }} />}
       {generating && classes.length > 0 && <GenerateDialog classes={classes} onClose={() => setGenerating(false)} onIssue={issue}
         onViewBill={(id) => { setGenerating(false); setSelected(id); }} />}
       {selected && <BillDetails key={selected} id={selected} onClose={() => setSelected(undefined)} onSave={save} />}
