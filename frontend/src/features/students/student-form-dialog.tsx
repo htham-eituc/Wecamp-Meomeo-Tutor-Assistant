@@ -93,10 +93,10 @@ export function StudentFormDialog({ student, existing, onSave, onClose }: Studen
     <Dialog
       open
       title={student ? "Edit student" : "Add student"}
-      onClose={onClose}
+      onClose={() => { if (!saving) onClose(); }}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" form="student-form" loading={saving}>
